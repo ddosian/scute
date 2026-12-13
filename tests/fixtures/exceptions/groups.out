@@ -1,0 +1,5 @@
+value 1 ValueError
+type 1 TypeError
+handled g (1 sub-exception)
+rest 1 TypeError
+nested outer (1 sub-exception)

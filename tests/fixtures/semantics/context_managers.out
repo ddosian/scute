@@ -1,0 +1,11 @@
+enter outer
+enter inner
+body INNER
+exit inner clean
+exit outer clean
+enter quiet
+exit quiet ValueError ignored
+after suppression
+enter returning
+exit returning clean
+result
