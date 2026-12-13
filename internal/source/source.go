@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/ddosian/scute/pkg/diagnostics"
@@ -23,6 +24,9 @@ const (
 	CodeInvalidUTF8 diagnostics.Code = "SRC001"
 	// CodeNULByte reports a NUL byte in the source, which CPython rejects.
 	CodeNULByte diagnostics.Code = "SRC002"
+	// CodeUnsupportedEncoding reports a PEP 263 coding cookie that names an
+	// encoding other than UTF-8, which Scute does not support yet.
+	CodeUnsupportedEncoding diagnostics.Code = "SRC003"
 )
 
 // utf8BOM is the byte order mark CPython accepts at the start of a UTF-8
@@ -199,6 +203,13 @@ func (f *File) ValidateLimit(limit int) []diagnostics.Diagnostic {
 		limit = diagnostics.DefaultLimit
 	}
 
+	// A PEP 263 cookie that asks for a non-UTF-8 encoding is refused with one
+	// precise diagnostic instead of a flood of invalid-UTF-8 errors caused by
+	// decoding the file with the wrong codec.
+	if d, ok := f.unsupportedEncoding(); ok {
+		return []diagnostics.Diagnostic{d}
+	}
+
 	var ds []diagnostics.Diagnostic
 	truncated := false
 	line, col := 1, 1
@@ -265,14 +276,113 @@ func (f *File) ValidateLimit(limit int) []diagnostics.Diagnostic {
 	return ds
 }
 
-// buildLineIndex records the start offset of every line, treating "\n" as the
-// line terminator. A trailing newline starts a final empty line. This makes an
-// offset at end-of-file map to the line after the last content line, which is
-// where the tokenizer's ENDMARKER sits.
+// unsupportedEncoding finds a PEP 263 coding cookie in the first two lines and
+// reports it when it names an encoding Scute cannot read. UTF-8 spellings and
+// files without a cookie are accepted.
+func (f *File) unsupportedEncoding() (diagnostics.Diagnostic, bool) {
+	name, r, ok := f.codingCookie()
+	if !ok {
+		return diagnostics.Diagnostic{}, false
+	}
+	normalized := strings.ToLower(strings.ReplaceAll(name, "_", "-"))
+	switch normalized {
+	case "utf-8", "utf8", "utf-8-sig":
+		return diagnostics.Diagnostic{}, false
+	}
+	return diagnostics.Diagnostic{
+		Filename: f.name,
+		Severity: diagnostics.SeverityError,
+		Code:     CodeUnsupportedEncoding,
+		Message:  fmt.Sprintf("unsupported source encoding %q", name),
+		Span:     f.DiagnosticSpan(r),
+		Notes: []diagnostics.Note{{
+			Message: "Scute reads Python source as UTF-8 only; PEP 263 encodings other than UTF-8 are not implemented yet",
+		}},
+	}, true
+}
+
+// codingCookie implements the PEP 263 declaration rule closely enough to
+// classify a file: a comment on the first or second physical line matching
+//
+//	^[ \t\f]*#.*?coding[:=][ \t]*([-_.a-zA-Z0-9]+)
+//
+// The second line is only considered when the first is blank or a comment.
+func (f *File) codingCookie() (name string, r Range, ok bool) {
+	line1Start, line1End, haveLine1 := f.LineBounds(1)
+	for line := 1; line <= 2; line++ {
+		start, end, ok := f.LineBounds(line)
+		if !ok {
+			return "", Range{}, false
+		}
+		if line == 2 {
+			if !haveLine1 {
+				return "", Range{}, false
+			}
+			first := bytes.TrimLeft(f.text[line1Start:line1End], " \t\f")
+			if len(first) != 0 && first[0] != '#' {
+				return "", Range{}, false
+			}
+		}
+		text := f.text[start:end]
+		trimmed := bytes.TrimLeft(text, " \t\f")
+		if len(trimmed) == 0 || trimmed[0] != '#' {
+			continue
+		}
+		if nameStart, nameEnd, found := findCodingCookie(trimmed); found {
+			base := start + len(text) - len(trimmed)
+			return string(trimmed[nameStart:nameEnd]), Range{Start: base + nameStart, End: base + nameEnd}, true
+		}
+	}
+	return "", Range{}, false
+}
+
+// findCodingCookie locates the encoding name in a comment line.
+func findCodingCookie(comment []byte) (start, end int, ok bool) {
+	const marker = "coding"
+	for i := 0; i+len(marker) < len(comment); i++ {
+		if string(comment[i:i+len(marker)]) != marker {
+			continue
+		}
+		j := i + len(marker)
+		if j >= len(comment) || comment[j] != ':' && comment[j] != '=' {
+			continue
+		}
+		j++
+		for j < len(comment) && (comment[j] == ' ' || comment[j] == '\t') {
+			j++
+		}
+		start = j
+		for j < len(comment) && isEncodingNameByte(comment[j]) {
+			j++
+		}
+		if j > start {
+			return start, j, true
+		}
+	}
+	return 0, 0, false
+}
+
+// isEncodingNameByte reports whether b can appear in a PEP 263 encoding name.
+func isEncodingNameByte(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' ||
+		b >= '0' && b <= '9' || b == '-' || b == '_' || b == '.'
+}
+
+// buildLineIndex records the start offset of every line. Python source uses
+// universal newlines: LF, CRLF and lone CR all terminate a line. A trailing
+// newline starts a final empty line, which makes an offset at end-of-file map
+// to the line after the last content line, where the tokenizer's ENDMARKER
+// sits.
 func buildLineIndex(text []byte) []int {
 	lines := []int{0}
-	for i, b := range text {
-		if b == '\n' {
+	for i := 0; i < len(text); i++ {
+		switch text[i] {
+		case '\n':
+			lines = append(lines, i+1)
+		case '\r':
+			if i+1 < len(text) && text[i+1] == '\n' {
+				i++
+			}
 			lines = append(lines, i+1)
 		}
 	}

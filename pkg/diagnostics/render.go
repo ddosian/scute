@@ -96,11 +96,18 @@ func HasErrors(ds []Diagnostic) bool {
 
 // lineStarts returns the byte offset of the first character of each line.
 // The result always starts with 0 and includes a final empty line when the
-// source ends with a newline, matching source.File's line numbering.
+// source ends with a newline, matching source.File's universal-newline
+// numbering (LF, CRLF and lone CR).
 func lineStarts(src []byte) []int {
 	starts := []int{0}
-	for i, b := range src {
-		if b == '\n' {
+	for i := 0; i < len(src); i++ {
+		switch src[i] {
+		case '\n':
+			starts = append(starts, i+1)
+		case '\r':
+			if i+1 < len(src) && src[i+1] == '\n' {
+				i++
+			}
 			starts = append(starts, i+1)
 		}
 	}

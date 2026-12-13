@@ -54,6 +54,30 @@ func TestSpan(t *testing.T) {
 	}
 }
 
+func TestUniversalNewlines(t *testing.T) {
+	t.Parallel()
+	f := source.FromBytes("nl.py", []byte("a\rb\r\nc\n"))
+	tests := []struct {
+		offset    int
+		line, col int
+	}{
+		{0, 1, 1},
+		{1, 1, 2}, // CR terminates line 1
+		{2, 2, 1},
+		{3, 2, 2},
+		{4, 2, 3}, // LF of CRLF terminates line 2
+		{5, 3, 1},
+		{6, 3, 2},
+		{7, 4, 1}, // trailing newline starts an empty line
+	}
+	for _, tt := range tests {
+		got := f.Position(tt.offset)
+		if got.Line != tt.line || got.Column != tt.col {
+			t.Errorf("Position(%d) = %d:%d, want %d:%d", tt.offset, got.Line, got.Column, tt.line, tt.col)
+		}
+	}
+}
+
 func TestPositionAtEOF(t *testing.T) {
 	t.Parallel()
 	f := source.FromBytes("eof.py", []byte("x = 1\n"))
@@ -204,6 +228,44 @@ func TestValidateNUL(t *testing.T) {
 	}
 	if got := ds[0].Span.Start.Column; got != 2 {
 		t.Errorf("column = %d, want 2", got)
+	}
+}
+
+func TestEncodingDeclarations(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		src  string
+		code diagnostics.Code
+	}{
+		{"utf8 first line", "# -*- coding: utf-8 -*-\nx = 1\n", ""},
+		{"utf8 second line", "#!/usr/bin/env python3\n# coding: UTF-8\nx = 1\n", ""},
+		{"utf8 underscore spelling", "# coding: utf_8\nx = 1\n", ""},
+		{"latin1 first line", "# coding: latin-1\nx = 'caf\xe9'\n", source.CodeUnsupportedEncoding},
+		{"latin1 second line", "#!/usr/bin/env python3\n# coding=latin1\nx = 1\n", source.CodeUnsupportedEncoding},
+		{"cookie not in comment", "x = 'coding: latin-1'\n", ""},
+		{"cookie on third line ignored", "# a\n# b\n# coding: latin-1\nx = 1\n", ""},
+		{"second line after code ignored", "x = 1\n# coding: latin-1\n", ""},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := source.FromBytes("enc.py", []byte(tt.src))
+			ds := f.Validate()
+			if tt.code == "" {
+				if len(ds) != 0 {
+					t.Fatalf("unexpected diagnostics: %+v", ds)
+				}
+				return
+			}
+			if len(ds) != 1 || ds[0].Code != tt.code {
+				t.Fatalf("diagnostics = %+v, want one %s", ds, tt.code)
+			}
+			if !strings.Contains(ds[0].Message, "unsupported source encoding") {
+				t.Errorf("message = %q", ds[0].Message)
+			}
+		})
 	}
 }
 
