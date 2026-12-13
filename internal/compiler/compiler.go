@@ -24,6 +24,7 @@ import (
 	"github.com/ddosian/scute/internal/ir"
 	"github.com/ddosian/scute/internal/lexer"
 	"github.com/ddosian/scute/internal/native"
+	"github.com/ddosian/scute/internal/optimizer"
 	"github.com/ddosian/scute/internal/parser"
 	"github.com/ddosian/scute/internal/semantic"
 	"github.com/ddosian/scute/internal/source"
@@ -52,6 +53,10 @@ type Options struct {
 	Filename string
 	// Source is the Python source text. The driver copies it.
 	Source []byte
+	// DisableOptimization turns off the IR optimisation pipeline. Optimisation
+	// is enabled by default; this flag exists for differential tests and for
+	// inspecting unoptimised IR.
+	DisableOptimization bool
 }
 
 // Result carries everything the driver produced.
@@ -71,7 +76,8 @@ type Result struct {
 	Semantic *semantic.Info
 	// Diagnostics lists source-order diagnostics for the unit.
 	Diagnostics []diagnostics.Diagnostic
-	// IR is the lowered, verified program, or nil when lowering did not run.
+	// IR is the lowered and verified program. Unless Options.DisableOptimization
+	// is set it has also passed the deterministic optimiser pipeline.
 	IR *ir.Program
 	// ExitStatus is the program's exit status after Run; zero otherwise.
 	ExitStatus int
@@ -138,7 +144,7 @@ func (d *Driver) Compile(ctx context.Context, opts Options) (Result, error) {
 	if err != nil || res.HasErrors() {
 		return res, err
 	}
-	if err := d.lower(ctx, &res); err != nil {
+	if err := d.lower(ctx, opts, &res); err != nil {
 		return res, err
 	}
 	return res, nil
@@ -189,8 +195,8 @@ func (d *Driver) Run(ctx context.Context, opts Options, stdin io.Reader, stdout,
 	return res, nil
 }
 
-// lower lowers the frontend result to IR and verifies it.
-func (d *Driver) lower(ctx context.Context, res *Result) error {
+// lower lowers the frontend result to IR, optimises it and verifies the result.
+func (d *Driver) lower(ctx context.Context, opts Options, res *Result) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -200,6 +206,11 @@ func (d *Driver) lower(ctx context.Context, res *Result) error {
 	}
 	if err := ir.Verify(program); err != nil {
 		return fmt.Errorf("internal compiler error: generated IR failed verification: %w", err)
+	}
+	if !opts.DisableOptimization {
+		if err := optimizer.Optimize(program); err != nil {
+			return fmt.Errorf("internal compiler error: IR optimisation failed: %w", err)
+		}
 	}
 	res.IR = program
 	return nil

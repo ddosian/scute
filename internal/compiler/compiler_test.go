@@ -179,6 +179,65 @@ func TestCompileProducesVerifiedIR(t *testing.T) {
 	}
 }
 
+func TestCompileOptimizesConstantsByDefault(t *testing.T) {
+	t.Parallel()
+	d := compiler.New()
+	src := []byte("print(1 + 2 * 3)\n")
+
+	res, err := d.Compile(context.Background(), compiler.Options{Filename: "fold.py", Source: src})
+	if err != nil {
+		t.Fatalf("Compile = %v", err)
+	}
+	dump := ir.Sprint(res.IR)
+	if !strings.Contains(dump, "CONST Int 7") {
+		t.Errorf("optimised IR does not contain the folded constant 7:\n%s", dump)
+	}
+	if strings.Contains(dump, "BINARY") {
+		t.Errorf("optimised IR still contains arithmetic:\n%s", dump)
+	}
+}
+
+func TestCompileCanDisableOptimization(t *testing.T) {
+	t.Parallel()
+	d := compiler.New()
+	src := []byte("print(1 + 2 * 3)\n")
+
+	res, err := d.Compile(context.Background(), compiler.Options{
+		Filename:            "fold.py",
+		Source:              src,
+		DisableOptimization: true,
+	})
+	if err != nil {
+		t.Fatalf("Compile = %v", err)
+	}
+	dump := ir.Sprint(res.IR)
+	if !strings.Contains(dump, "BINARY add") || !strings.Contains(dump, "BINARY mult") {
+		t.Errorf("unoptimised IR is missing the arithmetic:\n%s", dump)
+	}
+	if strings.Contains(dump, "CONST Int 7") {
+		t.Errorf("unoptimised IR was folded:\n%s", dump)
+	}
+}
+
+func TestCompileOptimizationPreservesVerification(t *testing.T) {
+	t.Parallel()
+	d := compiler.New()
+	src := []byte(`def f(x):
+    y = 2 + 3
+    if y:
+        return x + y
+    return 0
+print(f(4))
+`)
+	res, err := d.Compile(context.Background(), compiler.Options{Filename: "flow.py", Source: src})
+	if err != nil {
+		t.Fatalf("Compile = %v", err)
+	}
+	if err := ir.Verify(res.IR); err != nil {
+		t.Fatalf("optimised IR failed verification: %v", err)
+	}
+}
+
 func TestRunExecutesModule(t *testing.T) {
 	t.Parallel()
 	d := compiler.New()
