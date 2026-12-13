@@ -1,0 +1,5 @@
+error[LEX001]: invalid character "$"
+ --> unexpected_character.py:1:5
+  |
+1 | x = $
+  |     ^

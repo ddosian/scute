@@ -1,0 +1,5 @@
+error[LEX009]: unexpected character after line continuation character
+ --> continuation.py:1:10
+  |
+1 | x = 1 + \ 2
+  |          ^

@@ -1,0 +1,5 @@
+error[LEX003]: invalid base-16 literal: expected at least one digit
+ --> number.py:1:5
+  |
+1 | x = 0x
+  |     ^^

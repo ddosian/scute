@@ -1,0 +1,5 @@
+error[LEX014]: bytes can only contain ASCII literal characters
+ --> bytes_non_ascii.py:1:7
+  |
+1 | x = b"é"
+  |       ^

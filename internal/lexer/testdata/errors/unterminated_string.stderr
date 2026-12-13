@@ -1,0 +1,5 @@
+error[LEX002]: unterminated string literal (detected at line 1)
+ --> unterminated_string.py:1:5
+  |
+1 | x = "unterminated
+  |     ^^^^^^^^^^^^^

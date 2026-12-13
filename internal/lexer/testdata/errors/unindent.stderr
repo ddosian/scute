@@ -1,0 +1,5 @@
+error[LEX005]: unindent does not match any outer indentation level
+ --> unindent.py:3:5
+  |
+3 |     pass
+  |     ^

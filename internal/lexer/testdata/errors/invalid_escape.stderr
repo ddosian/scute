@@ -1,0 +1,5 @@
+warning[LEX004]: invalid escape sequence '\q'
+ --> invalid_escape.py:1:6
+  |
+1 | x = "\q"
+  |      ^^

@@ -1,0 +1,5 @@
+error[LEX008]: closing bracket "]" does not match opening bracket "("
+ --> brackets.py:1:7
+  |
+1 | x = (1]
+  |       ^

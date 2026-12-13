@@ -1,0 +1,5 @@
+error[LEX011]: f-string: single '}' is not allowed
+ --> fstring_single_brace.py:1:7
+  |
+1 | x = f"}"
+  |       ^

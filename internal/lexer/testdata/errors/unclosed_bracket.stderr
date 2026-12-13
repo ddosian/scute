@@ -1,0 +1,7 @@
+error[LEX007]: unexpected end of file in multi-line statement
+ --> unclosed_bracket.py:2:1
+  |
+2 | 
+  | ^
+  |
+  = note: the unmatched bracket is the '(' opened here (1:5-6)
