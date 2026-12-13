@@ -105,33 +105,54 @@ func TestBinaryUnknownCommand(t *testing.T) {
 func TestBinaryCheckExample(t *testing.T) {
 	example := filepath.Join(repoRoot, "examples", "hello.py")
 	_, stderr, exit := runCLI(t, "", "check", example)
-	if exit != 1 {
-		t.Errorf("exit = %d, want 1", exit)
+	if exit != 0 {
+		t.Errorf("exit = %d, want 0; stderr = %s", exit, stderr)
 	}
-	if !strings.Contains(stderr, "not implemented yet") {
-		t.Errorf("stderr = %q, want an explicit not-implemented message", stderr)
+	if stderr != "" {
+		t.Errorf("stderr = %q, want empty for a syntactically valid example", stderr)
 	}
 }
 
-func TestBinaryCompileAndRunAreExplicitlyUnimplemented(t *testing.T) {
+func TestBinaryCompileWritesNativeExecutable(t *testing.T) {
 	example := filepath.Join(repoRoot, "examples", "hello.py")
-	for _, cmd := range []string{"compile", "run"} {
-		cmd := cmd
-		t.Run(cmd, func(t *testing.T) {
-			stdout, stderr, exit := runCLI(t, "", cmd, example)
-			if exit != 1 {
-				t.Errorf("exit = %d, want 1", exit)
-			}
-			if stdout != "" {
-				t.Errorf("stdout = %q, want empty", stdout)
-			}
-			if !strings.Contains(stderr, "not implemented yet") {
-				t.Errorf("stderr = %q", stderr)
-			}
-			if !strings.Contains(stderr, "Phase 2") {
-				t.Errorf("stderr = %q, want the roadmap milestone", stderr)
-			}
-		})
+	output := filepath.Join(t.TempDir(), "hello")
+	stdout, stderr, exit := runCLI(t, "", "compile", example, "-o", output)
+	if exit != 0 {
+		t.Fatalf("compile exit = %d, stderr = %q", exit, stderr)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want empty", stdout)
+	}
+	info, err := os.Stat(output)
+	if err != nil {
+		t.Fatalf("stat executable: %v", err)
+	}
+	if info.Mode()&0o111 == 0 {
+		t.Errorf("output mode %v is not executable", info.Mode())
+	}
+	cmd := exec.Command(output)
+	var out, errOut bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &errOut
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("running compiled executable: %v (stderr %q)", err, errOut.String())
+	}
+	if out.String() != "Hello, Scute!\n" {
+		t.Errorf("executable stdout = %q", out.String())
+	}
+}
+
+func TestBinaryRunExample(t *testing.T) {
+	example := filepath.Join(repoRoot, "examples", "hello.py")
+	stdout, stderr, exit := runCLI(t, "", "run", example)
+	if exit != 0 {
+		t.Errorf("exit = %d, want 0", exit)
+	}
+	if stdout != "Hello, Scute!\n" {
+		t.Errorf("stdout = %q, want %q", stdout, "Hello, Scute!\n")
+	}
+	if stderr != "" {
+		t.Errorf("stderr = %q, want empty", stderr)
 	}
 }
 
@@ -147,11 +168,51 @@ func TestBinaryCheckMissingFile(t *testing.T) {
 
 func TestBinaryCheckStdin(t *testing.T) {
 	_, stderr, exit := runCLI(t, "print('hi')\n", "check", "-")
+	if exit != 0 {
+		t.Errorf("exit = %d, want 0; stderr = %s", exit, stderr)
+	}
+	if stderr != "" {
+		t.Errorf("stderr = %q, want empty", stderr)
+	}
+}
+
+func TestBinaryReportsParseDiagnostics(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bad.py")
+	if err := os.WriteFile(path, []byte("x =\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, exit := runCLI(t, "", "check", path)
 	if exit != 1 {
 		t.Errorf("exit = %d, want 1", exit)
 	}
-	if !strings.Contains(stderr, "not implemented yet") {
-		t.Errorf("stderr = %q", stderr)
+	for _, want := range []string{"error[PAR", "bad.py:1:4"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr missing %q:\n%s", want, stderr)
+		}
+	}
+	if strings.Contains(stderr, "not implemented") {
+		t.Errorf("stderr = %q, want a parse diagnostic rather than a missing stage", stderr)
+	}
+}
+
+func TestBinaryReportsSemanticDiagnostics(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bad.py")
+	if err := os.WriteFile(path, []byte("def f(a, a):\n    pass\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, exit := runCLI(t, "", "check", path)
+	if exit != 1 {
+		t.Errorf("exit = %d, want 1", exit)
+	}
+	for _, want := range []string{"error[SEM001]", "duplicate argument"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr missing %q:\n%s", want, stderr)
+		}
+	}
+	if strings.Contains(stderr, "not implemented") {
+		t.Errorf("stderr = %q, want a semantic diagnostic rather than a missing stage", stderr)
 	}
 }
 
@@ -189,5 +250,20 @@ func TestBinaryReportsEncodingDiagnostics(t *testing.T) {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr missing %q:\n%s", want, stderr)
 		}
+	}
+}
+
+func TestBinaryRejectsUnsupportedNativeFeature(t *testing.T) {
+	dir := t.TempDir()
+	main := filepath.Join(dir, "main.py")
+	if err := os.WriteFile(main, []byte("import math\nprint(math.pi)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, exit := runCLI(t, "", "run", main)
+	if exit != 1 {
+		t.Errorf("exit = %d, want 1", exit)
+	}
+	if !strings.Contains(stderr, "not supported") {
+		t.Errorf("stderr = %q, want an explicit native-backend diagnostic", stderr)
 	}
 }

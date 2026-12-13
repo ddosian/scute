@@ -5,10 +5,10 @@
 //	source -> lexer -> parser -> AST -> semantic analysis -> IR -> optimizer
 //	       -> code generator -> artifact
 //
-// [Driver] owns that sequence. At the current stage of the project only source
-// loading and encoding validation are implemented; the frontend stages are
-// services that the driver will call as they land. Keeping the driver small and
-// explicit makes the order of stages reviewable in one place.
+// [Driver] owns that sequence. Source loading, encoding validation, lexical
+// analysis and parsing are implemented; later stages are services the driver
+// calls as they land. Keeping the driver small and explicit makes the order of
+// stages reviewable in one place.
 package compiler
 
 import (
@@ -16,9 +16,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/exec"
 	"strings"
 
+	"github.com/ddosian/scute/internal/ast"
+	"github.com/ddosian/scute/internal/ir"
 	"github.com/ddosian/scute/internal/lexer"
+	"github.com/ddosian/scute/internal/native"
+	"github.com/ddosian/scute/internal/parser"
+	"github.com/ddosian/scute/internal/semantic"
 	"github.com/ddosian/scute/internal/source"
 	"github.com/ddosian/scute/pkg/diagnostics"
 )
@@ -56,10 +63,20 @@ type Options struct {
 type Result struct {
 	// File is the loaded source, useful for rendering diagnostics.
 	File *source.File
+	// AST is the parsed module, or nil when parsing did not run or failed at
+	// the source or lexical stage.
+	AST *ast.Module
+	// Semantic is the symbol table and semantic metadata, or nil when semantic
+	// analysis did not run or reported errors.
+	Semantic *semantic.Info
 	// Diagnostics lists source-order diagnostics for the unit.
 	Diagnostics []diagnostics.Diagnostic
-	// Artifact holds backend output once code generation exists.
-	Artifact []byte
+	// IR is the lowered, verified program, or nil when lowering did not run.
+	IR *ir.Program
+	// ExitStatus is the program's exit status after Run; zero otherwise.
+	ExitStatus int
+	// OutputPath is the native executable written by Build.
+	OutputPath string
 }
 
 // HasErrors reports whether the result contains an error diagnostic.
@@ -84,6 +101,12 @@ func (e *UnimplementedError) Error() string {
 	return fmt.Sprintf("the %s stage is not implemented yet (%s)", e.Phase, e.Milestone)
 }
 
+// IsUnsupported reports whether err is an explicit native-backend feature gap.
+func IsUnsupported(err error) bool {
+	var unsupported *native.UnsupportedError
+	return errors.As(err, &unsupported)
+}
+
 // IsUnimplemented reports whether err is an [*UnimplementedError].
 func IsUnimplemented(err error) bool {
 	var u *UnimplementedError
@@ -97,33 +120,89 @@ type Driver struct{}
 // New returns a Driver.
 func New() *Driver { return &Driver{} }
 
-// Check runs the frontend (lexing, parsing, semantic analysis) and reports
-// diagnostics. It produces no artifact.
+// Check runs the implemented frontend stages (source validation, lexing,
+// parsing and semantic analysis) and reports their diagnostics. It produces no
+// artifact.
 func (d *Driver) Check(ctx context.Context, opts Options) (Result, error) {
 	res, err := d.frontend(ctx, opts)
 	if err != nil || res.HasErrors() {
 		return res, err
 	}
-	return res, missingStage()
+	return res, nil
 }
 
-// Compile runs the full pipeline and returns an artifact.
+// Compile runs the frontend and lowering stages and returns verified IR.
+// Producing an executable is Build's job.
 func (d *Driver) Compile(ctx context.Context, opts Options) (Result, error) {
 	res, err := d.frontend(ctx, opts)
 	if err != nil || res.HasErrors() {
 		return res, err
 	}
-	return res, missingStage()
+	if err := d.lower(ctx, &res); err != nil {
+		return res, err
+	}
+	return res, nil
 }
 
-// Run compiles the unit and executes it, writing program output to stdout and
-// program errors to stderr.
-func (d *Driver) Run(ctx context.Context, opts Options, stdout, stderr io.Writer) (Result, error) {
-	res, err := d.frontend(ctx, opts)
+// Build compiles the unit to a native executable at output.
+func (d *Driver) Build(ctx context.Context, opts Options, output string) (Result, error) {
+	res, err := d.Compile(ctx, opts)
 	if err != nil || res.HasErrors() {
 		return res, err
 	}
-	return res, missingStage()
+	artifact, err := native.Compile(ctx, res.IR, native.Options{Output: output})
+	if err != nil {
+		return res, err
+	}
+	res.OutputPath = artifact.Path
+	return res, nil
+}
+
+// Run builds the unit to a temporary executable and runs it, forwarding
+// standard streams and the program's exit status.
+func (d *Driver) Run(ctx context.Context, opts Options, stdin io.Reader, stdout, stderr io.Writer) (Result, error) {
+	res, err := d.Compile(ctx, opts)
+	if err != nil || res.HasErrors() {
+		return res, err
+	}
+	artifact, err := native.Compile(ctx, res.IR, native.Options{})
+	if err != nil {
+		return res, err
+	}
+	if artifact.TempDir != "" {
+		defer os.RemoveAll(artifact.TempDir)
+	}
+	cmd := exec.CommandContext(ctx, artifact.Path)
+	cmd.Stdin = stdin
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	runErr := cmd.Run()
+	if runErr != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(runErr, &exitErr) {
+			return res, runErr
+		}
+		res.ExitStatus = exitErr.ExitCode()
+		return res, nil
+	}
+	res.ExitStatus = 0
+	return res, nil
+}
+
+// lower lowers the frontend result to IR and verifies it.
+func (d *Driver) lower(ctx context.Context, res *Result) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	program, err := lowerProgram(res.File, res.AST, res.Semantic)
+	if err != nil {
+		return fmt.Errorf("internal compiler error: %w", err)
+	}
+	if err := ir.Verify(program); err != nil {
+		return fmt.Errorf("internal compiler error: generated IR failed verification: %w", err)
+	}
+	res.IR = program
+	return nil
 }
 
 // frontend runs every implemented frontend stage in order and accumulates its
@@ -140,6 +219,22 @@ func (d *Driver) frontend(ctx context.Context, opts Options) (Result, error) {
 
 	lexed := lexer.Lex(res.File)
 	res.Diagnostics = append(res.Diagnostics, lexed.Diagnostics...)
+	diagnostics.Sort(res.Diagnostics)
+	if res.HasErrors() {
+		return res, nil
+	}
+
+	parsed := parser.Parse(res.File, lexed.Tokens)
+	res.AST = parsed.Module
+	res.Diagnostics = append(res.Diagnostics, parsed.Diagnostics...)
+	diagnostics.Sort(res.Diagnostics)
+	if res.HasErrors() {
+		return res, nil
+	}
+
+	analyzed := semantic.Analyze(res.File, res.AST)
+	res.Semantic = analyzed.Info
+	res.Diagnostics = append(res.Diagnostics, analyzed.Diagnostics...)
 	diagnostics.Sort(res.Diagnostics)
 	return res, nil
 }
@@ -160,13 +255,4 @@ func (d *Driver) prepare(ctx context.Context, opts Options) (Result, error) {
 	// diagnostic-worthy byte at every offset.
 	res := Result{File: file, Diagnostics: file.ValidateLimit(diagnostics.DefaultLimit)}
 	return res, nil
-}
-
-// missingStage returns the error for the first pipeline stage that is not
-// implemented yet.
-func missingStage() error {
-	return &UnimplementedError{
-		Phase:     PhaseParse,
-		Milestone: "ROADMAP.md Phase 2 - Parsing",
-	}
 }

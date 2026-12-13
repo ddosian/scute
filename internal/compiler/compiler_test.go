@@ -4,38 +4,35 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/ddosian/scute/internal/compiler"
+	"github.com/ddosian/scute/internal/ir"
 	"github.com/ddosian/scute/pkg/diagnostics"
 )
 
-func TestCheckValidSourceReportsMissingStage(t *testing.T) {
+func TestCheckValidSourceSucceeds(t *testing.T) {
 	t.Parallel()
 	d := compiler.New()
 	res, err := d.Check(context.Background(), compiler.Options{
 		Filename: "ok.py",
 		Source:   []byte("print('hello')\n"),
 	})
-	if err == nil {
-		t.Fatal("Check returned nil error for an unimplemented frontend")
-	}
-	if !compiler.IsUnimplemented(err) {
-		t.Fatalf("error %v is not an UnimplementedError", err)
-	}
-	var u *compiler.UnimplementedError
-	if !errors.As(err, &u) {
-		t.Fatalf("errors.As failed for %v", err)
-	}
-	if u.Phase != compiler.PhaseParse {
-		t.Errorf("Phase = %q, want %q", u.Phase, compiler.PhaseParse)
-	}
-	if !strings.Contains(err.Error(), "Phase 2") {
-		t.Errorf("error %q does not name the roadmap milestone", err)
+	if err != nil {
+		t.Fatalf("Check returned error %v for a syntactically valid file", err)
 	}
 	if res.File == nil {
 		t.Error("Result.File is nil")
+	}
+	if res.AST == nil {
+		t.Error("Result.AST is nil")
+	}
+	if res.Semantic == nil {
+		t.Error("Result.Semantic is nil")
 	}
 	if res.HasErrors() {
 		t.Errorf("valid source produced diagnostics: %v", res.Diagnostics)
@@ -84,6 +81,48 @@ func TestCheckReportsLexicalDiagnostics(t *testing.T) {
 	}
 }
 
+func TestCheckReportsParseDiagnostics(t *testing.T) {
+	t.Parallel()
+	d := compiler.New()
+	res, err := d.Check(context.Background(), compiler.Options{
+		Filename: "bad.py",
+		Source:   []byte("x =\n"),
+	})
+	if err != nil {
+		t.Fatalf("Check returned operational error %v, want diagnostics only", err)
+	}
+	if !res.HasErrors() {
+		t.Fatal("HasErrors = false, want true")
+	}
+	if compiler.IsUnimplemented(err) {
+		t.Fatal("parse failure must not report a missing stage")
+	}
+	if res.Diagnostics[0].Code == "" || res.Diagnostics[0].Code[0] != 'P' {
+		t.Fatalf("diagnostics = %+v, want a PAR diagnostic", res.Diagnostics)
+	}
+}
+
+func TestCheckReportsSemanticDiagnostics(t *testing.T) {
+	t.Parallel()
+	d := compiler.New()
+	res, err := d.Check(context.Background(), compiler.Options{
+		Filename: "bad.py",
+		Source:   []byte("def f(a, a):\n    pass\n"),
+	})
+	if err != nil {
+		t.Fatalf("Check returned operational error %v, want diagnostics only", err)
+	}
+	if !res.HasErrors() {
+		t.Fatal("HasErrors = false, want true")
+	}
+	if compiler.IsUnimplemented(err) {
+		t.Fatal("semantic failure must not report a missing stage")
+	}
+	if len(res.Diagnostics) == 0 || !strings.HasPrefix(string(res.Diagnostics[0].Code), "SEM") {
+		t.Fatalf("diagnostics = %+v, want a SEM diagnostic", res.Diagnostics)
+	}
+}
+
 func TestCheckCapsEncodingDiagnostics(t *testing.T) {
 	t.Parallel()
 	d := compiler.New()
@@ -123,41 +162,87 @@ func TestCheckHonoursCancellation(t *testing.T) {
 	}
 }
 
-func TestCompileAndRunAreHonest(t *testing.T) {
+func TestCompileProducesVerifiedIR(t *testing.T) {
 	t.Parallel()
 	d := compiler.New()
 	opts := compiler.Options{Filename: "ok.py", Source: []byte("x = 1\n")}
 
 	res, err := d.Compile(context.Background(), opts)
-	if !compiler.IsUnimplemented(err) {
-		t.Errorf("Compile error = %v, want UnimplementedError", err)
+	if err != nil {
+		t.Fatalf("Compile = %v", err)
 	}
-	if res.Artifact != nil {
-		t.Errorf("Compile produced an artifact for an unimplemented backend: %q", res.Artifact)
+	if res.IR == nil {
+		t.Fatal("Compile did not produce verified IR")
 	}
-
-	var stdout, stderr strings.Builder
-	res, err = d.Run(context.Background(), opts, &stdout, &stderr)
-	if !compiler.IsUnimplemented(err) {
-		t.Errorf("Run error = %v, want UnimplementedError", err)
-	}
-	if stdout.Len() != 0 || stderr.Len() != 0 {
-		t.Errorf("Run wrote output without a runtime: %q, %q", stdout.String(), stderr.String())
+	if err := ir.Verify(res.IR); err != nil {
+		t.Errorf("Compile produced invalid IR: %v", err)
 	}
 }
 
-func TestCompileDoesNotRunWithoutRuntime(t *testing.T) {
+func TestRunExecutesModule(t *testing.T) {
 	t.Parallel()
 	d := compiler.New()
-	_, err := d.Compile(context.Background(), compiler.Options{
-		Filename: "ok.py",
-		Source:   []byte("print('hi')\n"),
-	})
-	if !compiler.IsUnimplemented(err) {
-		t.Fatalf("Compile = %v, want unimplemented error", err)
+	opts := compiler.Options{Filename: "ok.py", Source: []byte("print('hi')\n")}
+
+	var stdout, stderr strings.Builder
+	res, err := d.Run(context.Background(), opts, strings.NewReader(""), &stdout, &stderr)
+	if err != nil {
+		t.Fatalf("Run = %v", err)
 	}
-	if compiler.IsUnimplemented(errors.New("different error")) {
-		t.Error("IsUnimplemented matched a plain error")
+	if res.ExitStatus != 0 {
+		t.Errorf("ExitStatus = %d, want 0", res.ExitStatus)
+	}
+	if got, want := stdout.String(), "hi\n"; got != want {
+		t.Errorf("stdout = %q, want %q", got, want)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("stderr = %q, want empty", stderr.String())
+	}
+}
+
+func TestRunRejectsUnsupportedNativeFeature(t *testing.T) {
+	t.Parallel()
+	d := compiler.New()
+	opts := compiler.Options{Filename: "boom.py", Source: []byte("raise ValueError('boom')\n")}
+
+	var stdout, stderr strings.Builder
+	_, err := d.Run(context.Background(), opts, strings.NewReader(""), &stdout, &stderr)
+	if err == nil {
+		t.Fatal("Run accepted a feature the native backend does not support")
+	}
+	if !strings.Contains(err.Error(), "not supported") {
+		t.Errorf("error = %v, want an explicit native-backend diagnostic", err)
+	}
+}
+
+func TestBuildProducesExecutable(t *testing.T) {
+	t.Parallel()
+	d := compiler.New()
+	output := filepath.Join(t.TempDir(), "hello")
+	res, err := d.Build(context.Background(), compiler.Options{
+		Filename: "hello.py",
+		Source:   []byte("print('native')\n"),
+	}, output)
+	if err != nil {
+		t.Fatalf("Build = %v", err)
+	}
+	if res.OutputPath != output {
+		t.Errorf("OutputPath = %q, want %q", res.OutputPath, output)
+	}
+	info, err := os.Stat(output)
+	if err != nil {
+		t.Fatalf("stat executable: %v", err)
+	}
+	if info.Mode()&0o111 == 0 {
+		t.Errorf("output mode %v is not executable", info.Mode())
+	}
+	cmd := exec.Command(output)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("running executable: %v", err)
+	}
+	if string(out) != "native\n" {
+		t.Errorf("stdout = %q", out)
 	}
 }
 

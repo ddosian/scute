@@ -1,0 +1,534 @@
+package native
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/ddosian/scute/internal/ir"
+)
+
+const (
+	tagInt  = 1
+	tagBool = 2
+	tagNone = 3
+	tagStr  = 4
+)
+
+type emitter struct {
+	program    *ir.Program
+	out        strings.Builder
+	strings    map[string]string
+	stringList []string
+	globals    map[string]string
+	globalList []string
+	nextTemp   int
+	valueFunc  map[int]*ir.Function
+	globalFunc map[string]*ir.Function
+	builtin    map[int]string
+}
+
+func emit(program *ir.Program) (string, error) {
+	if program == nil || program.Module == nil {
+		return "", fmt.Errorf("native: program has no module")
+	}
+	e := &emitter{
+		program:    program,
+		strings:    make(map[string]string),
+		globals:    make(map[string]string),
+		valueFunc:  make(map[int]*ir.Function),
+		globalFunc: make(map[string]*ir.Function),
+		builtin:    make(map[int]string),
+	}
+	e.scan()
+	for index, fn := range program.Functions {
+		if fn == nil {
+			return "", fmt.Errorf("native: nil function")
+		}
+		if err := e.function(index, fn); err != nil {
+			if strings.Contains(err.Error(), "not supported") {
+				return "", &UnsupportedError{Err: err}
+			}
+			return "", err
+		}
+	}
+	e.main()
+	return e.finish(), nil
+}
+
+func (e *emitter) scan() {
+	for _, fn := range e.program.Functions {
+		for _, block := range fn.Blocks {
+			for _, instr := range block.Instructions {
+				if instr.Op == ir.OpMakeFunction && instr.Func != nil {
+					for _, result := range instr.Results {
+						if result != nil {
+							e.valueFunc[result.ID] = instr.Func
+						}
+					}
+				}
+			}
+		}
+	}
+	for _, fn := range e.program.Functions {
+		for _, block := range fn.Blocks {
+			for _, instr := range block.Instructions {
+				if instr.Op == ir.OpStoreGlobal && len(instr.Args) == 1 && instr.Args[0] != nil {
+					if target, ok := e.valueFunc[instr.Args[0].ID]; ok {
+						e.globalFunc[instr.Name] = target
+					}
+				}
+			}
+		}
+	}
+}
+
+func (e *emitter) line(format string, args ...any) {
+	fmt.Fprintf(&e.out, format, args...)
+	e.out.WriteByte('\n')
+}
+
+func (e *emitter) str(value string) string {
+	if name, ok := e.strings[value]; ok {
+		return name
+	}
+	name := fmt.Sprintf("@.str%d", len(e.stringList))
+	e.strings[value] = name
+	e.stringList = append(e.stringList, value)
+	return name
+}
+
+func (e *emitter) global(name string) string {
+	if label, ok := e.globals[name]; ok {
+		return label
+	}
+	label := fmt.Sprintf("@.g%d", len(e.globalList))
+	e.globals[name] = label
+	e.globalList = append(e.globalList, name)
+	return label
+}
+
+func (e *emitter) function(index int, fn *ir.Function) error {
+	e.line("define i64 @scute_fn_%d(i32 %%argc, ptr %%argv) {", index)
+	e.line("entry:")
+	for i := range fn.Slots {
+		e.line("  %%slot%d = alloca i64", i)
+		e.line("  store i64 %d, ptr %%slot%d", tagNone, i)
+	}
+	for i, param := range fn.Params {
+		if param.Param != ir.PositionalParam && param.Param != ir.PositionalOnlyParam {
+			return fmt.Errorf("native: parameter kind %s is not supported yet", param.Param)
+		}
+		slot, ok := slotIndex(fn, param)
+		if !ok {
+			return fmt.Errorf("native: parameter %q has no slot", param.Name)
+		}
+		e.line("  %%p%d = getelementptr i64, ptr %%argv, i32 %d", i, i)
+		e.line("  %%pv%d = load i64, ptr %%p%d", i, i)
+		e.line("  store i64 %%pv%d, ptr %%slot%d", i, slot)
+	}
+	e.line("  br label %%b%d", fn.Entry.ID)
+	for _, block := range fn.Blocks {
+		if err := e.block(fn, block); err != nil {
+			return err
+		}
+	}
+	e.line("}")
+	e.line("")
+	return nil
+}
+
+func (e *emitter) block(fn *ir.Function, block *ir.Block) error {
+	e.line("b%d:", block.ID)
+	if len(block.Instructions) == 0 {
+		return fmt.Errorf("native: empty block b%d", block.ID)
+	}
+	for _, instr := range block.Instructions {
+		if err := e.instruction(fn, instr); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
+	switch instr.Op {
+	case ir.OpNop:
+		return nil
+	case ir.OpConst:
+		return e.constValue(instr)
+	case ir.OpLoadLocal:
+		slot, ok := slotIndex(fn, instr.Slot)
+		if !ok {
+			return fmt.Errorf("native: unknown slot %q", instr.Slot.Name)
+		}
+		e.assign(instr, fmt.Sprintf("load i64, ptr %%slot%d", slot))
+		return nil
+	case ir.OpStoreLocal:
+		slot, ok := slotIndex(fn, instr.Slot)
+		if !ok {
+			return fmt.Errorf("native: unknown slot %q", instr.Slot.Name)
+		}
+		value, err := e.arg(instr, 0)
+		if err != nil {
+			return err
+		}
+		e.line("  store i64 %s, ptr %%slot%d", value, slot)
+		return nil
+	case ir.OpDeleteLocal:
+		slot, ok := slotIndex(fn, instr.Slot)
+		if !ok {
+			return fmt.Errorf("native: unknown slot %q", instr.Slot.Name)
+		}
+		e.line("  store i64 %d, ptr %%slot%d", tagNone, slot)
+		return nil
+	case ir.OpLoadGlobal, ir.OpLoadName:
+		if target, ok := e.globalFunc[instr.Name]; ok {
+			if len(instr.Results) > 0 && instr.Results[0] != nil {
+				e.valueFunc[instr.Results[0].ID] = target
+			}
+			e.assign(instr, "i64 0")
+			return nil
+		}
+		if instr.Name == "print" {
+			if len(instr.Results) > 0 && instr.Results[0] != nil {
+				e.builtin[instr.Results[0].ID] = "print"
+			}
+			e.assign(instr, "i64 0")
+			return nil
+		}
+		e.assign(instr, fmt.Sprintf("load i64, ptr %s", e.global(instr.Name)))
+		return nil
+	case ir.OpStoreGlobal, ir.OpStoreName:
+		value, err := e.arg(instr, 0)
+		if err != nil {
+			return err
+		}
+		e.line("  store i64 %s, ptr %s", value, e.global(instr.Name))
+		return nil
+	case ir.OpUnary:
+		value, err := e.arg(instr, 0)
+		if err != nil {
+			return err
+		}
+		e.assign(instr, fmt.Sprintf("call i64 @scute_rt_unary(i64 %d, i64 %s)", instr.Int, value))
+		return nil
+	case ir.OpBinary:
+		left, err := e.arg(instr, 0)
+		if err != nil {
+			return err
+		}
+		right, err := e.arg(instr, 1)
+		if err != nil {
+			return err
+		}
+		e.assign(instr, fmt.Sprintf("call i64 @scute_rt_binary(i64 %d, i64 %s, i64 %s)", instr.Int, left, right))
+		return nil
+	case ir.OpCompare:
+		left, err := e.arg(instr, 0)
+		if err != nil {
+			return err
+		}
+		right, err := e.arg(instr, 1)
+		if err != nil {
+			return err
+		}
+		e.assign(instr, fmt.Sprintf("call i64 @scute_rt_compare(i64 %d, i64 %s, i64 %s)", instr.Int, left, right))
+		return nil
+	case ir.OpTruth:
+		value, err := e.arg(instr, 0)
+		if err != nil {
+			return err
+		}
+		raw := e.temp()
+		e.line("  %s = call i64 @scute_rt_truth(i64 %s)", raw, value)
+		tagged := e.temp()
+		e.line("  %s = shl i64 %s, 3", tagged, raw)
+		e.assign(instr, fmt.Sprintf("or i64 %s, %d", tagged, tagBool))
+		return nil
+	case ir.OpCall:
+		return e.call(instr)
+	case ir.OpMakeFunction:
+		if instr.Func == nil {
+			return fmt.Errorf("native: MAKE_FUNCTION has no function")
+		}
+		if len(instr.Results) > 0 && instr.Results[0] != nil {
+			e.valueFunc[instr.Results[0].ID] = instr.Func
+		}
+		e.assign(instr, "i64 0")
+		return nil
+	case ir.OpJump:
+		e.line("  br label %%b%d", instr.Blocks[0].ID)
+		return nil
+	case ir.OpBranch:
+		value, err := e.arg(instr, 0)
+		if err != nil {
+			return err
+		}
+		raw := e.temp()
+		e.line("  %s = call i64 @scute_rt_truth(i64 %s)", raw, value)
+		cond := e.temp()
+		e.line("  %s = icmp ne i64 %s, 0", cond, raw)
+		e.line("  br i1 %s, label %%b%d, label %%b%d", cond, instr.Blocks[0].ID, instr.Blocks[1].ID)
+		return nil
+	case ir.OpReturn:
+		if len(instr.Args) > 0 && instr.Args[0] != nil {
+			value, err := e.arg(instr, 0)
+			if err != nil {
+				return err
+			}
+			e.line("  ret i64 %s", value)
+			return nil
+		}
+		e.line("  ret i64 %d", tagNone)
+		return nil
+	default:
+		return fmt.Errorf("native: IR op %s is not supported by the native backend yet", instr.Op)
+	}
+}
+
+func (e *emitter) constValue(instr *ir.Instruction) error {
+	lit := instr.Literal
+	switch lit.Type {
+	case ir.NoneType:
+		e.assign(instr, fmt.Sprintf("i64 %d", tagNone))
+	case ir.BoolType:
+		value := int64(0)
+		if lit.Bool {
+			value = 1
+		}
+		e.assign(instr, fmt.Sprintf("i64 %d", (value<<3)|tagBool))
+	case ir.IntType:
+		text := lit.Raw
+		if lit.Int != nil {
+			text = lit.Int.String()
+		}
+		n, err := strconv.ParseInt(strings.ReplaceAll(text, "_", ""), 0, 64)
+		if err != nil || n > (1<<60)-1 || n < -(1<<60) {
+			return fmt.Errorf("native: big integers are not supported yet")
+		}
+		e.assign(instr, fmt.Sprintf("i64 %d", (n<<3)|tagInt))
+	case ir.StrType:
+		text := lit.Str
+		if lit.Raw != "" {
+			text = decodeString(lit.Raw)
+		}
+		pointer := e.temp()
+		e.line("  %s = ptrtoint ptr %s to i64", pointer, e.str(text))
+		e.assign(instr, fmt.Sprintf("or i64 %s, %d", pointer, tagStr))
+	case ir.FloatType:
+		return fmt.Errorf("native: floats are not supported yet")
+	case ir.BytesType:
+		return fmt.Errorf("native: bytes are not supported yet")
+	case ir.EllipsisType:
+		return fmt.Errorf("native: Ellipsis is not supported yet")
+	default:
+		return fmt.Errorf("native: literal type %s is not supported yet", lit.Type)
+	}
+	return nil
+}
+
+func (e *emitter) call(instr *ir.Instruction) error {
+	callee := instr.Args[0]
+	if callee == nil {
+		return fmt.Errorf("native: CALL has no callee")
+	}
+	if fn, ok := e.valueFunc[callee.ID]; ok {
+		argBytes := len(instr.Call) * 8
+		if argBytes == 0 {
+			e.assign(instr, fmt.Sprintf("call i64 @scute_fn_%d(i32 0, ptr null)", e.functionIndex(fn)))
+			return nil
+		}
+		array := e.temp()
+		e.line("  %s = alloca i64, i32 %d", array, len(instr.Call))
+		for i, arg := range instr.Call {
+			if arg.Kind != ir.PositionalArg {
+				return fmt.Errorf("native: only positional arguments are supported yet")
+			}
+			value, err := e.value(arg.Value)
+			if err != nil {
+				return err
+			}
+			slot := e.temp()
+			e.line("  %s = getelementptr i64, ptr %s, i32 %d", slot, array, i)
+			e.line("  store i64 %s, ptr %s", value, slot)
+		}
+		e.assign(instr, fmt.Sprintf("call i64 @scute_fn_%d(i32 %d, ptr %s)", e.functionIndex(fn), len(instr.Call), array))
+		return nil
+	}
+	if name, ok := e.builtin[callee.ID]; ok && name == "print" {
+		if len(instr.Call) != 1 {
+			return fmt.Errorf("native: print with %d arguments is not supported yet", len(instr.Call))
+		}
+		arg, err := e.value(instr.Call[0].Value)
+		if err != nil {
+			return err
+		}
+		e.line("  call void @scute_rt_print(i64 %s)", arg)
+		e.assign(instr, fmt.Sprintf("i64 %d", tagNone))
+		return nil
+	}
+	return fmt.Errorf("native: dynamic calls are not supported by the native backend yet")
+}
+
+func (e *emitter) assign(instr *ir.Instruction, expression string) {
+	if len(instr.Results) == 0 || instr.Results[0] == nil {
+		e.line("  %s = add i64 0, 0", e.temp())
+		return
+	}
+	if strings.HasPrefix(expression, "i64 ") {
+		e.line("  %%v%d = add i64 0, %s", instr.Results[0].ID, strings.TrimPrefix(expression, "i64 "))
+		return
+	}
+	e.line("  %%v%d = %s", instr.Results[0].ID, expression)
+}
+
+func (e *emitter) arg(instr *ir.Instruction, index int) (string, error) {
+	if index >= len(instr.Args) || instr.Args[index] == nil {
+		return "", fmt.Errorf("native: %s missing operand %d", instr.Op, index)
+	}
+	return e.value(instr.Args[index])
+}
+
+func (e *emitter) value(value *ir.Value) (string, error) {
+	if value == nil {
+		return "", fmt.Errorf("native: nil value")
+	}
+	return fmt.Sprintf("%%v%d", value.ID), nil
+}
+
+func (e *emitter) temp() string {
+	name := fmt.Sprintf("%%t%d", e.nextTemp)
+	e.nextTemp++
+	return name
+}
+
+func (e *emitter) functionIndex(fn *ir.Function) int {
+	for i, candidate := range e.program.Functions {
+		if candidate == fn {
+			return i
+		}
+	}
+	return 0
+}
+
+func (e *emitter) main() {
+	e.line("define i32 @main() {")
+	e.line("entry:")
+	e.line("  %%result = call i64 @scute_fn_0(i32 0, ptr null)")
+	e.line("  ret i32 0")
+	e.line("}")
+	e.line("")
+}
+
+func (e *emitter) finish() string {
+	var out strings.Builder
+	out.WriteString("; Scute native module\n\n")
+	names := make([]string, 0, len(e.stringList))
+	for i := range e.stringList {
+		names = append(names, fmt.Sprintf("@.str%d", i))
+	}
+	_ = names
+	for i, value := range e.stringList {
+		bytes := append([]byte(value), 0)
+		out.WriteString(fmt.Sprintf("@.str%d = private unnamed_addr constant [%d x i8] c\"%s\", align 8\n", i, len(bytes), llvmString(bytes)))
+	}
+	for i := range e.globalList {
+		out.WriteString(fmt.Sprintf("@.g%d = global i64 %d\n", i, tagNone))
+	}
+	out.WriteString(`
+declare void @scute_rt_print(i64)
+declare i64 @scute_rt_truth(i64)
+declare i64 @scute_rt_unary(i64, i64)
+declare i64 @scute_rt_binary(i64, i64, i64)
+declare i64 @scute_rt_compare(i64, i64, i64)
+declare void @scute_rt_error(ptr)
+`)
+	out.WriteString(strings.TrimPrefix(e.out.String(), "; Scute native module\n"))
+	return out.String()
+}
+
+func llvmString(data []byte) string {
+	var b strings.Builder
+	for _, c := range data {
+		switch {
+		case c == '\\':
+			b.WriteString("\\5C")
+		case c == '"':
+			b.WriteString("\\22")
+		case c >= 0x20 && c < 0x7f:
+			b.WriteByte(c)
+		default:
+			b.WriteString(fmt.Sprintf("\\%02X", c))
+		}
+	}
+	return b.String()
+}
+
+func slotIndex(fn *ir.Function, slot *ir.Slot) (int, bool) {
+	for i, candidate := range fn.Slots {
+		if candidate == slot {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+func decodeString(text string) string {
+	original := text
+	i := 0
+	for i < len(text) && isPrefix(text[i]) {
+		i++
+	}
+	if i >= len(text) || (text[i] != '\'' && text[i] != '"') {
+		return original
+	}
+	quote := text[i]
+	i++
+	if i+2 < len(text) && text[i] == quote && text[i+1] == quote {
+		i += 2
+	}
+	end := len(text)
+	if end > i && text[end-1] == quote {
+		end--
+	}
+	text = text[i:end]
+	var b strings.Builder
+	for j := 0; j < len(text); j++ {
+		if text[j] != '\\' || j+1 >= len(text) {
+			b.WriteByte(text[j])
+			continue
+		}
+		j++
+		switch text[j] {
+		case 'n':
+			b.WriteByte('\n')
+		case 'r':
+			b.WriteByte('\r')
+		case 't':
+			b.WriteByte('\t')
+		case '\\', '\'', '"':
+			b.WriteByte(text[j])
+		case 'x':
+			if j+2 < len(text) {
+				if value, err := strconv.ParseUint(text[j+1:j+3], 16, 8); err == nil {
+					b.WriteByte(byte(value))
+					j += 2
+				}
+			}
+		default:
+			b.WriteByte('\\')
+			b.WriteByte(text[j])
+		}
+	}
+	return b.String()
+}
+
+func isPrefix(c byte) bool {
+	switch c {
+	case 'r', 'R', 'b', 'B', 'u', 'U', 'f', 'F':
+		return true
+	default:
+		return false
+	}
+}

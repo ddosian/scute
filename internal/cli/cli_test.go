@@ -119,7 +119,7 @@ func TestUnknownCommand(t *testing.T) {
 
 func TestMissingFileArgument(t *testing.T) {
 	t.Parallel()
-	for _, cmd := range []string{"check", "compile", "run"} {
+	for _, cmd := range []string{"check", "build", "compile", "run"} {
 		cmd := cmd
 		t.Run(cmd, func(t *testing.T) {
 			t.Parallel()
@@ -158,7 +158,7 @@ func TestUnknownFlag(t *testing.T) {
 
 func TestCommandDashH(t *testing.T) {
 	t.Parallel()
-	for _, cmd := range []string{"check", "compile", "run"} {
+	for _, cmd := range []string{"check", "build", "compile", "run"} {
 		cmd := cmd
 		t.Run(cmd, func(t *testing.T) {
 			t.Parallel()
@@ -169,8 +169,19 @@ func TestCommandDashH(t *testing.T) {
 			if !strings.Contains(stdout, "scute "+cmd+" FILE") {
 				t.Errorf("help missing usage:\n%s", stdout)
 			}
-			if !strings.Contains(stdout, "not implemented yet") {
-				t.Errorf("help must state that the command is not implemented:\n%s", stdout)
+			switch cmd {
+			case "check":
+				if !strings.Contains(stdout, "parsing") {
+					t.Errorf("check help must describe the implemented parser:\n%s", stdout)
+				}
+			case "build", "compile":
+				if !strings.Contains(stdout, "native executable") {
+					t.Errorf("%s help must describe the native executable:\n%s", cmd, stdout)
+				}
+			case "run":
+				if !strings.Contains(stdout, "native") {
+					t.Errorf("run help must describe native execution:\n%s", stdout)
+				}
 			}
 		})
 	}
@@ -187,24 +198,43 @@ func TestUnreadableFile(t *testing.T) {
 	}
 }
 
-func TestFrontendNotImplemented(t *testing.T) {
+func TestFrontendStages(t *testing.T) {
 	t.Parallel()
 	path := writeSource(t, "ok.py", "print('hello')\n")
-	for _, cmd := range []string{"check", "compile", "run"} {
-		cmd := cmd
-		t.Run(cmd, func(t *testing.T) {
-			t.Parallel()
-			_, stderr, code := run(t, "", false, cmd, path)
-			if code != cli.ExitFailure {
-				t.Errorf("exit = %d, want %d", code, cli.ExitFailure)
-			}
-			if !strings.Contains(stderr, "not implemented yet") {
-				t.Errorf("stderr = %q, want an explicit not-implemented message", stderr)
-			}
-			if !strings.Contains(stderr, "Phase 2") {
-				t.Errorf("stderr = %q, want the roadmap milestone", stderr)
-			}
-		})
+
+	_, stderr, code := run(t, "", false, "check", path)
+	if code != cli.ExitOK {
+		t.Errorf("check exit = %d, want %d; stderr = %q", code, cli.ExitOK, stderr)
+	}
+	if stderr != "" {
+		t.Errorf("check stderr = %q, want empty for valid syntax", stderr)
+	}
+
+	stdout, stderr, code := run(t, "", false, "compile", path)
+	if code != cli.ExitOK {
+		t.Errorf("compile exit = %d, want %d; stderr = %q", code, cli.ExitOK, stderr)
+	}
+	if stdout != "" {
+		t.Errorf("compile stdout = %q, want empty", stdout)
+	}
+	executable := strings.TrimSuffix(path, ".py")
+	info, err := os.Stat(executable)
+	if err != nil {
+		t.Fatalf("stat executable: %v", err)
+	}
+	if info.Mode()&0o111 == 0 {
+		t.Errorf("compiled output mode %v is not executable", info.Mode())
+	}
+
+	stdout, stderr, code = run(t, "", false, "run", path)
+	if code != cli.ExitOK {
+		t.Errorf("run exit = %d, want %d; stderr = %q", code, cli.ExitOK, stderr)
+	}
+	if stdout != "hello\n" {
+		t.Errorf("run stdout = %q, want %q", stdout, "hello\n")
+	}
+	if stderr != "" {
+		t.Errorf("run stderr = %q, want empty", stderr)
 	}
 }
 
@@ -242,6 +272,23 @@ func TestCheckReportsLexerDiagnostics(t *testing.T) {
 	}
 }
 
+func TestCheckReportsSemanticDiagnostics(t *testing.T) {
+	t.Parallel()
+	path := writeSource(t, "bad.py", "def f(a, a):\n    pass\n")
+	_, stderr, code := run(t, "", false, "check", path)
+	if code != cli.ExitFailure {
+		t.Errorf("exit = %d, want %d", code, cli.ExitFailure)
+	}
+	for _, want := range []string{"error[SEM001]", "duplicate argument"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr missing %q:\n%s", want, stderr)
+		}
+	}
+	if strings.Contains(stderr, "not implemented") {
+		t.Errorf("semantic diagnostics should be reported instead of a missing stage:\n%s", stderr)
+	}
+}
+
 func TestCheckRendersColorsWhenEnabled(t *testing.T) {
 	t.Parallel()
 	path := writeSource(t, "bad.py", "a\x00b\n")
@@ -257,12 +304,28 @@ func TestCheckRendersColorsWhenEnabled(t *testing.T) {
 func TestCheckReadsStdin(t *testing.T) {
 	t.Parallel()
 	_, stderr, code := run(t, "print('from stdin')\n", false, "check", "-")
+	if code != cli.ExitOK {
+		t.Errorf("exit = %d, want %d", code, cli.ExitOK)
+	}
+	if stderr != "" {
+		t.Errorf("stderr = %q, want empty", stderr)
+	}
+}
+
+func TestCheckReportsParseDiagnostics(t *testing.T) {
+	t.Parallel()
+	path := writeSource(t, "bad.py", "x =\n")
+	_, stderr, code := run(t, "", false, "check", path)
 	if code != cli.ExitFailure {
 		t.Errorf("exit = %d, want %d", code, cli.ExitFailure)
 	}
-	// The source is valid, so the reported failure must be the missing stage.
-	if !strings.Contains(stderr, "not implemented yet") {
-		t.Errorf("stderr = %q", stderr)
+	for _, want := range []string{"error[PAR", "bad.py:1:4"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr missing %q:\n%s", want, stderr)
+		}
+	}
+	if strings.Contains(stderr, "not implemented") {
+		t.Errorf("parse diagnostics should be reported instead of a missing stage:\n%s", stderr)
 	}
 }
 
@@ -291,4 +354,11 @@ func TestCancelledContext(t *testing.T) {
 	if !strings.Contains(errOut.String(), "interrupted") {
 		t.Errorf("stderr = %q, want an interruption message", errOut.String())
 	}
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }

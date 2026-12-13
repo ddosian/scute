@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/ddosian/scute/internal/compiler"
@@ -88,6 +89,8 @@ func (a *App) run(ctx context.Context, args []string) int {
 		return a.check(ctx, rest)
 	case "compile":
 		return a.compile(ctx, rest)
+	case "build":
+		return a.build("build", ctx, rest)
 	case "run":
 		return a.runProgram(ctx, rest)
 	default:
@@ -103,9 +106,6 @@ type command struct {
 	summary string
 	usage   string
 	details string
-	// pending marks commands that need a frontend stage that is not
-	// implemented yet. Remove the marker when the frontend lands.
-	pending bool
 }
 
 // commands lists subcommands in help order.
@@ -114,27 +114,33 @@ var commands = []command{
 		name:    "check",
 		summary: "check a Python source file",
 		usage:   "scute check FILE",
-		details: "Runs the frontend only: source validation, lexical analysis, parsing\n" +
-			"and name resolution. No artifact is produced. Prints diagnostics and\n" +
-			"exits non-zero if the file does not compile. Use \"-\" to read standard\n" +
+		details: "Runs the implemented frontend: source validation, lexical analysis,\n" +
+			"parsing and semantic analysis. No artifact is produced. Prints diagnostics\n" +
+			"and exits non-zero if the file does not compile. Use \"-\" to read standard\n" +
 			"input.",
-		pending: true,
+	},
+	{
+		name:    "build",
+		summary: "build a native executable from Python",
+		usage:   "scute build FILE [-o PATH]",
+		details: "Compiles FILE to a native executable. The default output is FILE without\n" +
+			"its .py suffix; use -o PATH to choose. Use \"-\" for standard input\n" +
+			"(requires -o). The backend currently supports a subset of Python.",
 	},
 	{
 		name:    "compile",
-		summary: "compile a Python source file",
-		usage:   "scute compile FILE",
-		details: "Compiles FILE through the full pipeline and writes an artifact.\n" +
-			"Use \"-\" to read standard input.",
-		pending: true,
+		summary: "compile a Python source file to a native executable",
+		usage:   "scute compile FILE [-o PATH]",
+		details: "Alias for build: compiles FILE to a native executable. The default\n" +
+			"output is FILE without its .py suffix; use -o PATH to choose.",
 	},
 	{
 		name:    "run",
 		summary: "compile and execute a Python source file",
 		usage:   "scute run FILE",
-		details: "Compiles FILE and executes it on the Scute runtime. The program's\n" +
-			"standard streams and exit status pass through.",
-		pending: true,
+		details: "Builds FILE to a temporary native executable and runs it. The program's\n" +
+			"standard streams and exit status pass through. Unsupported features fail\n" +
+			"with an explicit backend diagnostic.",
 	},
 	{
 		name:    "version",
@@ -180,9 +186,10 @@ Exit status:
   1  compilation failed, input could not be read, or an internal error
   2  invalid command-line usage
 
-Scute is under active development. Source validation and lexical analysis
-exist today; parsing and later stages are not implemented yet. See ROADMAP.md
-for the current milestone.
+Scute is under active development. Source validation, lexical analysis,
+parsing, semantic analysis and IR lowering exist today, and the native backend
+emits LLVM IR compiled with clang. The supported language subset is documented
+in docs/LANGUAGE_SUPPORT.md; unsupported features fail explicitly.
 `)
 }
 
@@ -200,9 +207,6 @@ func (a *App) help(name string) int {
 func commandHelp(c command) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Usage: %s\n\n%s\n\n%s\n", c.usage, c.summary, c.details)
-	if c.pending {
-		b.WriteString("\nStatus: not implemented yet. Lexical analysis works, but Scute cannot\nparse Python until the parser lands (ROADMAP.md Phase 2); this command exits 1\nwith an explanation.\n")
-	}
 	return b.String()
 }
 
@@ -269,6 +273,22 @@ func (a *App) loadSingle(cmd string, args []string) (*source.File, int, bool) {
 	return file, ExitOK, true
 }
 
+// readInput reads raw bytes from path, or standard input when path is "-".
+func readInput(path string, stdin io.Reader) (string, []byte, error) {
+	if path == "-" {
+		data, err := io.ReadAll(stdin)
+		if err != nil {
+			return "", nil, fmt.Errorf("cannot read standard input: %w", err)
+		}
+		return "<stdin>", data, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", nil, fmt.Errorf("cannot read %s: %w", path, err)
+	}
+	return path, data, nil
+}
+
 // readSource loads path, or standard input when path is "-".
 func readSource(path string, stdin io.Reader) (*source.File, error) {
 	if path == "-" {
@@ -305,8 +325,9 @@ func (a *App) finish(cmd string, res compiler.Result, err error) int {
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		fmt.Fprintf(a.env.Stderr, "scute: %s: interrupted\n", cmd)
-	case compiler.IsUnimplemented(err):
+	case compiler.IsUnimplemented(err), compiler.IsUnsupported(err):
 		fmt.Fprintf(a.env.Stderr, "scute: %s: %v\n", cmd, err)
+
 	default:
 		fmt.Fprintf(a.env.Stderr, "scute: %s: internal error: %v\n", cmd, err)
 	}
