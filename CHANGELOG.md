@@ -1,0 +1,53 @@
+# Changelog
+
+All notable changes to Scute are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/) with the pre-1.0 caveat described in
+[docs/RELEASES.md](docs/RELEASES.md).
+
+**No tagged release has been published yet.** Everything below is unreleased.
+
+## [Unreleased]
+
+### Added
+
+- Deterministic conformance report tool (`scripts/conformance-report.sh` and
+  `scripts/conformance-report`) that runs the CPython differential fixture
+  harness, records per-fixture pass/fail/skip status, and refuses to count skips
+  as passes. CI publishes the report as an artifact and job summary.
+- Tag-driven release workflow, reproducible release build script
+  (`scripts/release-build.sh`), SHA-256 checksums, embedded version metadata and
+  a documented platform matrix. Windows artifacts are marked build-only because
+  PE execution is not validated.
+- Issue forms for bug reports and feature requests, a pull request template with
+  author and reviewer checklists, and a release checklist in
+  `docs/RELEASES.md`.
+- Performance tracking scaffolding (`scripts/bench-report.sh`,
+  `docs/PERFORMANCE_TRACKING.md`) that renders existing Go benchmark output and
+  reports the absence of data rather than inventing measurements.
+- `docs/CONFORMANCE.md` describing what the differential harness measures, how
+  to reproduce a report, and its limitations.
+- CI shell-script syntax check.
+
+### Changed
+
+- `README.md` and the Phase 9 section of `ROADMAP.md` now describe the
+  production-readiness scaffolding accurately: Phase 9 remains in progress and
+  blocked on Phases 7 and 8, and no Windows support claim is made.
+
+### Known limitations at this point
+
+- The native backend executes only the bootstrap subset; most differential
+  fixtures are skipped with explicit unsupported diagnostics.
+- No release has been built, published or verified end to end.
+- Windows PE linking and execution remain unvalidated.
+- There is no benchmark suite or historical performance baseline (Phase 8).
+- Release checksums are not signed.
+
+## Pre-release history
+
+Scute was developed without tagged releases. The repository history covers the
+foundation, lexer, parser, semantic analysis, typed CFG IR and the native
+LLVM/assembly backend. The earlier bytecode virtual machine, `.scbc` format and
+Go runtime were removed when the native target was adopted; they are not part of
+the product and are not listed as compatibility features.

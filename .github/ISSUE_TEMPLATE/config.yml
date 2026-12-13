@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Roadmap and current milestone
+    url: https://github.com/ddosian/scute/blob/main/ROADMAP.md
+    about: Check what is planned and which phase is active before filing a feature request.
+  - name: Language support matrix
+    url: https://github.com/ddosian/scute/blob/main/docs/LANGUAGE_SUPPORT.md
+    about: Confirm whether the Python feature you need is supported, in progress or unsupported.
+  - name: Contributing guide
+    url: https://github.com/ddosian/scute/blob/main/CONTRIBUTING.md
+    about: Development workflow, testing requirements and review expectations.

@@ -16,9 +16,13 @@ covers the human workflow.
   [docs/COMPILER_PIPELINE.md](docs/COMPILER_PIPELINE.md) for the component you
   want to touch.
 - For anything non-trivial, open an issue describing the change and its
-  acceptance criteria before writing code.
+  acceptance criteria before writing code. Use the issue forms under
+  [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/) so the report includes
+  the version, platform and reproduction details reviewers need.
 - Check [docs/LANGUAGE_SUPPORT.md](docs/LANGUAGE_SUPPORT.md) so you do not
   duplicate or contradict an existing status.
+- Releases are tag-driven and documented in
+  [docs/RELEASES.md](docs/RELEASES.md); do not publish artifacts by hand.
 
 ---
 
@@ -39,8 +43,17 @@ covers the human workflow.
    SCUTE_PYTHON=python3.12 go test ./tests/conformance/...
    ```
 
+   To inspect execution coverage per fixture, generate the same report CI
+   produces:
+
+   ```sh
+   SCUTE_PYTHON=python3.12 scripts/conformance-report.sh -out conformance-report.md
+   ```
+
 6. Open a pull request explaining what changed, why, how it was verified, and
-   what remains unsupported.
+   what remains unsupported. The
+   [pull request template](.github/pull_request_template.md) contains the author
+   and reviewer checklists.
 
 ---
 
@@ -70,7 +83,14 @@ A pull request without tests is incomplete. Specifically:
 - bug fixes need a regression test that fails before the fix.
 
 CI runs formatting, vet, tests and build on Linux, macOS and Windows. The
-conformance job is informational until the runtime exists, then blocking.
+conformance job pins CPython 3.12, publishes a per-fixture report artifact and
+is informational while the native backend still skips most fixtures; it becomes
+a blocking compatibility gate when coverage makes pass/fail meaningful.
+
+Performance work has an additional rule: no measurement may be quoted unless it
+comes from a recorded benchmark run. `scripts/bench-report.sh` only renders data
+that already exists; Phase 8 owns the suite and baseline. See
+[docs/PERFORMANCE_TRACKING.md](docs/PERFORMANCE_TRACKING.md).
 
 ---
 
@@ -89,10 +109,15 @@ Reviewers check:
 
 1. Does the change match the architecture and the roadmap phase?
 2. Are the tests meaningful, deterministic and covering error paths?
-3. Is the compatibility claim accurate?
+3. Is the compatibility claim accurate, and backed by a conformance report?
 4. Are diagnostics precise, coded and spanned?
 5. Are dependencies justified and licence-compatible?
-6. Is the documentation updated?
+6. Is the documentation updated, including `ROADMAP.md` and
+   `docs/LANGUAGE_SUPPORT.md`?
+7. Does the diff avoid mixing refactoring with behaviour changes?
+
+The same list appears in the pull request template so it is visible on every
+review.
 
 ---
 

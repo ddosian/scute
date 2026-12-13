@@ -1,0 +1,66 @@
+name: Feature or compatibility request
+description: Propose a language feature, compatibility improvement or engineering change
+title: "feat: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Scute follows the dependency order in
+        [ROADMAP.md](https://github.com/ddosian/scute/blob/main/ROADMAP.md).
+        Proposals for later phases are welcome, but they will not be scheduled
+        until their phase starts.
+
+  - type: dropdown
+    id: phase
+    attributes:
+      label: Roadmap phase
+      description: Which phase does this work belong to? Pick "Not sure" if the roadmap is unclear.
+      options:
+        - Phase 7 — Python compatibility
+        - Phase 8 — Optimisation
+        - Phase 9 — Production readiness
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What can a user not do today, and why does it matter? Include a Python example if the gap is a language feature.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Describe the behaviour you want. For language features, cite CPython 3.12 behaviour and edge cases.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other designs, workarounds or reasons to do nothing.
+    validations:
+      required: false
+
+  - type: textarea
+    id: testing
+    attributes:
+      label: How should this be verified?
+      description: Unit, golden, integration, differential or fuzz tests that would prove the feature works.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I checked ROADMAP.md and docs/LANGUAGE_SUPPORT.md for an existing plan or status row.
+          required: true
+        - label: I understand that unsupported features must fail with an explicit diagnostic, not silently.
+          required: true

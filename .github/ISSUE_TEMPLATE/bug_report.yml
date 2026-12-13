@@ -1,0 +1,105 @@
+name: Bug report
+description: Report incorrect, missing or unsafe behaviour in Scute
+title: "bug: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Scute is pre-1.0 and some
+        Python features are explicitly unsupported; check
+        [docs/LANGUAGE_SUPPORT.md](https://github.com/ddosian/scute/blob/main/docs/LANGUAGE_SUPPORT.md)
+        first so the report is about a defect rather than a known gap.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A short description of the wrong behaviour.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: A small, self-contained Python program and the exact commands that trigger the bug.
+      placeholder: |
+        ```python
+        print("hello")
+        ```
+
+        ```sh
+        scute check repro.py
+        ```
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+      description: What should have happened, and why? CPython 3.12 output is the reference for language behaviour.
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: Paste the complete output, including the exit status. Redact paths if needed.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Scute version
+      description: Output of `scute version`.
+      placeholder: "scute 0.0.0-dev / commit none / built unknown"
+    validations:
+      required: true
+
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: Operating system and architecture, for example macOS 15 / arm64 or Ubuntu 24.04 / amd64.
+    validations:
+      required: true
+
+  - type: input
+    id: clang
+    attributes:
+      label: clang version
+      description: Output of `clang --version` when the bug involves `build`, `compile` or `run`.
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of the compiler is most likely responsible?
+      options:
+        - Lexer
+        - Parser / AST
+        - Semantic analysis
+        - IR / lowering
+        - Native code generation / runtime
+        - CLI / diagnostics
+        - Documentation / CI
+        - Not sure
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: This is not a request for an unsupported feature listed in docs/LANGUAGE_SUPPORT.md.
+          required: true
+        - label: I can reproduce this on the latest main branch or a tagged release.
+          required: false

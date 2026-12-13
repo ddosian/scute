@@ -1,0 +1,155 @@
+name: Release
+
+# Publishing is tag-driven: only a reviewed tag on main produces a release.
+# The procedure and the platform matrix are documented in docs/RELEASES.md.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+
+      - name: Set up CPython
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: make check
+        run: make check
+
+      - name: Race detector
+        run: go test -race -count=1 ./...
+
+      - name: Differential conformance
+        env:
+          SCUTE_PYTHON: python3
+        run: go test -count=1 -v ./tests/conformance/...
+
+  build:
+    name: build artifacts
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Resolve version
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [ -z "$version" ] || [ "$version" = "$GITHUB_REF_NAME" ]; then
+            echo "expected a v-prefixed tag, got $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build release artifacts
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: scripts/release-build.sh "$VERSION" dist
+
+      - name: Verify checksums
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS
+
+      - name: Verify the build is reproducible
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          scripts/release-build.sh "$VERSION" dist-repro
+          diff -u dist/SHA256SUMS dist-repro/SHA256SUMS
+          diff -u dist/RELEASE.txt dist-repro/RELEASE.txt
+          echo "second build produced identical checksums"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: dist
+
+      - name: Write release notes
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          cat > release-notes.md <<'EOF'
+          See [CHANGELOG.md](https://github.com/ddosian/scute/blob/main/CHANGELOG.md)
+          for the change list and
+          [docs/CONFORMANCE.md](https://github.com/ddosian/scute/blob/main/docs/CONFORMANCE.md)
+          for how to read the conformance report attached to the CI run for this
+          commit.
+
+          ## Platform status
+
+          | Artifact | Status |
+          |----------|--------|
+          | `darwin_arm64` | Validated target (local and CI) |
+          | `darwin_amd64` | Executed under Rosetta; CI runner is `macos-13` |
+          | `linux_amd64` | Runtime executed; CI test job runs on `ubuntu-latest` |
+          | `linux_arm64` | Runtime executed in a Linux container; not in CI |
+          | `windows_amd64` | Build only: PE linking and execution are **not** validated |
+
+          The Windows binary is published for evaluation. Do not assume that
+          `scute build`, `scute compile` or `scute run` work on Windows until a
+          release notes entry says they are validated.
+
+          Verify downloads with `sha256sum -c SHA256SUMS` (or
+          `shasum -a 256 -c SHA256SUMS` on macOS).
+
+          Scute is pre-1.0: no language, CLI or runtime ABI stability is promised.
+          EOF
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "Scute $GITHUB_REF_NAME" \
+            --notes-file release-notes.md \
+            --verify-tag
