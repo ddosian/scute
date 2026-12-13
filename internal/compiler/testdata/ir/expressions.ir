@@ -1,0 +1,114 @@
+function @f1 kind=module name="<module>" qualname="<module>" span=0:284
+  entry=b1
+  slot s1 local ".bool" Dyn span=24:31
+  slot s2 local ".bool" Dyn span=24:36
+  slot s3 local ".cmp" Bool span=41:51
+  slot s4 local ".ifexp" Dyn span=56:84
+  block b1 "entry" span=0:284
+    v1 = LOAD_GLOBAL "f"
+    v2 = CALL callee=v1 args=[]
+    v3 = LOAD_GLOBAL "g"
+    v4 = CALL callee=v3 args=[]
+    v5 = LOAD_GLOBAL "h"
+    v6 = CALL callee=v5 args=[]
+    v7 = BINARY mult [v4,v6]
+    v8 = BINARY add [v2,v7]
+    STORE_GLOBAL "x" [v8]
+    v9 = LOAD_GLOBAL "a"
+    v10 = TRUTH [v9]
+    BRANCH [v10] -> b2 b3
+  block b2 "bool.eval" span=24:31
+    v11 = LOAD_GLOBAL "b"
+    STORE_LOCAL s1 [v11]
+    JUMP -> b4
+  block b3 "bool.short" span=24:31
+    STORE_LOCAL s1 [v9]
+    JUMP -> b4
+  block b4 "bool.merge" span=24:31
+    v12 = LOAD_LOCAL s1
+    v13 = TRUTH [v12]
+    BRANCH [v13] -> b6 b5
+  block b5 "bool.eval" span=24:36
+    v14 = LOAD_GLOBAL "c"
+    STORE_LOCAL s2 [v14]
+    JUMP -> b7
+  block b6 "bool.short" span=24:36
+    STORE_LOCAL s2 [v12]
+    JUMP -> b7
+  block b7 "bool.merge" span=24:36
+    v15 = LOAD_LOCAL s2
+    STORE_GLOBAL "y" [v15]
+    v16 = LOAD_GLOBAL "a"
+    v17 = LOAD_GLOBAL "b"
+    v18 = COMPARE lt [v16,v17]
+    BRANCH [v18] -> b10 b8
+  block b8 "cmp.false" span=41:51
+    v22 = CONST false
+    STORE_LOCAL s3 [v22]
+    JUMP -> b9
+  block b9 "cmp.merge" span=41:51
+    v23 = LOAD_LOCAL s3
+    STORE_GLOBAL "z" [v23]
+    v24 = LOAD_GLOBAL "condition"
+    v25 = TRUTH [v24]
+    BRANCH [v25] -> b12 b13
+  block b10 "cmp.next" span=41:51
+    v19 = LOAD_GLOBAL "c"
+    v20 = COMPARE le [v17,v19]
+    BRANCH [v20] -> b11 b8
+  block b11 "cmp.true" span=41:51
+    v21 = CONST true
+    STORE_LOCAL s3 [v21]
+    JUMP -> b9
+  block b12 "ifexp.then" span=56:84
+    v26 = LOAD_GLOBAL "body"
+    STORE_LOCAL s4 [v26]
+    JUMP -> b14
+  block b13 "ifexp.else" span=56:84
+    v27 = LOAD_GLOBAL "other"
+    STORE_LOCAL s4 [v27]
+    JUMP -> b14
+  block b14 "ifexp.merge" span=56:84
+    v28 = LOAD_LOCAL s4
+    STORE_GLOBAL "w" [v28]
+    v29 = LOAD_GLOBAL "target"
+    v30 = LOAD_GLOBAL "first"
+    v31 = CALL callee=v30 args=[]
+    v32 = LOAD_GLOBAL "args"
+    v33 = CALL callee=v32 args=[]
+    v34 = LOAD_GLOBAL "second"
+    v35 = CALL callee=v34 args=[]
+    v36 = LOAD_GLOBAL "kwargs"
+    v37 = CALL callee=v36 args=[]
+    v38 = CALL callee=v29 args=[v31,*v33,key=v35,**v37]
+    STORE_GLOBAL "call" [v38]
+    v39 = LOAD_GLOBAL "first"
+    v40 = CALL callee=v39 args=[]
+    v41 = LOAD_GLOBAL "second"
+    v42 = CALL callee=v41 args=[]
+    v43 = LOAD_GLOBAL "third"
+    v44 = CALL callee=v43 args=[]
+    v45 = BUILD_LIST [v40,*v42,v44]
+    STORE_GLOBAL "items" [v45]
+    v46 = LOAD_GLOBAL "key"
+    v47 = CALL callee=v46 args=[]
+    v48 = LOAD_GLOBAL "value"
+    v49 = CALL callee=v48 args=[]
+    v50 = LOAD_GLOBAL "extra"
+    v51 = CALL callee=v50 args=[]
+    v52 = BUILD_MAP [v47:v49,**v51]
+    STORE_GLOBAL "mapping" [v52]
+    v53 = LOAD_GLOBAL "value"
+    v54 = CONST Str raw=">"
+    v55 = LOAD_GLOBAL "width"
+    v56 = FORMATTED_VALUE [v55] conv=-1
+    v57 = CONST Str ""
+    v58 = BUILD_STRING [v54,v56,v57]
+    v59 = FORMATTED_VALUE [v53,v58] conv=114
+    v60 = BUILD_STRING [v59]
+    STORE_GLOBAL "output" [v60]
+    v61 = LOAD_GLOBAL "produce"
+    v62 = CALL callee=v61 args=[]
+    STORE_GLOBAL "captured" [v62]
+    STORE_GLOBAL "latched" [v62]
+    RETURN []

@@ -1,0 +1,241 @@
+function @f1 kind=module name="<module>" qualname="<module>" span=0:814
+  entry=b1
+  slot s1 local ".try.reason" Int span=334:480
+  slot s2 local ".try.exc" Dyn span=334:480
+  slot s3 local ".with.suppress" Bool span=482:539
+  region r1 handler=b22 span=334:480
+  region r2 handler=b20 span=334:480
+  region r3 handler=b31 span=482:539
+  block b1 "entry" span=0:814
+    v1 = IMPORT [os]
+    STORE_GLOBAL "os" [v1]
+    v2 = IMPORT [os.path as osp]
+    STORE_GLOBAL "osp" [v2]
+    v3 = IMPORT [.sibling]
+    STORE_GLOBAL "sibling" [v3]
+    v4 = IMPORT [..pkg.mod.name as alias]
+    STORE_GLOBAL "alias" [v4]
+    IMPORT_STAR "mod" level=0
+    v5 = LOAD_GLOBAL "condition"
+    v6 = TRUTH [v5]
+    BRANCH [v6] -> b2 b3
+  block b2 "if.then" span=109:177
+    v7 = LOAD_GLOBAL "first"
+    v8 = CALL callee=v7 args=[]
+    JUMP -> b7
+  block b3 "if.else" span=109:177
+    v9 = LOAD_GLOBAL "other"
+    v10 = TRUTH [v9]
+    BRANCH [v10] -> b4 b5
+  block b4 "if.then" span=135:177
+    v11 = LOAD_GLOBAL "second"
+    v12 = CALL callee=v11 args=[]
+    JUMP -> b6
+  block b5 "if.else" span=135:177
+    v13 = LOAD_GLOBAL "third"
+    v14 = CALL callee=v13 args=[]
+    JUMP -> b6
+  block b6 "join" span=135:177
+    JUMP -> b7
+  block b7 "join" span=109:177
+    JUMP -> b8
+  block b8 "while.cond" span=179:256
+    v15 = LOAD_GLOBAL "running"
+    v16 = TRUTH [v15]
+    BRANCH [v16] -> b9 b10
+  block b9 "while.body" span=179:256
+    v17 = LOAD_GLOBAL "stop"
+    v18 = CALL callee=v17 args=[]
+    v19 = TRUTH [v18]
+    BRANCH [v19] -> b12 b13
+  block b10 "while.else" span=179:256
+    v20 = LOAD_GLOBAL "finished"
+    v21 = CALL callee=v20 args=[]
+    JUMP -> b11
+  block b11 "while.after" span=179:256
+    v22 = LOAD_GLOBAL "items"
+    v23 = GET_ITER [v22] async=false
+    JUMP -> b15
+  block b12 "if.then" span=198:222
+    JUMP -> b11
+  block b13 "if.else" span=198:222
+    JUMP -> b14
+  block b14 "join" span=198:222
+    JUMP -> b8
+  block b15 "for.loop" span=258:332
+    v24,v25 = ITER_NEXT [v23] async=false
+    BRANCH [v25] -> b17 b16
+  block b16 "for.body" span=258:332
+    v26,v27 = UNPACK [v24] before=2 after=0 star=0
+    STORE_GLOBAL "index" [v26]
+    STORE_GLOBAL "value" [v27]
+    v28 = LOAD_GLOBAL "consume"
+    v29 = LOAD_GLOBAL "index"
+    v30 = LOAD_GLOBAL "value"
+    v31 = CALL callee=v28 args=[v29,v30]
+    JUMP -> b15
+  block b17 "for.else" span=258:332
+    v32 = LOAD_GLOBAL "exhausted"
+    v33 = CALL callee=v32 args=[]
+    JUMP -> b18
+  block b18 "for.after" span=258:332
+    JUMP -> b23
+  block b19 "try.after" span=334:480
+    v58 = LOAD_GLOBAL "open"
+    v59 = LOAD_GLOBAL "path"
+    v60 = CALL callee=v58 args=[v59]
+    v61,v62,v63 = WITH_ENTER [v60] async=false
+    STORE_GLOBAL "handle" [v63]
+    v64 = LOAD_GLOBAL "lock"
+    v65,v66,v67 = WITH_ENTER [v64] async=false
+    JUMP -> b32
+  block b20 "try.handler" span=334:480 regions=r1
+    v39 = CATCH
+    v40 = LOAD_GLOBAL "ValueError"
+    MATCH_EXCEPTION [v39,v40] -> b25 b26
+  block b21 "try.finally" span=334:480
+    v52 = LOAD_GLOBAL "cleanup"
+    v53 = CALL callee=v52 args=[]
+    v54 = LOAD_LOCAL s1
+    v55 = CONST Int 0
+    v56 = COMPARE eq [v54,v55]
+    BRANCH [v56] -> b29 b30
+  block b22 "try.finally.handler" span=334:480
+    v50 = CATCH
+    STORE_LOCAL s2 [v50]
+    v51 = CONST Int 1
+    STORE_LOCAL s1 [v51]
+    JUMP -> b21
+  block b23 "try.body" span=334:480 regions=r2
+    v34 = LOAD_GLOBAL "risky"
+    v35 = CALL callee=v34 args=[]
+    JUMP -> b24
+  block b24 "try.else" span=334:480 regions=r1
+    v36 = LOAD_GLOBAL "success"
+    v37 = CALL callee=v36 args=[]
+    v38 = CONST Int 0
+    STORE_LOCAL s1 [v38]
+    JUMP -> b21
+  block b25 "except.body" span=351:397 regions=r1
+    STORE_GLOBAL "error" [v39]
+    v41 = LOAD_GLOBAL "recover"
+    v42 = LOAD_GLOBAL "error"
+    v43 = CALL callee=v41 args=[v42]
+    v44 = CONST Int 0
+    STORE_LOCAL s1 [v44]
+    JUMP -> b21
+  block b26 "except.next" span=351:397 regions=r1
+    v45 = LOAD_GLOBAL "KeyError"
+    v46 = LOAD_GLOBAL "IndexError"
+    v47 = BUILD_TUPLE [v45,v46]
+    MATCH_EXCEPTION [v39,v47] -> b27 b28
+  block b27 "except.body" span=398:437 regions=r1
+    NOP []
+    v48 = CONST Int 0
+    STORE_LOCAL s1 [v48]
+    JUMP -> b21
+  block b28 "except.next" span=398:437 regions=r1
+    STORE_LOCAL s2 [v39]
+    v49 = CONST Int 1
+    STORE_LOCAL s1 [v49]
+    JUMP -> b21
+  block b29 "finally.normal" span=334:480
+    JUMP -> b19
+  block b30 "finally.exc" span=334:480
+    v57 = LOAD_LOCAL s2
+    RAISE [v57]
+  block b31 "with.handler" span=482:539
+    v74 = CATCH
+    v75 = CONST false
+    STORE_LOCAL s3 [v75]
+    v76 = WITH_EXIT [v65,v66,v74] async=false
+    BRANCH [v76] -> b34 b35
+  block b32 "with.body" span=482:539 regions=r3
+    v68 = LOAD_GLOBAL "handle"
+    v69 = LOAD_ATTR [v68] "read"
+    v70 = CALL callee=v69 args=[]
+    STORE_GLOBAL "data" [v70]
+    v71 = CONST None
+    v72 = WITH_EXIT [v65,v66,v71] async=false
+    v73 = WITH_EXIT [v61,v62,v71] async=false
+    JUMP -> b33
+  block b33 "with.after" span=482:539
+    v81 = LOAD_GLOBAL "subject"
+    JUMP -> b41
+  block b34 "with.suppressed" span=482:539
+    v77 = CONST true
+    STORE_LOCAL s3 [v77]
+    JUMP -> b35
+  block b35 "with.exit.next" span=482:539
+    v78 = WITH_EXIT [v61,v62,v74] async=false
+    BRANCH [v78] -> b36 b37
+  block b36 "with.suppressed" span=482:539
+    v79 = CONST true
+    STORE_LOCAL s3 [v79]
+    JUMP -> b37
+  block b37 "with.exit.next" span=482:539
+    v80 = LOAD_LOCAL s3
+    BRANCH [v80] -> b38 b39
+  block b38 "with.suppress" span=482:539
+    JUMP -> b33
+  block b39 "with.reraise" span=482:539
+    RERAISE
+  block b40 "match.after" span=541:761
+    v100 = LOAD_GLOBAL "ready"
+    v101 = TRUTH [v100]
+    BRANCH [v101] -> b55 b54
+  block b41 "match.case" span=560:616
+    MATCH_PATTERN [v81] pattern=sequence(as(->global:head=_),star(global:tail=_)) -> b42 b43
+  block b42 "match.success" span=560:616
+    v82 = LOAD_GLOBAL "head"
+    v83 = TRUTH [v82]
+    BRANCH [v83] -> b44 b43
+  block b43 "match.failure" span=560:616
+    JUMP -> b45
+  block b44 "match.body" span=560:616
+    v84 = LOAD_GLOBAL "sequence"
+    v85 = LOAD_GLOBAL "head"
+    v86 = LOAD_GLOBAL "tail"
+    v87 = CALL callee=v84 args=[v85,v86]
+    JUMP -> b40
+  block b45 "match.case" span=621:678
+    v88 = CONST Str raw="\"key\""
+    MATCH_PATTERN [v81] pattern=mapping([v88],as(->global:value=_),rest=global:rest=_) -> b46 b47
+  block b46 "match.success" span=621:678
+    v89 = LOAD_GLOBAL "mapping"
+    v90 = LOAD_GLOBAL "value"
+    v91 = LOAD_GLOBAL "rest"
+    v92 = CALL callee=v89 args=[v90,v91]
+    JUMP -> b40
+  block b47 "match.failure" span=621:678
+    JUMP -> b48
+  block b48 "match.case" span=683:730
+    v93 = LOAD_GLOBAL "Point"
+    v94 = CONST Int raw="0"
+    MATCH_PATTERN [v81] pattern=as(class(v93,)->global:point=_) -> b49 b50
+  block b49 "match.success" span=683:730
+    v95 = LOAD_GLOBAL "origin"
+    v96 = LOAD_GLOBAL "point"
+    v97 = CALL callee=v95 args=[v96]
+    JUMP -> b40
+  block b50 "match.failure" span=683:730
+    JUMP -> b51
+  block b51 "match.case" span=735:761
+    MATCH_PATTERN [v81] pattern=as() -> b52 b53
+  block b52 "match.success" span=735:761
+    v98 = LOAD_GLOBAL "fallback"
+    v99 = CALL callee=v98 args=[]
+    JUMP -> b40
+  block b53 "match.failure" span=735:761
+    JUMP -> b40
+  block b54 "assert.fail" span=763:786
+    v102 = LOAD_GLOBAL "AssertionError"
+    v103 = LOAD_GLOBAL "message"
+    v104 = CALL callee=v103 args=[]
+    v105 = CALL callee=v102 args=[v104]
+    RAISE [v105]
+  block b55 "assert.pass" span=763:786
+    v106 = LOAD_GLOBAL "Problem"
+    v107 = LOAD_GLOBAL "cause"
+    v108 = CALL callee=v107 args=[]
+    RAISE [v106,v108]

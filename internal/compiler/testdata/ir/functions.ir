@@ -1,0 +1,128 @@
+function @f1 kind=module name="<module>" qualname="<module>" span=0:493
+  entry=b1
+  block b1 "entry" span=0:493
+    v5 = MAKE_FUNCTION @f2 [] defaults=[] kwdefaults=[] annotations=[_,_]
+    STORE_GLOBAL "outer" [v5]
+    v6 = LOAD_GLOBAL "side"
+    v7 = CALL callee=v6 args=[]
+    v8 = LOAD_GLOBAL "other"
+    v9 = CALL callee=v8 args=[]
+    v11 = MAKE_FUNCTION @f4 [] defaults=[v7] kwdefaults=[v9] annotations=[_,_,_,_]
+    STORE_GLOBAL "defaults" [v11]
+    v12 = LOAD_GLOBAL "decorate"
+    v13 = LOAD_GLOBAL "factory"
+    v14 = LOAD_GLOBAL "arg"
+    v15 = CALL callee=v14 args=[]
+    v16 = CALL callee=v13 args=[v15]
+    v17 = MAKE_FUNCTION @f5 [] defaults=[] kwdefaults=[] annotations=[_]
+    v18 = CALL callee=v16 args=[v17]
+    v19 = CALL callee=v12 args=[v18]
+    STORE_GLOBAL "decorated" [v19]
+    v20 = CONST Int raw="1"
+    v24 = MAKE_FUNCTION @f6 [] defaults=[v20] kwdefaults=[] annotations=[]
+    STORE_GLOBAL "lambda_value" [v24]
+    v25 = BUILD_CLASS @f7 name="Base" [] bases=[] keywords=[]
+    STORE_GLOBAL "Base" [v25]
+    v26 = LOAD_GLOBAL "Base"
+    v33 = BUILD_CLASS @f8 name="Child" [] bases=[v26] keywords=[]
+    STORE_GLOBAL "Child" [v33]
+    v34 = LOAD_GLOBAL "T"
+    v35 = LOAD_GLOBAL "T"
+    v37 = MAKE_FUNCTION @f10 [] defaults=[] kwdefaults=[] annotations=[v34,v35]
+    STORE_GLOBAL "generic" [v37]
+    v41 = MAKE_TYPE_ALIAS @f11 name="Alias" []
+    STORE_GLOBAL "Alias" [v41]
+    v46 = MAKE_FUNCTION @f12 [] defaults=[] kwdefaults=[] annotations=[_]
+    STORE_GLOBAL "generator" [v46]
+    RETURN []
+function @f2 kind=function name="outer" qualname="outer" parent=@f1 span=0:90
+  entry=b2
+  slot s1 local "inner" Dyn span=39:72
+  slot s2 local "seed" Dyn param=positional span=10:14
+  slot s3 cell "value" Dyn span=21:26
+  params=s2
+  block b2 "entry" span=0:90
+    v1 = LOAD_LOCAL s2
+    STORE_CELL s3 [v1]
+    v3 = MAKE_FUNCTION @f3 [value=s3] defaults=[] kwdefaults=[] annotations=[_]
+    STORE_LOCAL s1 [v3]
+    v4 = LOAD_LOCAL s1
+    RETURN [v4]
+function @f3 kind=function name="inner" qualname="outer.<locals>.inner" parent=@f2 span=39:72
+  entry=b3
+  slot s4 free "value" Dyn span=0:0
+  block b3 "entry" span=39:72
+    v2 = LOAD_FREE s4
+    RETURN [v2]
+function @f4 kind=function name="defaults" qualname="defaults" parent=@f1 span=93:146
+  entry=b4
+  slot s5 local "a" Dyn param=positional span=106:107
+  slot s6 local "b" Dyn param=positional span=109:110
+  slot s7 local "c" Dyn param=keyword-only span=122:123
+  params=s5,s6,s7
+  block b4 "entry" span=93:146
+    v10 = LOAD_LOCAL s5
+    RETURN [v10]
+function @f5 kind=function name="decorated" qualname="decorated" parent=@f1 span=149:200
+  entry=b5
+  block b5 "entry" span=149:200
+    NOP []
+    RETURN []
+function @f6 kind=lambda name="<lambda>" qualname="<lambda>" parent=@f1 span=218:238
+  entry=b6
+  slot s8 local "x" Dyn param=positional span=225:226
+  slot s9 local "y" Dyn param=positional span=228:229
+  params=s8,s9
+  block b6 "entry" span=218:238
+    v21 = LOAD_LOCAL s8
+    v22 = LOAD_LOCAL s9
+    v23 = BINARY add [v21,v22]
+    RETURN [v23]
+function @f7 kind=class-body name="Base" qualname="Base" parent=@f1 span=241:261
+  entry=b7
+  block b7 "entry" span=241:261
+    NOP []
+    RETURN []
+function @f8 kind=class-body name="Child" qualname="Child" parent=@f1 span=264:355
+  entry=b8
+  slot s10 cell "__class__" Dyn span=264:355
+  block b8 "entry" span=264:355
+    v27 = CONST Int raw="1"
+    STORE_NAME "attribute" [v27]
+    v32 = MAKE_FUNCTION @f9 [__class__=s10] defaults=[] kwdefaults=[] annotations=[_,_]
+    STORE_NAME "method" [v32]
+    RETURN []
+function @f9 kind=function name="method" qualname="Child.method" parent=@f8 span=306:355
+  entry=b9
+  slot s11 local "self" Dyn param=positional span=317:321
+  slot s12 free "__class__" Dyn span=0:0
+  params=s11
+  block b9 "entry" span=306:355
+    v28 = LOAD_GLOBAL "super"
+    v29 = CALL callee=v28 args=[]
+    v30 = LOAD_ATTR [v29] "method"
+    v31 = CALL callee=v30 args=[]
+    RETURN [v31]
+function @f10 kind=function name="generic" qualname="generic" parent=@f1 type-params=T span=358:405
+  entry=b10
+  slot s13 local "value" Dyn param=positional span=373:381
+  params=s13
+  block b10 "entry" span=358:405
+    v36 = LOAD_LOCAL s13
+    RETURN [v36]
+function @f11 kind=type-alias name="<type alias Alias>" qualname="<type alias Alias>" parent=@f1 type-params=T span=408:431
+  entry=b11
+  slot s14 local "T" Dyn span=419:420
+  block b11 "entry" span=408:431
+    v38 = LOAD_GLOBAL "list"
+    v39 = LOAD_GLOBAL "T"
+    v40 = LOAD_ITEM [v38,v39]
+    RETURN [v40]
+function @f12 kind=function name="generator" qualname="generator" parent=@f1 generator span=434:492
+  entry=b12
+  block b12 "entry" span=434:492
+    v42 = CONST Int raw="1"
+    v43 = YIELD [v42]
+    v44 = LOAD_GLOBAL "other"
+    v45 = YIELD_FROM [v44]
+    RETURN [v45]
