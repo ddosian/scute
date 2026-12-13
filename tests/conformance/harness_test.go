@@ -106,7 +106,7 @@ func TestScuteMatchesCPython(t *testing.T) {
 			}
 
 			gotOut, gotErr, gotExit := runScute(t, scute, path)
-			if strings.Contains(gotErr, "not supported") || strings.Contains(gotErr, "unsupported") {
+			if backendUnsupported(gotErr) {
 				t.Skipf("native backend does not support this fixture yet: %s", strings.TrimSpace(gotErr))
 			}
 			if gotExit != wantExit {
@@ -250,6 +250,67 @@ func runScute(t *testing.T, scute, path string) (stdout, stderr string, exit int
 	cmd.Stderr = &errOut
 	err := cmd.Run()
 	return normalizeNewlines(out.String()), normalizeNewlines(errOut.String()), exitCode(err)
+}
+
+// backendUnsupported reports whether stderr is an explicit native-backend
+// feature gap rather than a Python runtime error. Only the CLI's operational
+// diagnostic carries the "native:" marker; a runtime TypeError can also contain
+// the word "unsupported" and must not be mistaken for a skipped feature.
+func backendUnsupported(stderr string) bool {
+	if strings.Contains(stderr, "Traceback (most recent call last):") {
+		return false
+	}
+	marked := strings.Contains(stderr, "scute: run: native:") ||
+		strings.Contains(stderr, "internal error: native:")
+	if !marked {
+		return false
+	}
+	return strings.Contains(stderr, "not supported") ||
+		strings.Contains(stderr, "unsupported")
+}
+
+func TestBackendUnsupportedClassification(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		stderr string
+		want   bool
+	}{
+		{
+			name:   "backend op gap",
+			stderr: "scute: run: native: IR op RAISE is not supported by the native backend yet\n",
+			want:   true,
+		},
+		{
+			name:   "backend feature gap",
+			stderr: "scute: run: native: big integers are not supported yet\n",
+			want:   true,
+		},
+		{
+			name:   "runtime unsupported operand",
+			stderr: "Traceback (most recent call last):\nTypeError: unsupported operand type(s) for arithmetic\n",
+			want:   false,
+		},
+		{
+			name:   "runtime error mentioning native",
+			stderr: "Traceback (most recent call last):\nTypeError: native: unsupported thing\n",
+			want:   false,
+		},
+		{
+			name:   "unrelated failure",
+			stderr: "scute: run: native: clang failed: exit status 1\n",
+			want:   false,
+		},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := backendUnsupported(tc.stderr); got != tc.want {
+				t.Errorf("backendUnsupported(%q) = %v, want %v", tc.stderr, got, tc.want)
+			}
+		})
+	}
 }
 
 // normalizeNewlines makes output comparison platform-independent. Python's
