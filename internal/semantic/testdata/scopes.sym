@@ -1,0 +1,170 @@
+module "<module>" qualname="<module>"
+  binding "Alias" local @1111:1116
+  binding "Base" class @373:393
+  binding "Child" class @396:500
+  binding "Generic" class @503:588
+  binding "captures" function @816:879
+  binding "comprehensions" function @591:813
+  binding "counter" local @12:19
+  binding "matched" function @882:1103
+  binding "os" import @7:9
+  binding "outer" function @26:172
+  binding "shadow" function @252:370
+  binding "uses_globals" function @175:249
+  name "counter" store @12:19 global -> module "<module>"
+  name "Base" load @408:412 global -> module "<module>"
+  name "Alias" store @1111:1116 global -> module "<module>"
+  function "outer" qualname="outer"
+    function kind=function defaults=0 annotations=0 decorators=0
+      param "seed" positional @36:40
+    binding "middle" function @65:153
+    binding "seed" parameter cell @36:40
+    binding "value" local cell @47:52
+    cell "seed"
+    cell "value"
+    name "value" store @47:52 local -> function "outer"
+    name "seed" load @55:59 local -> function "outer"
+    name "middle" load @166:172 local -> function "outer"
+    function "middle" qualname="outer.<locals>.middle"
+      function kind=function defaults=0 annotations=0 decorators=0
+      binding "inner" function @87:131
+      free "seed" -> function "outer"
+      free "value" -> function "outer"
+      name "inner" load @148:153 local -> function "middle"
+      function "inner" qualname="outer.<locals>.middle.<locals>.inner"
+        function kind=function defaults=0 annotations=0 decorators=0
+        free "seed" -> function "outer"
+        free "value" -> function "outer"
+        name "value" load @119:124 free -> function "outer"
+        name "seed" load @127:131 free -> function "outer"
+  function "uses_globals" qualname="uses_globals"
+    function kind=function defaults=0 annotations=0 decorators=0
+    global "counter" @199:213
+    name "counter" store @218:225 global -> module "<module>"
+    name "counter" load @242:249 global -> module "<module>"
+  function "shadow" qualname="shadow"
+    function kind=function defaults=0 annotations=0 decorators=0
+      param "value" positional @263:268
+    binding "nested" function @275:351
+    binding "value" parameter cell @263:268
+    cell "value"
+    name "nested" load @364:370 local -> function "shadow"
+    function "nested" qualname="shadow.<locals>.nested"
+      function kind=function defaults=0 annotations=0 decorators=0
+      nonlocal "value" @297:311
+      free "value" -> function "shadow"
+      name "value" store @320:325 free -> function "shadow"
+      name "value" load @346:351 free -> function "shadow"
+  class "Base" qualname="Base"
+    class bases=0 metaclass=false slots=false set-name=0 mro=Base,object
+  class "Child" qualname="Child"
+    class bases=1 metaclass=false slots=false set-name=0 mro=Child,Base,object
+    binding "__class__" implicit cell @396:500
+    binding "label" class @419:424
+    binding "method" function @440:500
+    cell "__class__"
+    name "label" store @419:424 class-local -> class "Child"
+    function "method" qualname="Child.method"
+      function kind=function defaults=0 annotations=0 decorators=0
+        param "self" positional @451:455
+      binding "self" parameter @451:455
+      free "__class__" -> class "Child"
+      name "__class__" load @473:482 free -> class "Child"
+      name "super" load @484:489 global
+  annotation "<generic parameters of Generic>" qualname="<generic parameters of Generic>"
+    annotation kind=class type-params=T
+    binding "T" type-param cell @517:524
+    cell "T"
+    name "Base" load @520:524 global -> module "<module>"
+    class "Generic" qualname="Generic"
+      class bases=0 metaclass=false slots=false set-name=0 mro=Generic,object
+      binding "get" function @544:588
+      annotated "item" @531:535
+      free "T" -> annotation "<generic parameters of Generic>"
+      name "T" load @537:538 free -> annotation "<generic parameters of Generic>"
+      name "T" load @561:562 free -> annotation "<generic parameters of Generic>"
+      function "get" qualname="Generic.get"
+        function kind=function defaults=0 annotations=1 decorators=0
+          param "self" positional @552:556
+        binding "self" parameter @552:556
+        name "self" load @579:583 local -> function "get"
+  function "comprehensions" qualname="comprehensions"
+    function kind=function defaults=0 annotations=0 decorators=0
+      param "xs" positional @610:612
+    binding "first" local @749:754
+    binding "flag" local cell @691:695
+    binding "nested" local @707:713
+    binding "pairs" local @658:663
+    binding "squares" local @619:626
+    binding "xs" parameter @610:612
+    cell "flag"
+    name "squares" store @619:626 local -> function "comprehensions"
+    name "xs" load @645:647 local -> function "comprehensions"
+    name "pairs" store @658:663 local -> function "comprehensions"
+    name "xs" load @684:686 local -> function "comprehensions"
+    name "flag" store @691:695 local -> function "comprehensions"
+    name "nested" store @707:713 local -> function "comprehensions"
+    name "xs" load @741:743 local -> function "comprehensions"
+    name "first" store @749:754 local -> function "comprehensions"
+    name "xs" load @769:771 local -> function "comprehensions"
+    name "squares" load @784:791 local -> function "comprehensions"
+    name "pairs" load @793:798 local -> function "comprehensions"
+    name "nested" load @800:806 local -> function "comprehensions"
+    name "first" load @808:813 local -> function "comprehensions"
+    comprehension "<listcomp>" qualname="comprehensions.<locals>.<listcomp>"
+      binding "x" comprehension @640:641
+      name "x" store @640:641 local -> comprehension "<listcomp>"
+      name "x" load @651:652 local -> comprehension "<listcomp>"
+      name "x" load @630:631 local -> comprehension "<listcomp>"
+      name "x" load @634:635 local -> comprehension "<listcomp>"
+    comprehension "<dictcomp>" qualname="comprehensions.<locals>.<dictcomp>"
+      binding "k" comprehension @676:677
+      binding "v" comprehension @679:680
+      free "flag" -> function "comprehensions"
+      name "k" store @676:677 local -> comprehension "<dictcomp>"
+      name "v" store @679:680 local -> comprehension "<dictcomp>"
+      name "k" load @699:700 local -> comprehension "<dictcomp>"
+      name "k" load @667:668 local -> comprehension "<dictcomp>"
+      name "v" load @670:671 local -> comprehension "<dictcomp>"
+    comprehension "<listcomp>" qualname="comprehensions.<locals>.<listcomp>"
+      binding "x" comprehension @736:737
+      name "x" store @736:737 local -> comprehension "<listcomp>"
+      name "x" load @729:730 local -> comprehension "<listcomp>"
+      comprehension "<listcomp>" qualname="comprehensions.<locals>.<listcomp>.<locals>.<listcomp>"
+        binding "y" comprehension @724:725
+        name "y" store @724:725 local -> comprehension "<listcomp>"
+        name "y" load @718:719 local -> comprehension "<listcomp>"
+    comprehension "<listcomp>" qualname="comprehensions.<locals>.<listcomp>"
+      binding "x" comprehension @764:765
+      name "x" store @764:765 local -> comprehension "<listcomp>"
+      name "x" load @758:759 local -> comprehension "<listcomp>"
+  function "captures" qualname="captures"
+    function kind=function defaults=0 annotations=0 decorators=0
+    binding "total" local cell @844:849
+    cell "total"
+    name "range" load @870:875 global
+    name "total" store @844:849 local -> function "captures"
+    comprehension "<listcomp>" qualname="captures.<locals>.<listcomp>"
+      binding "item" comprehension @862:866
+      free "total" -> function "captures"
+      name "item" store @862:866 local -> comprehension "<listcomp>"
+      name "item" load @853:857 local -> comprehension "<listcomp>"
+  function "matched" qualname="matched"
+    function kind=function defaults=0 annotations=0 decorators=0
+      param "value" positional @894:899
+    binding "first" pattern @933:938
+    binding "item" pattern @1009:1013
+    binding "remaining" pattern @1001:1027
+    binding "rest" pattern @940:945
+    binding "value" parameter @894:899
+    name "value" load @912:917 local -> function "matched"
+    name "first" load @950:955 local -> function "matched"
+    name "first" load @976:981 local -> function "matched"
+    name "rest" load @983:987 local -> function "matched"
+    name "item" load @1048:1052 local -> function "matched"
+    name "remaining" load @1054:1063 local -> function "matched"
+  annotation "<type alias Alias>" qualname="<type alias Alias>"
+    annotation kind=alias type-params=T
+    binding "T" type-param @1117:1118
+    name "list" load @1122:1126 global
+    name "T" load @1127:1128 local -> annotation "<type alias Alias>"
