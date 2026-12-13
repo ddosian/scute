@@ -107,9 +107,11 @@ seq:
   %%equal = call i64 @scute_seq_equal(i64 %%a, i64 %%b, i64 %%base)
   ret i64 %%equal
 obj:
-  %%apaddr = and i64 %%a, -8
+  %%ra = call i64 @scute_resolve_boxed(i64 %%a)
+  %%rb = call i64 @scute_resolve_boxed(i64 %%b)
+  %%apaddr = and i64 %%ra, -8
   %%ap = inttoptr i64 %%apaddr to ptr
-  %%bpaddr = and i64 %%b, -8
+  %%bpaddr = and i64 %%rb, -8
   %%bp = inttoptr i64 %%bpaddr to ptr
   %%akind = load i64, ptr %%ap
   %%bkind = load i64, ptr %%bp
@@ -121,10 +123,26 @@ check_iter:
   %%a_iter = icmp eq i64 %%akind, 8
   %%b_iter = icmp eq i64 %%bkind, 8
   %%both_iter = and i1 %%a_iter, %%b_iter
-  br i1 %%both_iter, label %%iter, label %%false
+  br i1 %%both_iter, label %%iter, label %%check_dict
+check_dict:
+  %%a_dict = icmp eq i64 %%akind, %d
+  %%b_dict = icmp eq i64 %%bkind, %d
+  %%both_dict = and i1 %%a_dict, %%b_dict
+  br i1 %%both_dict, label %%dict, label %%check_set
+check_set:
+  %%a_set = icmp eq i64 %%akind, %d
+  %%b_set = icmp eq i64 %%bkind, %d
+  %%both_set = and i1 %%a_set, %%b_set
+  br i1 %%both_set, label %%set_equal, label %%false
 range:
   %%rqual = call i64 @scute_range_equal(i64 %%a, i64 %%b)
   ret i64 %%rqual
+dict:
+  %%dqual = call i64 @scute_dict_equal(i64 %%a, i64 %%b)
+  ret i64 %%dqual
+set_equal:
+  %%squal = call i64 @scute_set_equal(i64 %%a, i64 %%b)
+  ret i64 %%squal
 iter:
   %%same_ptr = icmp eq i64 %%a, %%b
   %%iraw = zext i1 %%same_ptr to i64
@@ -133,7 +151,7 @@ false:
   ret i64 0
 }
 
-`)
+`, containerKindDict, containerKindDict, containerKindSet, containerKindSet)
 }
 
 func (e *emitter) emitContainsSupport(m containerMessages) {
@@ -217,11 +235,24 @@ string_ok:
   %%text = call i64 @scute_str_contains(ptr %%hayptr, ptr %%needleptr)
   ret i64 %%text
 object:
-  %%optraddr = and i64 %%hay, -8
+  %%resolved = call i64 @scute_resolve_boxed(i64 %%hay)
+  %%optraddr = and i64 %%resolved, -8
   %%optr = inttoptr i64 %%optraddr to ptr
   %%kind = load i64, ptr %%optr
   %%is_range = icmp eq i64 %%kind, 9
-  br i1 %%is_range, label %%range, label %%bad
+  br i1 %%is_range, label %%range, label %%check_dict
+check_dict:
+  %%is_dict = icmp eq i64 %%kind, %d
+  br i1 %%is_dict, label %%dict_member, label %%check_set
+check_set:
+  %%is_set = icmp eq i64 %%kind, %d
+  br i1 %%is_set, label %%set_member, label %%bad
+dict_member:
+  %%infound = call i64 @scute_dict_contains(i64 %%resolved, i64 %%needle)
+  ret i64 %%infound
+set_member:
+  %%sfound = call i64 @scute_set_contains(i64 %%resolved, i64 %%needle)
+  ret i64 %%sfound
 range:
   %%ntag2 = and i64 %%needle, 7
   %%n_int = icmp eq i64 %%ntag2, 1
@@ -230,8 +261,8 @@ range:
   br i1 %%n_number, label %%range_loop, label %%not_found
 range_loop:
   %%nraw = ashr i64 %%needle, 3
-  %%rlen = call i64 @scute_range_length(i64 %%hay)
-  %%rptraddr = and i64 %%hay, -8
+  %%rlen = call i64 @scute_range_length(i64 %%resolved)
+  %%rptraddr = and i64 %%resolved, -8
   %%rptr = inttoptr i64 %%rptraddr to ptr
   %%startp = getelementptr i64, ptr %%rptr, i64 1
   %%startt = load i64, ptr %%startp
@@ -264,7 +295,7 @@ bad:
   unreachable
 }
 
-`, m.stringMember, m.membership)
+`, containerKindDict, containerKindSet, m.stringMember, m.membership)
 }
 
 func (e *emitter) emitCompareSupport(m containerMessages) {
@@ -462,7 +493,48 @@ entry:
   %%tuple_pair = and i1 %%a_tuple, %%b_tuple
   %%same_seq = or i1 %%list_pair, %%tuple_pair
   %%add_seq = and i1 %%op_add, %%same_seq
-  br i1 %%add_seq, label %%concat, label %%check_repeat
+  br i1 %%add_seq, label %%concat, label %%check_set_ops
+check_set_ops:
+  %%a_obj = icmp eq i64 %%at, 0
+  %%b_obj = icmp eq i64 %%bt, 0
+  %%both_obj = and i1 %%a_obj, %%b_obj
+  br i1 %%both_obj, label %%check_set_kinds, label %%check_repeat
+check_set_kinds:
+  %%ra = call i64 @scute_resolve_boxed(i64 %%a)
+  %%rb = call i64 @scute_resolve_boxed(i64 %%b)
+  %%aaddr = and i64 %%ra, -8
+  %%aptr = inttoptr i64 %%aaddr to ptr
+  %%baddr = and i64 %%rb, -8
+  %%bptr = inttoptr i64 %%baddr to ptr
+  %%akind = load i64, ptr %%aptr
+  %%bkind = load i64, ptr %%bptr
+  %%a_set = icmp eq i64 %%akind, %d
+  %%b_set = icmp eq i64 %%bkind, %d
+  %%both_set = and i1 %%a_set, %%b_set
+  br i1 %%both_set, label %%check_set_op, label %%check_dict_op
+check_dict_op:
+  %%a_dict = icmp eq i64 %%akind, %d
+  %%b_dict = icmp eq i64 %%bkind, %d
+  %%both_dict = and i1 %%a_dict, %%b_dict
+  br i1 %%both_dict, label %%check_dict_union, label %%check_repeat
+check_dict_union:
+  %%dict_union = icmp eq i64 %%op, 9
+  br i1 %%dict_union, label %%dict_union_bad, label %%delegate
+dict_union_bad:
+  call void @scute_rt_error(ptr %s)
+  unreachable
+check_set_op:
+  %%op_union = icmp eq i64 %%op, 9
+  %%op_inter = icmp eq i64 %%op, 11
+  %%op_diff = icmp eq i64 %%op, 1
+  %%op_sym = icmp eq i64 %%op, 10
+  %%known0 = or i1 %%op_union, %%op_inter
+  %%known1 = or i1 %%op_diff, %%op_sym
+  %%known = or i1 %%known0, %%known1
+  br i1 %%known, label %%set_ops, label %%delegate
+set_ops:
+  %%setresult = call i64 @scute_set_binary(i64 %%op, i64 %%a, i64 %%b)
+  ret i64 %%setresult
 check_repeat:
   %%op_mul = icmp eq i64 %%op, 2
   %%a_int0 = icmp eq i64 %%at, 1
@@ -500,5 +572,6 @@ delegate:
   ret i64 %%result
 }
 
-`, m.repeatCount, m.repeatTooLarge)
+`, m.repeatCount, m.repeatTooLarge, containerKindSet, containerKindSet,
+		containerKindDict, containerKindDict, m.dictUnion)
 }

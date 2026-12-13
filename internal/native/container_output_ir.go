@@ -25,13 +25,25 @@ sequence:
   %%raw = zext i1 %%truth to i64
   ret i64 %%raw
 object:
-  %%optraddr = and i64 %%value, -8
+  %%resolved = call i64 @scute_resolve_boxed(i64 %%value)
+  %%optraddr = and i64 %%resolved, -8
   %%optr = inttoptr i64 %%optraddr to ptr
   %%kind = load i64, ptr %%optr
   %%is_range = icmp eq i64 %%kind, 9
-  br i1 %%is_range, label %%range, label %%iterator
+  %%is_dict = icmp eq i64 %%kind, %d
+  %%is_set = icmp eq i64 %%kind, %d
+  %%is_mapping = or i1 %%is_dict, %%is_set
+  br i1 %%is_range, label %%range, label %%check_mapping
+check_mapping:
+  br i1 %%is_mapping, label %%mapping, label %%iterator
+mapping:
+  %%mlenp = getelementptr i64, ptr %%optr, i64 1
+  %%mlen = load i64, ptr %%mlenp
+  %%mtruth = icmp ne i64 %%mlen, 0
+  %%mraw = zext i1 %%mtruth to i64
+  ret i64 %%mraw
 range:
-  %%rlen = call i64 @scute_range_length(i64 %%value)
+  %%rlen = call i64 @scute_range_length(i64 %%resolved)
   %%rtruth = icmp ne i64 %%rlen, 0
   %%rraw = zext i1 %%rtruth to i64
   ret i64 %%rraw
@@ -50,7 +62,7 @@ entry:
   ret i64 %%tagged
 }
 
-`)
+`, containerKindDict, containerKindSet)
 }
 
 func (e *emitter) emitPrintSupport() {

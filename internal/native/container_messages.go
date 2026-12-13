@@ -50,6 +50,22 @@ type containerMessages struct {
 	tooMany        string
 	gotValues      string
 	closeParen     string
+
+	unhashableList  string
+	unhashableDict  string
+	unhashableSet   string
+	unhashableSlice string
+	notObject       string
+	keyError        string
+	dictUnion       string
+	setSubscript    string
+	setAssign       string
+	setDelete       string
+	tupleDelete     string
+	strDelete       string
+	deleteGeneric   string
+	sliceDelete     string
+	listDelete      string
 }
 
 func (e *emitter) containerMessages() containerMessages {
@@ -100,5 +116,21 @@ func (e *emitter) containerMessages() containerMessages {
 		tooMany:        e.str("ValueError: too many values to unpack (expected "),
 		gotValues:      e.str(", got "),
 		closeParen:     e.str(")"),
+
+		unhashableList:  e.str("TypeError: unhashable type: 'list'"),
+		unhashableDict:  e.str("TypeError: unhashable type: 'dict'"),
+		unhashableSet:   e.str("TypeError: unhashable type: 'set'"),
+		unhashableSlice: e.str("TypeError: unhashable type: 'slice'"),
+		notObject:       e.str("TypeError: value is not a supported runtime object"),
+		keyError:        e.str("KeyError: "),
+		dictUnion:       e.str("TypeError: dict union is not supported yet"),
+		setSubscript:    e.str("TypeError: 'set' object is not subscriptable"),
+		setAssign:       e.str("TypeError: 'set' object does not support item assignment"),
+		setDelete:       e.str("TypeError: 'set' object does not support item deletion"),
+		tupleDelete:     e.str("TypeError: 'tuple' object doesn't support item deletion"),
+		strDelete:       e.str("TypeError: 'str' object doesn't support item deletion"),
+		deleteGeneric:   e.str("TypeError: object doesn't support item deletion"),
+		sliceDelete:     e.str("TypeError: slice deletion is not supported yet"),
+		listDelete:      e.str("IndexError: list assignment index out of range"),
 	}
 }

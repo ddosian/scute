@@ -14,7 +14,7 @@ import "fmt"
 //	tag 6: list pointer
 //	tag 7: tuple pointer
 //	tag 0: boxed object pointer; its first word holds the logical kind
-//	       (8 iterator, 9 range, 10 slice)
+//	       (8 iterator, 9 range, 10 slice, 11 dict, 12 set, 13 superseded)
 //
 // The tag occupies the low three bits, so only physical tags 0..7 are
 // representable. The requested iterator (8) and range (9) logical tags are
@@ -29,12 +29,26 @@ import "fmt"
 //	iterator:  [kind = 8][index][source]
 //	range:     [kind = 9][start][stop][step]   (start/stop/step tagged ints)
 //	slice:     [kind = 10][lower][upper][step] (bounds/step tagged, None = tag 3)
+//	dict:      [kind = 11][len][cap][k0][v0][k1][v1]...
+//	set:       [kind = 12][len][cap][e0][e1]...
+//	superseded:[kind = 13][new boxed value]
+//
+// Dictionaries preserve insertion order. Sets iterate and print in insertion
+// order, which is a deliberate divergence from CPython's hash order; see
+// container_set_ir.go.
 //
 // Container payloads are allocated from a fixed 32 MiB BSS arena by a bump
 // allocator. Nothing is ever freed or reused: this is a fixed arena, not a
 // reclaiming allocator, so long-running programs that allocate in a loop will
 // eventually exhaust it. Exhaustion is an explicit MemoryError, never memory
 // corruption or a wrong answer.
+//
+// Growing a dict or a set allocates a larger object and copies its entries,
+// exactly like list growth. Because a Python name or container may still hold
+// the old tagged pointer, growth leaves a "superseded" record (kind 13) at the
+// old address that points at the replacement. Every entry point that accepts a
+// boxed dict or set resolves such chains with scute_resolve_boxed, so aliases
+// keep observing the live object without rewriting every owner.
 
 const (
 	containerArenaBytes  = 32 << 20
@@ -44,6 +58,9 @@ const (
 	containerKindIter    = 8
 	containerKindRange   = 9
 	containerKindSlice   = 10
+	containerKindDict    = 11
+	containerKindSet     = 12
+	containerKindMoved   = 13
 	containerDepthLimit  = 100
 	containerMaxIntValue = (1 << 60) - 1
 	containerMinIntValue = -(1 << 60)
@@ -59,12 +76,16 @@ func (e *emitter) containerHelpers() {
 	e.emitHeapAlloc(m)
 	e.emitContainerPrimitives(m)
 	e.emitRepr(m)
+	e.emitHashSupport(m)
+	e.emitMapSupport(m)
+	e.emitSetSupport(m)
 	e.emitContainerTruth()
 	e.emitLength(m)
 	e.emitRangeSupport(m)
 	e.emitListSupport(m)
 	e.emitTupleSupport()
 	e.emitItemSupport(m)
+	e.emitItemMutationSupport(m)
 	e.emitSliceSupport(m)
 	e.emitIterationSupport(m)
 	e.emitUnpackSupport(m)
@@ -390,11 +411,24 @@ entry:
 check_obj:
   br i1 %%is_obj, label %%obj, label %%check_str
 obj:
-  %%optraddr = and i64 %%value, -8
+  %%oresolved = call i64 @scute_resolve_boxed(i64 %%value)
+  %%optraddr = and i64 %%oresolved, -8
   %%optr = inttoptr i64 %%optraddr to ptr
   %%okind = load i64, ptr %%optr
   %%is_range = icmp eq i64 %%okind, 9
-  br i1 %%is_range, label %%range, label %%bad_repr
+  br i1 %%is_range, label %%range, label %%check_map
+check_map:
+  %%is_dict = icmp eq i64 %%okind, %d
+  br i1 %%is_dict, label %%dict, label %%check_set
+check_set:
+  %%is_set = icmp eq i64 %%okind, %d
+  br i1 %%is_set, label %%set, label %%bad_repr
+dict:
+  %%dictpos = call i64 @scute_repr_dict(i64 %%value, ptr %%buf, i64 %%pos, i64 %%depth)
+  ret i64 %%dictpos
+set:
+  %%setpos = call i64 @scute_repr_set(i64 %%value, ptr %%buf, i64 %%pos, i64 %%depth)
+  ret i64 %%setpos
 check_str:
   br i1 %%is_str, label %%string, label %%scalar
 scalar:
@@ -491,6 +525,7 @@ deep_error:
 
 `,
 		containerReprLimit, m.reprFull,
+		containerKindDict, containerKindSet,
 		containerDepthLimit, openList, openTuple, comma,
 		bareComma, closeList, closeTuple, rangeOpen, comma, comma, rangeClose,
 		m.iteratorRepr, m.recursion)

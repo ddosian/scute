@@ -55,7 +55,7 @@ func emit(program *ir.Program) (string, error) {
 		builtin:      make(map[int]string),
 		shadowed:     make(map[string]bool),
 		appendCells:  make(map[int]string),
-		builtinNames: map[string]bool{"print": true, "len": true, "range": true},
+		builtinNames: map[string]bool{"print": true, "len": true, "range": true, "dict": true, "set": true},
 		unpackNames:  make(map[unpackShape]string),
 	}
 	e.scan()
@@ -221,7 +221,7 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 			e.assign(instr, "i64 0")
 			return nil
 		}
-		if (instr.Name == "len" || instr.Name == "range") && !e.shadowed[instr.Name] {
+		if (instr.Name == "len" || instr.Name == "range" || instr.Name == "dict" || instr.Name == "set") && !e.shadowed[instr.Name] {
 			if len(instr.Results) > 0 && instr.Results[0] != nil {
 				e.builtin[instr.Results[0].ID] = instr.Name
 			}
@@ -257,16 +257,26 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 		return e.buildList(instr)
 	case ir.OpBuildTuple:
 		return e.buildTuple(instr)
+	case ir.OpBuildSet:
+		return e.buildSet(instr)
+	case ir.OpBuildMap:
+		return e.buildMap(instr)
 	case ir.OpBuildSlice:
 		return e.buildSlice(instr)
 	case ir.OpUnpack:
 		return e.unpack(instr)
 	case ir.OpListAppend:
 		return e.listAppend(instr)
+	case ir.OpSetAdd:
+		return e.setAdd(instr)
+	case ir.OpMapSet:
+		return e.mapSet(instr)
 	case ir.OpLoadItem:
 		return e.loadItem(instr)
 	case ir.OpStoreItem:
 		return e.storeItem(instr)
+	case ir.OpDeleteItem:
+		return e.deleteItem(instr)
 	case ir.OpGetIter:
 		return e.getIter(instr)
 	case ir.OpIterNext:
@@ -398,6 +408,10 @@ func (e *emitter) call(instr *ir.Instruction) error {
 			return e.emitLen(instr)
 		case "range":
 			return e.emitRange(instr)
+		case "dict":
+			return e.emitDict(instr)
+		case "set":
+			return e.emitSet(instr)
 		}
 	}
 	return fmt.Errorf("native: dynamic calls are not supported by the native backend yet")

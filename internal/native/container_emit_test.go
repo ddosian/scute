@@ -102,6 +102,93 @@ func TestEmitUnpackHelpersAreDeterministic(t *testing.T) {
 	}
 }
 
+// TestEmitDictAndSetHelpersAreDeterministic checks that the dictionary and set
+// helpers are emitted in a fixed order and that the dispatch entry points that
+// reference them exist.
+func TestEmitDictAndSetHelpersAreDeterministic(t *testing.T) {
+	t.Parallel()
+	first, err := emit(minimalProgram())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := emit(minimalProgram())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != second {
+		t.Fatal("emit is not deterministic with dict and set helpers")
+	}
+	for _, want := range []string{
+		"define internal i64 @scute_resolve_boxed(i64 %value)",
+		"define internal void @scute_check_hashable(i64 %value)",
+		"define internal i64 @scute_dict_new(i64 %cap)",
+		"define internal i64 @scute_dict_get(i64 %dict, i64 %key)",
+		"define internal i64 @scute_dict_put(i64 %dict, i64 %key, i64 %value)",
+		"define internal void @scute_dict_set(ptr %cell, i64 %key, i64 %value)",
+		"define internal void @scute_dict_delete(i64 %dict, i64 %key)",
+		"define internal i64 @scute_dict_equal(i64 %a, i64 %b)",
+		"define internal i64 @scute_repr_dict(i64 %value, ptr %buf, i64 %pos, i64 %depth)",
+		"define internal i64 @scute_set_new(i64 %cap)",
+		"define internal i64 @scute_set_put(i64 %set, i64 %value)",
+		"define internal void @scute_set_add(ptr %cell, i64 %value)",
+		"define internal i64 @scute_set_binary(i64 %op, i64 %a, i64 %b)",
+		"define internal i64 @scute_set_from_iterable(i64 %iterable)",
+		"define internal i64 @scute_set_equal(i64 %a, i64 %b)",
+		"define internal i64 @scute_repr_set(i64 %value, ptr %buf, i64 %pos, i64 %depth)",
+		"define internal void @scute_item_set(i64 %container, i64 %index, i64 %value)",
+		"define internal void @scute_item_delete(i64 %container, i64 %index)",
+		"define internal void @scute_list_delete(i64 %list, i64 %index)",
+		"TypeError: unhashable type: 'list'",
+		"KeyError: ",
+	} {
+		if !strings.Contains(first, want) {
+			t.Errorf("LLVM IR missing %q", want)
+		}
+	}
+}
+
+// TestEmitRejectsStarredDisplays covers starred lists and tuples as well.
+func TestEmitRejectsStarredSetDisplays(t *testing.T) {
+	t.Parallel()
+	item := &ir.Value{ID: 1, Type: ir.IntType}
+	set := &ir.Instruction{
+		Op:      ir.OpBuildSet,
+		Results: []*ir.Value{{ID: 2, Type: ir.DynType}},
+		Items:   []ir.Item{{Value: item, Starred: true}},
+	}
+	ret := &ir.Instruction{Op: ir.OpReturn, Args: []*ir.Value{{ID: 2}}}
+	block := &ir.Block{ID: 1, Name: "entry", Instructions: []*ir.Instruction{set, ret}}
+	fn := &ir.Function{ID: 1, Name: "<module>", Qualname: "<module>", Kind: ir.ModuleUnit, Entry: block, Blocks: []*ir.Block{block}}
+	_, err := emit(&ir.Program{Module: fn, Functions: []*ir.Function{fn}})
+	if err == nil {
+		t.Fatal("emit accepted a starred set display")
+	}
+	if !strings.Contains(err.Error(), "not supported") {
+		t.Errorf("error = %v, want an explicit unsupported diagnostic", err)
+	}
+}
+
+// TestEmitRejectsDictUnpacking checks the BUILD_MAP unpack marker is refused by
+// name rather than dropped.
+func TestEmitRejectsDictUnpacking(t *testing.T) {
+	t.Parallel()
+	mapInstr := &ir.Instruction{
+		Op:      ir.OpBuildMap,
+		Results: []*ir.Value{{ID: 2, Type: ir.DynType}},
+		Map:     []ir.MapItem{{Value: &ir.Value{ID: 1}, Unpack: true}},
+	}
+	ret := &ir.Instruction{Op: ir.OpReturn, Args: []*ir.Value{{ID: 2}}}
+	block := &ir.Block{ID: 1, Name: "entry", Instructions: []*ir.Instruction{mapInstr, ret}}
+	fn := &ir.Function{ID: 1, Name: "<module>", Qualname: "<module>", Kind: ir.ModuleUnit, Entry: block, Blocks: []*ir.Block{block}}
+	_, err := emit(&ir.Program{Module: fn, Functions: []*ir.Function{fn}})
+	if err == nil {
+		t.Fatal("emit accepted dict unpacking")
+	}
+	if !strings.Contains(err.Error(), "dictionary unpacking") {
+		t.Errorf("error = %v, want it to name dict unpacking", err)
+	}
+}
+
 func TestEmitRejectsStarredDisplays(t *testing.T) {
 	t.Parallel()
 	item := &ir.Value{ID: 1, Type: ir.IntType}

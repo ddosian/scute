@@ -33,15 +33,26 @@ sequence:
   %%tagged = call i64 @scute_tag_int(i64 %%len)
   ret i64 %%tagged
 object:
-  %%optraddr = and i64 %%value, -8
+  %%resolved = call i64 @scute_resolve_boxed(i64 %%value)
+  %%optraddr = and i64 %%resolved, -8
   %%optr = inttoptr i64 %%optraddr to ptr
   %%kind = load i64, ptr %%optr
   %%is_range = icmp eq i64 %%kind, 9
-  br i1 %%is_range, label %%range, label %%iterator
+  %%is_dict = icmp eq i64 %%kind, %d
+  %%is_set = icmp eq i64 %%kind, %d
+  %%is_mapping = or i1 %%is_dict, %%is_set
+  br i1 %%is_range, label %%range, label %%check_mapping
+check_mapping:
+  br i1 %%is_mapping, label %%mapping, label %%iterator
 range:
-  %%rlen = call i64 @scute_range_length(i64 %%value)
+  %%rlen = call i64 @scute_range_length(i64 %%resolved)
   %%rtagged = call i64 @scute_tag_int(i64 %%rlen)
   ret i64 %%rtagged
+mapping:
+  %%mlenp = getelementptr i64, ptr %%optr, i64 1
+  %%mlen = load i64, ptr %%mlenp
+  %%mtagged = call i64 @scute_tag_int(i64 %%mlen)
+  ret i64 %%mtagged
 iterator:
   call void @scute_rt_error(ptr %s)
   unreachable
@@ -56,7 +67,7 @@ bad:
   unreachable
 }
 
-`, m.lenIterator, m.lenBool, m.lenInt, m.lenFloat, m.lenNone)
+`, containerKindDict, containerKindSet, m.lenIterator, m.lenBool, m.lenInt, m.lenFloat, m.lenNone)
 }
 
 func (e *emitter) emitRangeSupport(m containerMessages) {
@@ -319,11 +330,24 @@ str_slice:
   %%cut = call i64 @scute_str_slice(i64 %%value, i64 %%index)
   ret i64 %%cut
 slice_object:
-  %%svaddr = and i64 %%value, -8
+  %%svresolved = call i64 @scute_resolve_boxed(i64 %%value)
+  %%svaddr = and i64 %%svresolved, -8
   %%svptr = inttoptr i64 %%svaddr to ptr
   %%svkind = load i64, ptr %%svptr
   %%slice_range = icmp eq i64 %%svkind, 9
-  br i1 %%slice_range, label %%range_slice_bad, label %%slice_not_sub
+  br i1 %%slice_range, label %%range_slice_bad, label %%slice_check_dict
+slice_check_dict:
+  %%slice_dict = icmp eq i64 %%svkind, %d
+  br i1 %%slice_dict, label %%dict_slice, label %%slice_check_set
+slice_check_set:
+  %%slice_set = icmp eq i64 %%svkind, %d
+  br i1 %%slice_set, label %%set_slice_bad, label %%slice_not_sub
+dict_slice:
+  %%slicedict = call i64 @scute_dict_get(i64 %%svresolved, i64 %%index)
+  ret i64 %%slicedict
+set_slice_bad:
+  call void @scute_rt_error(ptr %s)
+  unreachable
 range_slice_bad:
   call void @scute_rt_error(ptr %s)
   unreachable
@@ -365,14 +389,27 @@ seq_bad:
   call void @scute_rt_error(ptr %%msg)
   unreachable
 object:
-  %%optraddr = and i64 %%value, -8
+  %%resolved = call i64 @scute_resolve_boxed(i64 %%value)
+  %%optraddr = and i64 %%resolved, -8
   %%optr = inttoptr i64 %%optraddr to ptr
   %%kind = load i64, ptr %%optr
   %%is_range = icmp eq i64 %%kind, 9
-  br i1 %%is_range, label %%range, label %%not_sub
+  br i1 %%is_range, label %%range, label %%check_dict
+check_dict:
+  %%is_dict = icmp eq i64 %%kind, %d
+  br i1 %%is_dict, label %%dict, label %%check_set
+check_set:
+  %%is_set = icmp eq i64 %%kind, %d
+  br i1 %%is_set, label %%set_bad, label %%not_sub
+dict:
+  %%dvalue = call i64 @scute_dict_get(i64 %%resolved, i64 %%index)
+  ret i64 %%dvalue
+set_bad:
+  call void @scute_rt_error(ptr %s)
+  unreachable
 range:
   %%rraw = call i64 @scute_index_int(i64 %%index)
-  %%rlen = call i64 @scute_range_length(i64 %%value)
+  %%rlen = call i64 @scute_range_length(i64 %%resolved)
   %%rnegative = icmp slt i64 %%rraw, 0
   %%rshifted = add i64 %%rraw, %%rlen
   %%ruse = select i1 %%rnegative, i64 %%rshifted, i64 %%rraw
@@ -417,7 +454,9 @@ not_sub:
   unreachable
 }
 
-`, m.rangeSlice, m.notSubscript, m.listIndex, m.tupleIndex, m.rangeIndex, m.strIndex, m.notSubscript)
+`, containerKindDict, containerKindSet, m.setSubscript, m.rangeSlice, m.notSubscript,
+		m.listIndex, m.tupleIndex, containerKindDict, containerKindSet, m.setSubscript,
+		m.rangeIndex, m.strIndex, m.notSubscript)
 }
 
 func (e *emitter) emitIterationSupport(m containerMessages) {
@@ -435,14 +474,20 @@ entry:
 check_obj:
   br i1 %%is_obj, label %%object, label %%make
 object:
-  %%optraddr = and i64 %%value, -8
+  %%resolved = call i64 @scute_resolve_boxed(i64 %%value)
+  %%optraddr = and i64 %%resolved, -8
   %%optr = inttoptr i64 %%optraddr to ptr
   %%kind = load i64, ptr %%optr
   %%is_iter = icmp eq i64 %%kind, 8
   br i1 %%is_iter, label %%identity, label %%check_range
 check_range:
   %%is_range = icmp eq i64 %%kind, 9
-  br i1 %%is_range, label %%make, label %%bad
+  %%is_dict = icmp eq i64 %%kind, %d
+  %%is_set = icmp eq i64 %%kind, %d
+  %%is_mapping = or i1 %%is_dict, %%is_set
+  br i1 %%is_range, label %%make, label %%check_mapping
+check_mapping:
+  br i1 %%is_mapping, label %%make, label %%bad
 identity:
   ret i64 %%value
 make:
@@ -487,11 +532,47 @@ check_str:
 check_obj:
   br i1 %%src_obj, label %%range_check, label %%bad
 range_check:
-  %%srcptraddr = and i64 %%source, -8
+  %%src_resolved = call i64 @scute_resolve_boxed(i64 %%source)
+  %%srcptraddr = and i64 %%src_resolved, -8
   %%srcptr = inttoptr i64 %%srcptraddr to ptr
   %%src_kind = load i64, ptr %%srcptr
   %%is_range = icmp eq i64 %%src_kind, 9
-  br i1 %%is_range, label %%range, label %%bad
+  br i1 %%is_range, label %%range, label %%check_mapping
+check_mapping:
+  %%is_dict = icmp eq i64 %%src_kind, %d
+  br i1 %%is_dict, label %%dict_elem_check, label %%check_set
+check_set:
+  %%is_set = icmp eq i64 %%src_kind, %d
+  br i1 %%is_set, label %%set_elem_check, label %%bad
+dict_elem_check:
+  %%dlenp = getelementptr i64, ptr %%srcptr, i64 1
+  %%dlen = load i64, ptr %%dlenp
+  %%ddone = icmp sge i64 %%index, %%dlen
+  br i1 %%ddone, label %%exhausted, label %%dict_elem
+dict_elem:
+  %%pair = mul i64 %%index, 2
+  %%koff = add i64 %%pair, 3
+  %%kp = getelementptr i64, ptr %%srcptr, i64 %%koff
+  %%key = load i64, ptr %%kp
+  %%dnext = add i64 %%index, 1
+  store i64 %%dnext, ptr %%indexp
+  %%dp0 = insertvalue { i64, i64 } undef, i64 %%key, 0
+  %%dp1 = insertvalue { i64, i64 } %%dp0, i64 0, 1
+  ret { i64, i64 } %%dp1
+set_elem_check:
+  %%slenp = getelementptr i64, ptr %%srcptr, i64 1
+  %%setlen = load i64, ptr %%slenp
+  %%setdone = icmp sge i64 %%index, %%setlen
+  br i1 %%setdone, label %%exhausted, label %%set_elem
+set_elem:
+  %%setoff = add i64 %%index, 3
+  %%setep = getelementptr i64, ptr %%srcptr, i64 %%setoff
+  %%setelem = load i64, ptr %%setep
+  %%setnext = add i64 %%index, 1
+  store i64 %%setnext, ptr %%indexp
+  %%setp0 = insertvalue { i64, i64 } undef, i64 %%setelem, 0
+  %%setp1 = insertvalue { i64, i64 } %%setp0, i64 0, 1
+  ret { i64, i64 } %%setp1
 sequence:
   %%sptraddr = and i64 %%source, -8
   %%sptr = inttoptr i64 %%sptraddr to ptr
@@ -559,5 +640,6 @@ bad:
   unreachable
 }
 
-`, m.notIterable, m.notIterator)
+`, containerKindDict, containerKindSet, m.notIterable,
+		containerKindDict, containerKindSet, m.notIterator)
 }

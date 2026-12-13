@@ -12,15 +12,20 @@ import (
 // container helpers. All runtime semantics live in the helper IR; the methods
 // here only evaluate operands in order and call the right helper.
 
-// prepareAppendCells finds every OpListAppend accumulator in fn and gives it a
-// dedicated stack cell. The accumulator is a private list owned by a
-// comprehension unit, so growing it through the cell keeps the SSA value
-// authoritative even when the list object is reallocated.
+// prepareAppendCells finds every LIST_APPEND, SET_ADD and MAP_SET accumulator
+// in fn and gives it a dedicated stack cell. The accumulator is a private
+// container owned by a comprehension unit, so growing it through the cell keeps
+// the SSA value authoritative even when the container object is reallocated.
 func (e *emitter) prepareAppendCells(fn *ir.Function) {
 	e.appendCells = make(map[int]string)
 	for _, block := range fn.Blocks {
 		for _, instr := range block.Instructions {
-			if instr.Op != ir.OpListAppend || len(instr.Args) == 0 || instr.Args[0] == nil {
+			switch instr.Op {
+			case ir.OpListAppend, ir.OpSetAdd, ir.OpMapSet:
+			default:
+				continue
+			}
+			if len(instr.Args) == 0 || instr.Args[0] == nil {
 				continue
 			}
 			id := instr.Args[0].ID
@@ -78,6 +83,73 @@ func (e *emitter) buildTuple(instr *ir.Instruction) error {
 	return nil
 }
 
+// buildSet lowers a set display or a set-comprehension accumulator. Items are
+// inserted in source order; duplicates collapse, so the display capacity is
+// only an upper bound. The accumulator cell, when present, receives the final
+// live pointer.
+func (e *emitter) buildSet(instr *ir.Instruction) error {
+	if err := e.checkItems(instr); err != nil {
+		return err
+	}
+	if len(instr.Results) == 0 || instr.Results[0] == nil {
+		return fmt.Errorf("native: BUILD_SET has no result")
+	}
+	current := e.temp()
+	e.line("  %s = call i64 @scute_set_new(i64 %d)", current, len(instr.Items))
+	for _, item := range instr.Items {
+		value, err := e.value(item.Value)
+		if err != nil {
+			return err
+		}
+		next := e.temp()
+		e.line("  %s = call i64 @scute_set_put(i64 %s, i64 %s)", next, current, value)
+		current = next
+	}
+	e.assign(instr, "i64 "+current)
+	if cell, ok := e.appendCells[instr.Results[0].ID]; ok {
+		e.line("  store i64 %%v%d, ptr %s", instr.Results[0].ID, cell)
+	}
+	return nil
+}
+
+// buildMap lowers a dict display or a dict-comprehension accumulator. Entries
+// are inserted in source order; a duplicate key keeps its first position and
+// original key value while the value is replaced. Marker unpacking (`**`) has
+// no representation in the native subset and is refused by name.
+func (e *emitter) buildMap(instr *ir.Instruction) error {
+	for _, entry := range instr.Map {
+		if entry.Unpack {
+			return fmt.Errorf("native: dictionary unpacking in displays is not supported yet")
+		}
+		if entry.Key == nil || entry.Value == nil {
+			return fmt.Errorf("native: BUILD_MAP entry has no key or value")
+		}
+	}
+	if len(instr.Results) == 0 || instr.Results[0] == nil {
+		return fmt.Errorf("native: BUILD_MAP has no result")
+	}
+	current := e.temp()
+	e.line("  %s = call i64 @scute_dict_new(i64 %d)", current, len(instr.Map))
+	for _, entry := range instr.Map {
+		key, err := e.value(entry.Key)
+		if err != nil {
+			return err
+		}
+		value, err := e.value(entry.Value)
+		if err != nil {
+			return err
+		}
+		next := e.temp()
+		e.line("  %s = call i64 @scute_dict_put(i64 %s, i64 %s, i64 %s)", next, current, key, value)
+		current = next
+	}
+	e.assign(instr, "i64 "+current)
+	if cell, ok := e.appendCells[instr.Results[0].ID]; ok {
+		e.line("  store i64 %%v%d, ptr %s", instr.Results[0].ID, cell)
+	}
+	return nil
+}
+
 func (e *emitter) checkItems(instr *ir.Instruction) error {
 	for _, item := range instr.Items {
 		if item.Starred {
@@ -110,6 +182,50 @@ func (e *emitter) listAppend(instr *ir.Instruction) error {
 		return err
 	}
 	e.line("  call void @scute_list_append(ptr %s, i64 %s)", cell, value)
+	return nil
+}
+
+func (e *emitter) setAdd(instr *ir.Instruction) error {
+	if len(instr.Args) != 2 || instr.Args[0] == nil || instr.Args[1] == nil {
+		return fmt.Errorf("native: SET_ADD needs an accumulator and a value")
+	}
+	acc := instr.Args[0]
+	if acc.Def == nil || acc.Def.Op != ir.OpBuildSet {
+		return fmt.Errorf("native: SET_ADD on an aliased set is not supported yet")
+	}
+	cell, ok := e.appendCells[acc.ID]
+	if !ok {
+		return fmt.Errorf("native: SET_ADD accumulator has no stack cell")
+	}
+	value, err := e.value(instr.Args[1])
+	if err != nil {
+		return err
+	}
+	e.line("  call void @scute_set_add(ptr %s, i64 %s)", cell, value)
+	return nil
+}
+
+func (e *emitter) mapSet(instr *ir.Instruction) error {
+	if len(instr.Args) != 3 || instr.Args[0] == nil || instr.Args[1] == nil || instr.Args[2] == nil {
+		return fmt.Errorf("native: MAP_SET needs an accumulator, a key and a value")
+	}
+	acc := instr.Args[0]
+	if acc.Def == nil || acc.Def.Op != ir.OpBuildMap {
+		return fmt.Errorf("native: MAP_SET on an aliased dict is not supported yet")
+	}
+	cell, ok := e.appendCells[acc.ID]
+	if !ok {
+		return fmt.Errorf("native: MAP_SET accumulator has no stack cell")
+	}
+	key, err := e.value(instr.Args[1])
+	if err != nil {
+		return err
+	}
+	value, err := e.value(instr.Args[2])
+	if err != nil {
+		return err
+	}
+	e.line("  call void @scute_dict_set(ptr %s, i64 %s, i64 %s)", cell, key, value)
 	return nil
 }
 
@@ -205,7 +321,25 @@ func (e *emitter) storeItem(instr *ir.Instruction) error {
 	if err != nil {
 		return err
 	}
-	e.line("  call void @scute_list_set(i64 %s, i64 %s, i64 %s)", container, index, value)
+	e.line("  call void @scute_item_set(i64 %s, i64 %s, i64 %s)", container, index, value)
+	return nil
+}
+
+// deleteItem lowers DELETE_ITEM through the dispatching helper, which owns the
+// list shift and dict lookup semantics.
+func (e *emitter) deleteItem(instr *ir.Instruction) error {
+	if len(instr.Args) != 2 || instr.Args[0] == nil || instr.Args[1] == nil {
+		return fmt.Errorf("native: DELETE_ITEM needs a container and a key")
+	}
+	container, err := e.value(instr.Args[0])
+	if err != nil {
+		return err
+	}
+	index, err := e.value(instr.Args[1])
+	if err != nil {
+		return err
+	}
+	e.line("  call void @scute_item_delete(i64 %s, i64 %s)", container, index)
 	return nil
 }
 
@@ -388,6 +522,43 @@ func (e *emitter) emitLen(instr *ir.Instruction) error {
 	}
 	e.assign(instr, fmt.Sprintf("call i64 @scute_len_value(i64 %s)", value))
 	return nil
+}
+
+// emitDict lowers the recognised dict() builtin. Only the zero-argument form
+// is implemented; a positional iterable or any keyword/star argument is
+// refused explicitly rather than silently ignored.
+func (e *emitter) emitDict(instr *ir.Instruction) error {
+	if err := e.checkPositional("dict", instr); err != nil {
+		return err
+	}
+	if len(instr.Call) != 0 {
+		return fmt.Errorf("native: dict() with arguments is not supported yet")
+	}
+	e.assign(instr, "call i64 @scute_dict_new(i64 0)")
+	return nil
+}
+
+// emitSet lowers the recognised set() builtin: no argument creates an empty
+// set, one positional argument collects an iterable. Keyword and star
+// arguments are refused explicitly.
+func (e *emitter) emitSet(instr *ir.Instruction) error {
+	if err := e.checkPositional("set", instr); err != nil {
+		return err
+	}
+	switch len(instr.Call) {
+	case 0:
+		e.assign(instr, "call i64 @scute_set_new(i64 0)")
+		return nil
+	case 1:
+		value, err := e.value(instr.Call[0].Value)
+		if err != nil {
+			return err
+		}
+		e.assign(instr, "call i64 @scute_set_from_iterable(i64 "+value+")")
+		return nil
+	default:
+		return fmt.Errorf("native: set() with %d arguments is not supported yet", len(instr.Call))
+	}
 }
 
 func (e *emitter) emitRange(instr *ir.Instruction) error {
