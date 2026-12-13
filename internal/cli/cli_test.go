@@ -201,7 +201,7 @@ func TestFrontendNotImplemented(t *testing.T) {
 			if !strings.Contains(stderr, "not implemented yet") {
 				t.Errorf("stderr = %q, want an explicit not-implemented message", stderr)
 			}
-			if !strings.Contains(stderr, "Phase 1") {
+			if !strings.Contains(stderr, "Phase 2") {
 				t.Errorf("stderr = %q, want the roadmap milestone", stderr)
 			}
 		})
@@ -222,6 +222,23 @@ func TestCheckReportsSourceDiagnostics(t *testing.T) {
 	}
 	if strings.Contains(stderr, "not implemented") {
 		t.Errorf("source diagnostics should be reported before the missing-stage error:\n%s", stderr)
+	}
+}
+
+func TestCheckReportsLexerDiagnostics(t *testing.T) {
+	t.Parallel()
+	path := writeSource(t, "bad.py", "x = \"unterminated\n")
+	_, stderr, code := run(t, "", false, "check", path)
+	if code != cli.ExitFailure {
+		t.Errorf("exit = %d, want %d", code, cli.ExitFailure)
+	}
+	for _, want := range []string{"error[LEX002]", "unterminated string", "bad.py:1:5"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr missing %q:\n%s", want, stderr)
+		}
+	}
+	if strings.Contains(stderr, "not implemented") {
+		t.Errorf("lexical diagnostics should be reported before the missing-stage error:\n%s", stderr)
 	}
 }
 

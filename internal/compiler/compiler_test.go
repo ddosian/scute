@@ -28,10 +28,10 @@ func TestCheckValidSourceReportsMissingStage(t *testing.T) {
 	if !errors.As(err, &u) {
 		t.Fatalf("errors.As failed for %v", err)
 	}
-	if u.Phase != compiler.PhaseLex {
-		t.Errorf("Phase = %q, want %q", u.Phase, compiler.PhaseLex)
+	if u.Phase != compiler.PhaseParse {
+		t.Errorf("Phase = %q, want %q", u.Phase, compiler.PhaseParse)
 	}
-	if !strings.Contains(err.Error(), "Phase 1") {
+	if !strings.Contains(err.Error(), "Phase 2") {
 		t.Errorf("error %q does not name the roadmap milestone", err)
 	}
 	if res.File == nil {
@@ -60,6 +60,27 @@ func TestCheckReportsEncodingErrors(t *testing.T) {
 	}
 	if got := res.Diagnostics[0].Span.Start; got.Line != 1 || got.Column != 5 {
 		t.Errorf("diagnostic position = %v, want 1:5", got)
+	}
+}
+
+func TestCheckReportsLexicalDiagnostics(t *testing.T) {
+	t.Parallel()
+	d := compiler.New()
+	res, err := d.Check(context.Background(), compiler.Options{
+		Filename: "bad.py",
+		Source:   []byte("x = \"unterminated\n"),
+	})
+	if err != nil {
+		t.Fatalf("Check returned operational error %v, want diagnostics only", err)
+	}
+	if !res.HasErrors() {
+		t.Fatal("HasErrors = false, want true")
+	}
+	if compiler.IsUnimplemented(err) {
+		t.Fatal("lexical failure must not report a missing stage")
+	}
+	if len(res.Diagnostics) == 0 || res.Diagnostics[0].Code != "LEX002" {
+		t.Fatalf("diagnostics = %+v, want a LEX002 diagnostic", res.Diagnostics)
 	}
 }
 

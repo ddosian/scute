@@ -18,6 +18,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/ddosian/scute/internal/lexer"
 	"github.com/ddosian/scute/internal/source"
 	"github.com/ddosian/scute/pkg/diagnostics"
 )
@@ -99,30 +100,48 @@ func New() *Driver { return &Driver{} }
 // Check runs the frontend (lexing, parsing, semantic analysis) and reports
 // diagnostics. It produces no artifact.
 func (d *Driver) Check(ctx context.Context, opts Options) (Result, error) {
-	res, err := d.prepare(ctx, opts)
+	res, err := d.frontend(ctx, opts)
 	if err != nil || res.HasErrors() {
 		return res, err
 	}
-	return res, frontendMissing()
+	return res, missingStage()
 }
 
 // Compile runs the full pipeline and returns an artifact.
 func (d *Driver) Compile(ctx context.Context, opts Options) (Result, error) {
-	res, err := d.prepare(ctx, opts)
+	res, err := d.frontend(ctx, opts)
 	if err != nil || res.HasErrors() {
 		return res, err
 	}
-	return res, frontendMissing()
+	return res, missingStage()
 }
 
 // Run compiles the unit and executes it, writing program output to stdout and
 // program errors to stderr.
 func (d *Driver) Run(ctx context.Context, opts Options, stdout, stderr io.Writer) (Result, error) {
+	res, err := d.frontend(ctx, opts)
+	if err != nil || res.HasErrors() {
+		return res, err
+	}
+	return res, missingStage()
+}
+
+// frontend runs every implemented frontend stage in order and accumulates its
+// diagnostics. It stops before the first stage that reports an error so later
+// stages never have to reason about malformed input.
+func (d *Driver) frontend(ctx context.Context, opts Options) (Result, error) {
 	res, err := d.prepare(ctx, opts)
 	if err != nil || res.HasErrors() {
 		return res, err
 	}
-	return res, frontendMissing()
+	if err := ctx.Err(); err != nil {
+		return res, err
+	}
+
+	lexed := lexer.Lex(res.File)
+	res.Diagnostics = append(res.Diagnostics, lexed.Diagnostics...)
+	diagnostics.Sort(res.Diagnostics)
+	return res, nil
 }
 
 // prepare loads and validates the source. It performs the work every driver
@@ -143,10 +162,11 @@ func (d *Driver) prepare(ctx context.Context, opts Options) (Result, error) {
 	return res, nil
 }
 
-// frontendMissing returns the error for the first missing stage.
-func frontendMissing() error {
+// missingStage returns the error for the first pipeline stage that is not
+// implemented yet.
+func missingStage() error {
 	return &UnimplementedError{
-		Phase:     PhaseLex,
-		Milestone: "ROADMAP.md Phase 1 - Lexical Analysis",
+		Phase:     PhaseParse,
+		Milestone: "ROADMAP.md Phase 2 - Parsing",
 	}
 }

@@ -103,8 +103,8 @@ type command struct {
 	summary string
 	usage   string
 	details string
-	// pending marks commands that need the Python frontend, which does not
-	// exist yet. Remove the marker when the frontend lands.
+	// pending marks commands that need a frontend stage that is not
+	// implemented yet. Remove the marker when the frontend lands.
 	pending bool
 }
 
@@ -112,11 +112,12 @@ type command struct {
 var commands = []command{
 	{
 		name:    "check",
-		summary: "parse and analyse a Python source file",
+		summary: "check a Python source file",
 		usage:   "scute check FILE",
-		details: "Runs the frontend only: source validation, lexing, parsing and name\n" +
-			"resolution. No artifact is produced. Prints diagnostics and exits\n" +
-			"non-zero if the file does not compile. Use \"-\" to read standard input.",
+		details: "Runs the frontend only: source validation, lexical analysis, parsing\n" +
+			"and name resolution. No artifact is produced. Prints diagnostics and\n" +
+			"exits non-zero if the file does not compile. Use \"-\" to read standard\n" +
+			"input.",
 		pending: true,
 	},
 	{
@@ -179,9 +180,9 @@ Exit status:
   1  compilation failed, input could not be read, or an internal error
   2  invalid command-line usage
 
-Scute is under active development. The repository foundation and source
-validation exist today; the Python frontend is not implemented yet. See
-ROADMAP.md for the current milestone.
+Scute is under active development. Source validation and lexical analysis
+exist today; parsing and later stages are not implemented yet. See ROADMAP.md
+for the current milestone.
 `)
 }
 
@@ -200,7 +201,7 @@ func commandHelp(c command) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Usage: %s\n\n%s\n\n%s\n", c.usage, c.summary, c.details)
 	if c.pending {
-		b.WriteString("\nStatus: not implemented yet. Scute cannot parse Python until the\nfrontend lands (ROADMAP.md Phase 1); this command exits 1 with an explanation.\n")
+		b.WriteString("\nStatus: not implemented yet. Lexical analysis works, but Scute cannot\nparse Python until the parser lands (ROADMAP.md Phase 2); this command exits 1\nwith an explanation.\n")
 	}
 	return b.String()
 }

@@ -128,7 +128,7 @@ func TestBinaryCompileAndRunAreExplicitlyUnimplemented(t *testing.T) {
 			if !strings.Contains(stderr, "not implemented yet") {
 				t.Errorf("stderr = %q", stderr)
 			}
-			if !strings.Contains(stderr, "Phase 1") {
+			if !strings.Contains(stderr, "Phase 2") {
 				t.Errorf("stderr = %q, want the roadmap milestone", stderr)
 			}
 		})
@@ -152,6 +152,26 @@ func TestBinaryCheckStdin(t *testing.T) {
 	}
 	if !strings.Contains(stderr, "not implemented yet") {
 		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestBinaryReportsLexerDiagnostics(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bad.py")
+	if err := os.WriteFile(path, []byte("x = \"unterminated\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, exit := runCLI(t, "", "check", path)
+	if exit != 1 {
+		t.Errorf("exit = %d, want 1", exit)
+	}
+	for _, want := range []string{"error[LEX002]", "unterminated string", "bad.py:1:5"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr missing %q:\n%s", want, stderr)
+		}
+	}
+	if strings.Contains(stderr, "not implemented") {
+		t.Errorf("stderr = %q, want a lexical diagnostic rather than a missing stage", stderr)
 	}
 }
 
