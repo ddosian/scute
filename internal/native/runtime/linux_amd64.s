@@ -271,6 +271,26 @@ scute_rt_print:
     ret
 
 # ---------------------------------------------------------------------------
+# void scute_rt_write_raw(const char* text)
+# Writes a NUL-terminated byte string to stdout with no trailing newline.
+# ---------------------------------------------------------------------------
+.globl scute_rt_write_raw
+scute_rt_write_raw:
+    movq %rdi, %rsi
+    xorl %ecx, %ecx
+.Lraw_length:
+    cmpb $0, (%rsi,%rcx)
+    je .Lraw_write
+    incq %rcx
+    jmp .Lraw_length
+.Lraw_write:
+    movq %rcx, %rdx
+    movl $1, %eax
+    movl $1, %edi
+    syscall
+    ret
+
+# ---------------------------------------------------------------------------
 # tagged scute_rt_unary(int op, tagged value)
 # ops: 0 invert, 1 not, 2 uadd, 3 usub
 # ---------------------------------------------------------------------------

@@ -352,6 +352,29 @@ scute_rt_print:
     ret
 
 // ---------------------------------------------------------------------------
+// void scute_rt_write_raw(const char* text)
+// Writes a NUL-terminated byte string to stdout with no trailing newline.
+// ---------------------------------------------------------------------------
+.globl scute_rt_write_raw
+.def scute_rt_write_raw
+.scl 2
+.type 32
+.endef
+.p2align 2
+scute_rt_write_raw:
+    stp x29, x30, [sp, #-32]!
+    mov x29, sp
+    str x19, [sp, #16]
+    mov x19, x0
+    mov x0, #-11                      // STD_OUTPUT_HANDLE
+    bl GetStdHandle
+    mov x1, x19
+    bl rt_write_string
+    ldr x19, [sp, #16]
+    ldp x29, x30, [sp], #32
+    ret
+
+// ---------------------------------------------------------------------------
 // tagged scute_rt_unary(int op, tagged value)
 // ops: 0 invert, 1 not, 2 uadd, 3 usub
 // ---------------------------------------------------------------------------

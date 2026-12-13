@@ -1,0 +1,104 @@
+package native
+
+// containerMessages holds the interned error strings used by the emitted
+// container helpers. Every message is registered in one fixed order so the
+// generated module is deterministic.
+type containerMessages struct {
+	arena          string
+	reprFull       string
+	recursion      string
+	notIterable    string
+	notIterator    string
+	notSubscript   string
+	strIndexType   string
+	indexType      string
+	listIndex      string
+	tupleIndex     string
+	rangeIndex     string
+	strIndex       string
+	tupleAssign    string
+	strAssign      string
+	assignGeneric  string
+	sliceAssign    string
+	sliceStepZero  string
+	sliceIndexType string
+	rangeSlice     string
+	appendTarget   string
+	rangeZeroStep  string
+	rangeArgs      string
+	rangeTooLong   string
+	repeatCount    string
+	repeatTooLarge string
+	intOverflow    string
+	membership     string
+	stringMember   string
+	unorderable    string
+	lenInt         string
+	lenBool        string
+	lenNone        string
+	lenFloat       string
+	lenIterator    string
+	iteratorRepr   string
+	unpackInt      string
+	unpackBool     string
+	unpackNone     string
+	unpackFloat    string
+	unpackSlice    string
+	unpackOther    string
+	notEnough      string
+	atLeast        string
+	tooMany        string
+	gotValues      string
+	closeParen     string
+}
+
+func (e *emitter) containerMessages() containerMessages {
+	return containerMessages{
+		arena:          e.str("MemoryError: container arena exhausted (32 MiB)"),
+		reprFull:       e.str("MemoryError: representation buffer exhausted (1 MiB)"),
+		recursion:      e.str("RecursionError: maximum recursion depth exceeded while getting the repr of an object"),
+		notIterable:    e.str("TypeError: object is not iterable"),
+		notIterator:    e.str("TypeError: object is not an iterator"),
+		notSubscript:   e.str("TypeError: object is not subscriptable"),
+		strIndexType:   e.str("TypeError: string indices must be integers"),
+		indexType:      e.str("TypeError: sequence index must be an integer"),
+		listIndex:      e.str("IndexError: list index out of range"),
+		tupleIndex:     e.str("IndexError: tuple index out of range"),
+		rangeIndex:     e.str("IndexError: range object index out of range"),
+		strIndex:       e.str("IndexError: string index out of range"),
+		tupleAssign:    e.str("TypeError: 'tuple' object does not support item assignment"),
+		strAssign:      e.str("TypeError: 'str' object does not support item assignment"),
+		assignGeneric:  e.str("TypeError: object does not support item assignment"),
+		sliceAssign:    e.str("TypeError: slice assignment is not supported yet"),
+		sliceStepZero:  e.str("ValueError: slice step cannot be zero"),
+		sliceIndexType: e.str("TypeError: slice indices must be integers or None or have an __index__ method"),
+		rangeSlice:     e.str("TypeError: range slicing is not supported yet"),
+		appendTarget:   e.str("TypeError: LIST_APPEND target is not a list"),
+		rangeZeroStep:  e.str("ValueError: range() arg 3 must not be zero"),
+		rangeArgs:      e.str("TypeError: range() arguments must be integers"),
+		rangeTooLong:   e.str("OverflowError: range length exceeds the supported integer range"),
+		repeatCount:    e.str("TypeError: cannot multiply sequence by a non-integer"),
+		repeatTooLarge: e.str("OverflowError: sequence repetition is too large"),
+		intOverflow:    e.str("OverflowError: integer overflow"),
+		membership:     e.str("TypeError: argument is not iterable"),
+		stringMember:   e.str("TypeError: 'in <string>' requires string as left operand"),
+		unorderable:    e.str("TypeError: unorderable types: container ordering is not supported yet"),
+		lenInt:         e.str("TypeError: object of type 'int' has no len()"),
+		lenBool:        e.str("TypeError: object of type 'bool' has no len()"),
+		lenNone:        e.str("TypeError: object of type 'NoneType' has no len()"),
+		lenFloat:       e.str("TypeError: object of type 'float' has no len()"),
+		lenIterator:    e.str("TypeError: object of type 'iterator' has no len()"),
+		iteratorRepr:   e.str("TypeError: iterator repr is not supported yet"),
+		unpackInt:      e.str("TypeError: cannot unpack non-iterable int object"),
+		unpackBool:     e.str("TypeError: cannot unpack non-iterable bool object"),
+		unpackNone:     e.str("TypeError: cannot unpack non-iterable NoneType object"),
+		unpackFloat:    e.str("TypeError: cannot unpack non-iterable float object"),
+		unpackSlice:    e.str("TypeError: cannot unpack non-iterable slice object"),
+		unpackOther:    e.str("TypeError: cannot unpack non-iterable object"),
+		notEnough:      e.str("ValueError: not enough values to unpack (expected "),
+		atLeast:        e.str("ValueError: not enough values to unpack (expected at least "),
+		tooMany:        e.str("ValueError: too many values to unpack (expected "),
+		gotValues:      e.str(", got "),
+		closeParen:     e.str(")"),
+	}
+}

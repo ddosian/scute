@@ -269,6 +269,26 @@ _scute_rt_print:
     syscall
     ret
 
+// ---------------------------------------------------------------------------
+// void _scute_rt_write_raw(const char* text)
+// Writes a NUL-terminated byte string to stdout with no trailing newline.
+// ---------------------------------------------------------------------------
+.globl _scute_rt_write_raw
+_scute_rt_write_raw:
+    movq %rdi, %rsi
+    xorl %ecx, %ecx
+.Lraw_length:
+    cmpb $0, (%rsi,%rcx)
+    je .Lraw_write
+    incq %rcx
+    jmp .Lraw_length
+.Lraw_write:
+    movq %rcx, %rdx
+    movl $0x2000004, %eax
+    movl $1, %edi
+    syscall
+    ret
+
 # ---------------------------------------------------------------------------
 # tagged _scute_rt_unary(int op, tagged value)
 # ops: 0 invert, 1 not, 2 uadd, 3 usub

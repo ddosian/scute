@@ -1,0 +1,68 @@
+package native
+
+import "fmt"
+
+// Truthiness and printing for containers. Both are thin wrappers over the
+// representation writer and the assembly runtime's scalar formatter, so the
+// only container-specific rule is that emptiness decides truth.
+
+func (e *emitter) emitContainerTruth() {
+	fmt.Fprintf(&e.out, `define internal i64 @scute_truth_value(i64 %%value) {
+entry:
+  %%tag = and i64 %%value, 7
+  %%is_list = icmp eq i64 %%tag, 6
+  %%is_tuple = icmp eq i64 %%tag, 7
+  %%is_seq = or i1 %%is_list, %%is_tuple
+  br i1 %%is_seq, label %%sequence, label %%check_obj
+check_obj:
+  %%is_obj = icmp eq i64 %%tag, 0
+  br i1 %%is_obj, label %%object, label %%delegate
+sequence:
+  %%ptraddr = and i64 %%value, -8
+  %%ptr = inttoptr i64 %%ptraddr to ptr
+  %%len = load i64, ptr %%ptr
+  %%truth = icmp ne i64 %%len, 0
+  %%raw = zext i1 %%truth to i64
+  ret i64 %%raw
+object:
+  %%optraddr = and i64 %%value, -8
+  %%optr = inttoptr i64 %%optraddr to ptr
+  %%kind = load i64, ptr %%optr
+  %%is_range = icmp eq i64 %%kind, 9
+  br i1 %%is_range, label %%range, label %%iterator
+range:
+  %%rlen = call i64 @scute_range_length(i64 %%value)
+  %%rtruth = icmp ne i64 %%rlen, 0
+  %%rraw = zext i1 %%rtruth to i64
+  ret i64 %%rraw
+iterator:
+  ret i64 1
+delegate:
+  %%result = call i64 @scute_rt_truth(i64 %%value)
+  ret i64 %%result
+}
+
+define internal i64 @scute_truth_tagged(i64 %%value) {
+entry:
+  %%raw = call i64 @scute_truth_value(i64 %%value)
+  %%shifted = shl i64 %%raw, 3
+  %%tagged = or i64 %%shifted, 2
+  ret i64 %%tagged
+}
+
+`)
+}
+
+func (e *emitter) emitPrintSupport() {
+	fmt.Fprintf(&e.out, `define internal void @scute_print_value(i64 %%value) {
+entry:
+  %%pos = call i64 @scute_repr_into(i64 %%value, i64 0, ptr @.scute_repr_buf, i64 0, i64 0)
+  %%np = getelementptr [%d x i8], ptr @.scute_repr_buf, i64 0, i64 %%pos
+  store i8 0, ptr %%np
+  %%base = getelementptr [%d x i8], ptr @.scute_repr_buf, i64 0, i64 0
+  call void @scute_rt_write_raw(ptr %%base)
+  ret void
+}
+
+`, containerReprBytes, containerReprBytes)
+}

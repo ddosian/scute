@@ -12,6 +12,10 @@ import (
 
 // Tagged value layout. Tag 5 is a pointer to an 8-byte heap cell holding a
 // double; the assembly runtimes allocate those cells from a fixed pool.
+// Tags 6 and 7 are list and tuple pointers. Boxed objects (iterators, ranges
+// and slices) use tag 0 with a kind word in the payload; see container_ir.go
+// for why the requested logical tags 8, 9 and 10 cannot occupy the three tag
+// bits.
 const (
 	tagInt   = 1
 	tagBool  = 2
@@ -21,16 +25,21 @@ const (
 )
 
 type emitter struct {
-	program    *ir.Program
-	out        strings.Builder
-	strings    map[string]string
-	stringList []string
-	globals    map[string]string
-	globalList []string
-	nextTemp   int
-	valueFunc  map[int]*ir.Function
-	globalFunc map[string]*ir.Function
-	builtin    map[int]string
+	program      *ir.Program
+	out          strings.Builder
+	strings      map[string]string
+	stringList   []string
+	globals      map[string]string
+	globalList   []string
+	nextTemp     int
+	valueFunc    map[int]*ir.Function
+	globalFunc   map[string]*ir.Function
+	builtin      map[int]string
+	shadowed     map[string]bool
+	appendCells  map[int]string
+	builtinNames map[string]bool
+	unpackNames  map[unpackShape]string
+	unpackList   []unpackShape
 }
 
 func emit(program *ir.Program) (string, error) {
@@ -38,12 +47,16 @@ func emit(program *ir.Program) (string, error) {
 		return "", fmt.Errorf("native: program has no module")
 	}
 	e := &emitter{
-		program:    program,
-		strings:    make(map[string]string),
-		globals:    make(map[string]string),
-		valueFunc:  make(map[int]*ir.Function),
-		globalFunc: make(map[string]*ir.Function),
-		builtin:    make(map[int]string),
+		program:      program,
+		strings:      make(map[string]string),
+		globals:      make(map[string]string),
+		valueFunc:    make(map[int]*ir.Function),
+		globalFunc:   make(map[string]*ir.Function),
+		builtin:      make(map[int]string),
+		shadowed:     make(map[string]bool),
+		appendCells:  make(map[int]string),
+		builtinNames: map[string]bool{"print": true, "len": true, "range": true},
+		unpackNames:  make(map[unpackShape]string),
 	}
 	e.scan()
 	for index, fn := range program.Functions {
@@ -59,6 +72,7 @@ func emit(program *ir.Program) (string, error) {
 	}
 	e.main()
 	e.floatHelpers()
+	e.containerHelpers()
 	return e.finish(), nil
 }
 
@@ -72,6 +86,9 @@ func (e *emitter) scan() {
 							e.valueFunc[result.ID] = instr.Func
 						}
 					}
+				}
+				if (instr.Op == ir.OpStoreGlobal || instr.Op == ir.OpStoreName) && e.builtinNames[instr.Name] {
+					e.shadowed[instr.Name] = true
 				}
 			}
 		}
@@ -133,6 +150,7 @@ func (e *emitter) function(index int, fn *ir.Function) error {
 		e.line("  %%pv%d = load i64, ptr %%p%d", i, i)
 		e.line("  store i64 %%pv%d, ptr %%slot%d", i, slot)
 	}
+	e.prepareAppendCells(fn)
 	e.line("  br label %%b%d", fn.Entry.ID)
 	for _, block := range fn.Blocks {
 		if err := e.block(fn, block); err != nil {
@@ -196,9 +214,16 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 			e.assign(instr, "i64 0")
 			return nil
 		}
-		if instr.Name == "print" {
+		if instr.Name == "print" && !e.shadowed["print"] {
 			if len(instr.Results) > 0 && instr.Results[0] != nil {
 				e.builtin[instr.Results[0].ID] = "print"
+			}
+			e.assign(instr, "i64 0")
+			return nil
+		}
+		if (instr.Name == "len" || instr.Name == "range") && !e.shadowed[instr.Name] {
+			if len(instr.Results) > 0 && instr.Results[0] != nil {
+				e.builtin[instr.Results[0].ID] = instr.Name
 			}
 			e.assign(instr, "i64 0")
 			return nil
@@ -213,6 +238,9 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 		e.line("  store i64 %s, ptr %s", value, e.global(instr.Name))
 		return nil
 	case ir.OpUnary:
+		if instr.Int == int(ir.UnaryNot) {
+			return e.containerNot(instr)
+		}
 		value, err := e.arg(instr, 0)
 		if err != nil {
 			return err
@@ -220,38 +248,29 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 		e.assign(instr, fmt.Sprintf("call i64 @scute_rt_unary(i64 %d, i64 %s)", instr.Int, value))
 		return nil
 	case ir.OpBinary:
-		left, err := e.arg(instr, 0)
-		if err != nil {
-			return err
-		}
-		right, err := e.arg(instr, 1)
-		if err != nil {
-			return err
-		}
-		e.assign(instr, fmt.Sprintf("call i64 @scute_rt_binary(i64 %d, i64 %s, i64 %s)", instr.Int, left, right))
-		return nil
+		return e.containerBinary(instr)
 	case ir.OpCompare:
-		left, err := e.arg(instr, 0)
-		if err != nil {
-			return err
-		}
-		right, err := e.arg(instr, 1)
-		if err != nil {
-			return err
-		}
-		e.assign(instr, fmt.Sprintf("call i64 @scute_rt_compare(i64 %d, i64 %s, i64 %s)", instr.Int, left, right))
-		return nil
+		return e.containerCompare(instr)
 	case ir.OpTruth:
-		value, err := e.arg(instr, 0)
-		if err != nil {
-			return err
-		}
-		raw := e.temp()
-		e.line("  %s = call i64 @scute_rt_truth(i64 %s)", raw, value)
-		tagged := e.temp()
-		e.line("  %s = shl i64 %s, 3", tagged, raw)
-		e.assign(instr, fmt.Sprintf("or i64 %s, %d", tagged, tagBool))
-		return nil
+		return e.containerTruth(instr)
+	case ir.OpBuildList:
+		return e.buildList(instr)
+	case ir.OpBuildTuple:
+		return e.buildTuple(instr)
+	case ir.OpBuildSlice:
+		return e.buildSlice(instr)
+	case ir.OpUnpack:
+		return e.unpack(instr)
+	case ir.OpListAppend:
+		return e.listAppend(instr)
+	case ir.OpLoadItem:
+		return e.loadItem(instr)
+	case ir.OpStoreItem:
+		return e.storeItem(instr)
+	case ir.OpGetIter:
+		return e.getIter(instr)
+	case ir.OpIterNext:
+		return e.iterNext(instr)
 	case ir.OpCall:
 		return e.call(instr)
 	case ir.OpMakeFunction:
@@ -371,17 +390,15 @@ func (e *emitter) call(instr *ir.Instruction) error {
 		e.assign(instr, fmt.Sprintf("call i64 @scute_fn_%d(i32 %d, ptr %s)", e.functionIndex(fn), len(instr.Call), array))
 		return nil
 	}
-	if name, ok := e.builtin[callee.ID]; ok && name == "print" {
-		if len(instr.Call) != 1 {
-			return fmt.Errorf("native: print with %d arguments is not supported yet", len(instr.Call))
+	if name, ok := e.builtin[callee.ID]; ok {
+		switch name {
+		case "print":
+			return e.emitPrint(instr)
+		case "len":
+			return e.emitLen(instr)
+		case "range":
+			return e.emitRange(instr)
 		}
-		arg, err := e.value(instr.Call[0].Value)
-		if err != nil {
-			return err
-		}
-		e.line("  call void @scute_rt_print(i64 %s)", arg)
-		e.assign(instr, fmt.Sprintf("i64 %d", tagNone))
-		return nil
 	}
 	return fmt.Errorf("native: dynamic calls are not supported by the native backend yet")
 }
@@ -408,6 +425,11 @@ func (e *emitter) arg(instr *ir.Instruction, index int) (string, error) {
 func (e *emitter) value(value *ir.Value) (string, error) {
 	if value == nil {
 		return "", fmt.Errorf("native: nil value")
+	}
+	if cell, ok := e.appendCells[value.ID]; ok {
+		name := e.temp()
+		e.line("  %s = load i64, ptr %s", name, cell)
+		return name, nil
 	}
 	return fmt.Sprintf("%%v%d", value.ID), nil
 }
@@ -458,6 +480,8 @@ declare i64 @scute_rt_unary(i64, i64)
 declare i64 @scute_rt_binary(i64, i64, i64)
 declare i64 @scute_rt_compare(i64, i64, i64)
 declare void @scute_rt_error(ptr)
+declare ptr @scute_rt_str(i64)
+declare void @scute_rt_write_raw(ptr)
 `)
 	out.WriteString(strings.TrimPrefix(e.out.String(), "; Scute native module\n"))
 	return out.String()

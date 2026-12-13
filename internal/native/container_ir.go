@@ -1,0 +1,497 @@
+package native
+
+import "fmt"
+
+// Container runtime support emitted as target-independent LLVM IR.
+//
+// Tag layout (64-bit tagged values):
+//
+//	tag 1: int
+//	tag 2: bool
+//	tag 3: None
+//	tag 4: str pointer
+//	tag 5: float pointer
+//	tag 6: list pointer
+//	tag 7: tuple pointer
+//	tag 0: boxed object pointer; its first word holds the logical kind
+//	       (8 iterator, 9 range, 10 slice)
+//
+// The tag occupies the low three bits, so only physical tags 0..7 are
+// representable. The requested iterator (8) and range (9) logical tags are
+// therefore stored in the boxed object header; the heap pointer keeps low bits
+// zero. Splitting them out this way keeps value dispatch a single mask and
+// avoids colliding with the int tag.
+//
+// Object layouts (i64 words, payload points at the first word):
+//
+//	list:      [len][cap][elem0]...
+//	tuple:     [len][elem0]...
+//	iterator:  [kind = 8][index][source]
+//	range:     [kind = 9][start][stop][step]   (start/stop/step tagged ints)
+//	slice:     [kind = 10][lower][upper][step] (bounds/step tagged, None = tag 3)
+//
+// Container payloads are allocated from a fixed 32 MiB BSS arena by a bump
+// allocator. Nothing is ever freed or reused: this is a fixed arena, not a
+// reclaiming allocator, so long-running programs that allocate in a loop will
+// eventually exhaust it. Exhaustion is an explicit MemoryError, never memory
+// corruption or a wrong answer.
+
+const (
+	containerArenaBytes  = 32 << 20
+	containerReprBytes   = 1 << 20
+	containerReprLimit   = containerReprBytes - 1
+	containerArenaWords  = containerArenaBytes / 8
+	containerKindIter    = 8
+	containerKindRange   = 9
+	containerKindSlice   = 10
+	containerDepthLimit  = 100
+	containerMaxIntValue = (1 << 60) - 1
+	containerMinIntValue = -(1 << 60)
+)
+
+// containerHelpers emits every target-independent container helper. The six
+// assembly runtimes only provide scute_rt_str, scute_rt_truth, scute_rt_binary,
+// scute_rt_compare, scute_rt_error and scute_rt_write_raw; all container logic
+// lives here so the targets cannot drift apart.
+func (e *emitter) containerHelpers() {
+	m := e.containerMessages()
+	e.emitContainerData()
+	e.emitHeapAlloc(m)
+	e.emitContainerPrimitives(m)
+	e.emitRepr(m)
+	e.emitContainerTruth()
+	e.emitLength(m)
+	e.emitRangeSupport(m)
+	e.emitListSupport(m)
+	e.emitTupleSupport()
+	e.emitItemSupport(m)
+	e.emitSliceSupport(m)
+	e.emitIterationSupport(m)
+	e.emitUnpackSupport(m)
+	e.emitEqualitySupport()
+	e.emitContainsSupport(m)
+	e.emitCompareSupport(m)
+	e.emitBinarySupport(m)
+	e.emitPrintSupport()
+}
+
+func (e *emitter) emitContainerData() {
+	e.line("@.scute_heap = internal global [%d x i8] zeroinitializer, align 8", containerArenaBytes)
+	e.line("@.scute_heap_used = internal global i64 0, align 8")
+	e.line("@.scute_repr_buf = internal global [%d x i8] zeroinitializer, align 8", containerReprBytes)
+	e.line(`@.scute_hex = private unnamed_addr constant [17 x i8] c"0123456789abcdef\00", align 1`)
+	e.line("")
+}
+
+// emitHeapAlloc emits the bump allocator. Blocks are aligned to eight bytes so
+// pointer tags fit in the low bits.
+func (e *emitter) emitHeapAlloc(m containerMessages) {
+	fmt.Fprintf(&e.out, `define internal ptr @scute_alloc(i64 %%bytes) {
+entry:
+  %%rem = urem i64 %%bytes, 8
+  %%nonzero = icmp ne i64 %%rem, 0
+  %%pad0 = sub i64 8, %%rem
+  %%pad = select i1 %%nonzero, i64 %%pad0, i64 0
+  %%size = add i64 %%bytes, %%pad
+  %%too_big = icmp ugt i64 %%size, %d
+  br i1 %%too_big, label %%full, label %%check
+check:
+  %%used = load i64, ptr @.scute_heap_used
+  %%next = add i64 %%used, %%size
+  %%over = icmp ugt i64 %%next, %d
+  br i1 %%over, label %%full, label %%ok
+ok:
+  store i64 %%next, ptr @.scute_heap_used
+  %%base = getelementptr [%d x i8], ptr @.scute_heap, i64 0, i64 %%used
+  ret ptr %%base
+full:
+  call void @scute_rt_error(ptr %s)
+  unreachable
+}
+
+define internal ptr @scute_alloc_words(i64 %%words) {
+entry:
+  %%too_many = icmp ugt i64 %%words, %d
+  br i1 %%too_many, label %%full, label %%ok
+ok:
+  %%bytes = shl i64 %%words, 3
+  %%ptr = call ptr @scute_alloc(i64 %%bytes)
+  ret ptr %%ptr
+full:
+  call void @scute_rt_error(ptr %s)
+  unreachable
+}
+
+`, containerArenaBytes, containerArenaBytes, containerArenaBytes, m.arena,
+		containerArenaWords, m.arena)
+}
+
+// emitContainerPrimitives emits small helpers shared by the container code:
+// integer re-tagging with range checks, word/byte copying, UTF-8 width and
+// length, and index validation.
+func (e *emitter) emitContainerPrimitives(m containerMessages) {
+	fmt.Fprintf(&e.out, `define internal i64 @scute_tag_int(i64 %%value) {
+entry:
+  %%high = icmp sgt i64 %%value, %d
+  %%low = icmp slt i64 %%value, %d
+  %%bad = or i1 %%high, %%low
+  br i1 %%bad, label %%overflow, label %%ok
+ok:
+  %%shifted = shl i64 %%value, 3
+  %%tagged = or i64 %%shifted, 1
+  ret i64 %%tagged
+overflow:
+  call void @scute_rt_error(ptr %s)
+  unreachable
+}
+
+define internal void @scute_copy_words(ptr %%dst, ptr %%src, i64 %%count) {
+entry:
+  br label %%loop
+loop:
+  %%i = phi i64 [ 0, %%entry ], [ %%next, %%body ]
+  %%done = icmp sge i64 %%i, %%count
+  br i1 %%done, label %%exit, label %%body
+body:
+  %%sp = getelementptr i64, ptr %%src, i64 %%i
+  %%value = load i64, ptr %%sp
+  %%dp = getelementptr i64, ptr %%dst, i64 %%i
+  store i64 %%value, ptr %%dp
+  %%next = add i64 %%i, 1
+  br label %%loop
+exit:
+  ret void
+}
+
+define internal void @scute_copy_bytes(ptr %%dst, ptr %%src, i64 %%count) {
+entry:
+  br label %%loop
+loop:
+  %%i = phi i64 [ 0, %%entry ], [ %%next, %%body ]
+  %%done = icmp sge i64 %%i, %%count
+  br i1 %%done, label %%exit, label %%body
+body:
+  %%sp = getelementptr i8, ptr %%src, i64 %%i
+  %%ch = load i8, ptr %%sp
+  %%dp = getelementptr i8, ptr %%dst, i64 %%i
+  store i8 %%ch, ptr %%dp
+  %%next = add i64 %%i, 1
+  br label %%loop
+exit:
+  ret void
+}
+
+define internal i64 @scute_utf8_width(i8 %%lead) {
+entry:
+  %%raw = zext i8 %%lead to i64
+  %%is_one = icmp ult i64 %%raw, 128
+  %%is_two = icmp uge i64 %%raw, 192
+  %%is_three = icmp uge i64 %%raw, 224
+  %%is_four = icmp uge i64 %%raw, 240
+  %%w4 = select i1 %%is_four, i64 4, i64 3
+  %%w3 = select i1 %%is_three, i64 %%w4, i64 2
+  %%w2 = select i1 %%is_two, i64 %%w3, i64 1
+  %%width = select i1 %%is_one, i64 1, i64 %%w2
+  ret i64 %%width
+}
+
+define internal i64 @scute_utf8_len(ptr %%text) {
+entry:
+  br label %%loop
+loop:
+  %%i = phi i64 [ 0, %%entry ], [ %%next, %%body ]
+  %%count = phi i64 [ 0, %%entry ], [ %%count_next, %%body ]
+  %%p = getelementptr i8, ptr %%text, i64 %%i
+  %%ch = load i8, ptr %%p
+  %%done = icmp eq i8 %%ch, 0
+  br i1 %%done, label %%exit, label %%body
+body:
+  %%raw = zext i8 %%ch to i64
+  %%masked = and i64 %%raw, 192
+  %%continuation = icmp eq i64 %%masked, 128
+  %%inc = select i1 %%continuation, i64 0, i64 1
+  %%count_next = add i64 %%count, %%inc
+  %%next = add i64 %%i, 1
+  br label %%loop
+exit:
+  ret i64 %%count
+}
+
+define internal i64 @scute_index_int(i64 %%value) {
+entry:
+  %%tag = and i64 %%value, 7
+  %%is_int = icmp eq i64 %%tag, 1
+  %%is_bool = icmp eq i64 %%tag, 2
+  %%ok = or i1 %%is_int, %%is_bool
+  br i1 %%ok, label %%convert, label %%bad
+convert:
+  %%raw = ashr i64 %%value, 3
+  ret i64 %%raw
+bad:
+  call void @scute_rt_error(ptr %s)
+  unreachable
+}
+
+`, containerMaxIntValue, containerMinIntValue, m.intOverflow, m.indexType)
+}
+
+// emitRepr emits the recursive representation writer. It renders into the
+// fixed @.scute_repr_buf buffer and reports exhaustion explicitly; it never
+// writes past the buffer.
+func (e *emitter) emitRepr(m containerMessages) {
+	openList := e.str("[")
+	closeList := e.str("]")
+	openTuple := e.str("(")
+	closeTuple := e.str(")")
+	comma := e.str(", ")
+	bareComma := e.str(",")
+	rangeOpen := e.str("range(")
+	rangeClose := e.str(")")
+
+	fmt.Fprintf(&e.out, `define internal i64 @scute_repr_putc(ptr %%buf, i64 %%pos, i8 %%ch) {
+entry:
+  %%full = icmp sge i64 %%pos, %d
+  br i1 %%full, label %%overflow, label %%ok
+ok:
+  %%p = getelementptr i8, ptr %%buf, i64 %%pos
+  store i8 %%ch, ptr %%p
+  %%next = add i64 %%pos, 1
+  ret i64 %%next
+overflow:
+  call void @scute_rt_error(ptr %s)
+  unreachable
+}
+
+define internal i64 @scute_repr_cstr(ptr %%text, ptr %%buf, i64 %%pos) {
+entry:
+  br label %%loop
+loop:
+  %%i = phi i64 [ 0, %%entry ], [ %%inext, %%body ]
+  %%p = phi i64 [ %%pos, %%entry ], [ %%pnext, %%body ]
+  %%sp = getelementptr i8, ptr %%text, i64 %%i
+  %%ch = load i8, ptr %%sp
+  %%done = icmp eq i8 %%ch, 0
+  br i1 %%done, label %%exit, label %%body
+body:
+  %%pnext = call i64 @scute_repr_putc(ptr %%buf, i64 %%p, i8 %%ch)
+  %%inext = add i64 %%i, 1
+  br label %%loop
+exit:
+  ret i64 %%p
+}
+
+define internal i8 @scute_quote_char(ptr %%text) {
+entry:
+  br label %%scan
+scan:
+  %%i = phi i64 [ 0, %%entry ], [ %%next, %%body ]
+  %%has_single = phi i64 [ 0, %%entry ], [ %%hs, %%body ]
+  %%has_double = phi i64 [ 0, %%entry ], [ %%hd, %%body ]
+  %%p = getelementptr i8, ptr %%text, i64 %%i
+  %%ch = load i8, ptr %%p
+  %%end = icmp eq i8 %%ch, 0
+  br i1 %%end, label %%decide, label %%body
+body:
+  %%is_single = icmp eq i8 %%ch, 39
+  %%is_double = icmp eq i8 %%ch, 34
+  %%hs0 = zext i1 %%is_single to i64
+  %%hd0 = zext i1 %%is_double to i64
+  %%hs = or i64 %%has_single, %%hs0
+  %%hd = or i64 %%has_double, %%hd0
+  %%next = add i64 %%i, 1
+  br label %%scan
+decide:
+  %%single = icmp ne i64 %%has_single, 0
+  %%double = icmp ne i64 %%has_double, 0
+  %%prefer_double = and i1 %%single, %%double
+  %%not_double = xor i1 %%prefer_double, true
+  %%use_double = and i1 %%single, %%not_double
+  %%quote = select i1 %%use_double, i8 34, i8 39
+  ret i8 %%quote
+}
+
+define internal i64 @scute_repr_quoted(ptr %%text, ptr %%buf, i64 %%pos) {
+entry:
+  %%chosen = call i8 @scute_quote_char(ptr %%text)
+  %%chosen64 = zext i8 %%chosen to i64
+  %%open = call i64 @scute_repr_putc(ptr %%buf, i64 %%pos, i8 %%chosen)
+  br label %%loop
+loop:
+  %%i = phi i64 [ 0, %%entry ], [ %%inext, %%next ]
+  %%p = phi i64 [ %%open, %%entry ], [ %%pnext, %%next ]
+  %%sp = getelementptr i8, ptr %%text, i64 %%i
+  %%ch = load i8, ptr %%sp
+  %%done = icmp eq i8 %%ch, 0
+  br i1 %%done, label %%close, label %%body
+body:
+  %%raw = zext i8 %%ch to i64
+  %%is_quote = icmp eq i64 %%raw, %%chosen64
+  %%is_backslash = icmp eq i64 %%raw, 92
+  %%is_newline = icmp eq i64 %%raw, 10
+  %%is_cr = icmp eq i64 %%raw, 13
+  %%is_tab = icmp eq i64 %%raw, 9
+  %%is_low = icmp ult i64 %%raw, 32
+  %%is_del = icmp eq i64 %%raw, 127
+  %%special0 = or i1 %%is_quote, %%is_backslash
+  %%special1 = or i1 %%is_newline, %%is_cr
+  %%special2 = or i1 %%is_tab, %%is_low
+  %%special3 = or i1 %%special2, %%is_del
+  %%special4 = or i1 %%special0, %%special1
+  %%special = or i1 %%special3, %%special4
+  br i1 %%special, label %%escape, label %%plain
+plain:
+  %%pp = call i64 @scute_repr_putc(ptr %%buf, i64 %%p, i8 %%ch)
+  br label %%next
+escape:
+  %%bp = call i64 @scute_repr_putc(ptr %%buf, i64 %%p, i8 92)
+  %%simple0 = or i1 %%is_quote, %%is_backslash
+  %%simple1 = or i1 %%simple0, %%is_newline
+  %%simple2 = or i1 %%simple1, %%is_cr
+  %%simple = or i1 %%simple2, %%is_tab
+  br i1 %%simple, label %%simple_char, label %%hex
+simple_char:
+  %%esc0 = select i1 %%is_quote, i64 %%chosen64, i64 92
+  %%esc1 = select i1 %%is_backslash, i64 92, i64 %%esc0
+  %%esc2 = select i1 %%is_newline, i64 110, i64 %%esc1
+  %%esc3 = select i1 %%is_cr, i64 114, i64 %%esc2
+  %%esc4 = select i1 %%is_tab, i64 116, i64 %%esc3
+  %%esc8 = trunc i64 %%esc4 to i8
+  %%sp2 = call i64 @scute_repr_putc(ptr %%buf, i64 %%bp, i8 %%esc8)
+  br label %%next
+hex:
+  %%xp = call i64 @scute_repr_putc(ptr %%buf, i64 %%bp, i8 120)
+  %%hi = lshr i64 %%raw, 4
+  %%hip = getelementptr [17 x i8], ptr @.scute_hex, i64 0, i64 %%hi
+  %%hic = load i8, ptr %%hip
+  %%hp = call i64 @scute_repr_putc(ptr %%buf, i64 %%xp, i8 %%hic)
+  %%lo = and i64 %%raw, 15
+  %%lop = getelementptr [17 x i8], ptr @.scute_hex, i64 0, i64 %%lo
+  %%loc = load i8, ptr %%lop
+  %%lp = call i64 @scute_repr_putc(ptr %%buf, i64 %%hp, i8 %%loc)
+  br label %%next
+next:
+  %%pnext = phi i64 [ %%pp, %%plain ], [ %%sp2, %%simple_char ], [ %%lp, %%hex ]
+  %%inext = add i64 %%i, 1
+  br label %%loop
+close:
+  %%closep = call i64 @scute_repr_putc(ptr %%buf, i64 %%p, i8 %%chosen)
+  ret i64 %%closep
+}
+
+define internal i64 @scute_repr_into(i64 %%value, i64 %%quoted, ptr %%buf, i64 %%pos, i64 %%depth) {
+entry:
+  %%tag = and i64 %%value, 7
+  %%is_list = icmp eq i64 %%tag, 6
+  %%is_tuple = icmp eq i64 %%tag, 7
+  %%is_obj = icmp eq i64 %%tag, 0
+  %%is_str = icmp eq i64 %%tag, 4
+  %%is_seq = or i1 %%is_list, %%is_tuple
+  br i1 %%is_seq, label %%seq, label %%check_obj
+check_obj:
+  br i1 %%is_obj, label %%obj, label %%check_str
+obj:
+  %%optraddr = and i64 %%value, -8
+  %%optr = inttoptr i64 %%optraddr to ptr
+  %%okind = load i64, ptr %%optr
+  %%is_range = icmp eq i64 %%okind, 9
+  br i1 %%is_range, label %%range, label %%bad_repr
+check_str:
+  br i1 %%is_str, label %%string, label %%scalar
+scalar:
+  %%text = call ptr @scute_rt_str(i64 %%value)
+  %%spos = call i64 @scute_repr_cstr(ptr %%text, ptr %%buf, i64 %%pos)
+  ret i64 %%spos
+string:
+  %%strptraddr = and i64 %%value, -8
+  %%strptr = inttoptr i64 %%strptraddr to ptr
+  %%want_quote = icmp ne i64 %%quoted, 0
+  br i1 %%want_quote, label %%string_quoted, label %%string_plain
+string_plain:
+  %%plainpos = call i64 @scute_repr_cstr(ptr %%strptr, ptr %%buf, i64 %%pos)
+  ret i64 %%plainpos
+string_quoted:
+  %%qpos = call i64 @scute_repr_quoted(ptr %%strptr, ptr %%buf, i64 %%pos)
+  ret i64 %%qpos
+seq:
+  %%deep = icmp sge i64 %%depth, %d
+  br i1 %%deep, label %%deep_error, label %%seq_body
+seq_body:
+  %%ptraddr = and i64 %%value, -8
+  %%ptr = inttoptr i64 %%ptraddr to ptr
+  %%len = load i64, ptr %%ptr
+  %%open = select i1 %%is_list, ptr %s, ptr %s
+  %%openpos = call i64 @scute_repr_cstr(ptr %%open, ptr %%buf, i64 %%pos)
+  %%base = select i1 %%is_list, i64 2, i64 1
+  %%childdepth = add i64 %%depth, 1
+  br label %%elem_loop
+elem_loop:
+  %%i = phi i64 [ 0, %%seq_body ], [ %%inext, %%elem_next ]
+  %%p = phi i64 [ %%openpos, %%seq_body ], [ %%pnext, %%elem_next ]
+  %%elem_done = icmp sge i64 %%i, %%len
+  br i1 %%elem_done, label %%closing, label %%elem_body
+elem_body:
+  %%need_sep = icmp sgt i64 %%i, 0
+  br i1 %%need_sep, label %%write_sep, label %%write_elem
+write_sep:
+  %%seppos = call i64 @scute_repr_cstr(ptr %s, ptr %%buf, i64 %%p)
+  br label %%write_elem
+write_elem:
+  %%elemp = phi i64 [ %%p, %%elem_body ], [ %%seppos, %%write_sep ]
+  %%offset = add i64 %%i, %%base
+  %%ep = getelementptr i64, ptr %%ptr, i64 %%offset
+  %%elem = load i64, ptr %%ep
+  %%pnext = call i64 @scute_repr_into(i64 %%elem, i64 1, ptr %%buf, i64 %%elemp, i64 %%childdepth)
+  br label %%elem_next
+elem_next:
+  %%inext = add i64 %%i, 1
+  br label %%elem_loop
+closing:
+  %%is_tuple_one = icmp eq i64 %%len, 1
+  %%singleton = and i1 %%is_tuple_one, %%is_tuple
+  br i1 %%singleton, label %%write_trailing_comma, label %%write_close
+write_trailing_comma:
+  %%commapos = call i64 @scute_repr_cstr(ptr %s, ptr %%buf, i64 %%p)
+  br label %%write_close
+write_close:
+  %%closep = phi i64 [ %%p, %%closing ], [ %%commapos, %%write_trailing_comma ]
+  %%close = select i1 %%is_list, ptr %s, ptr %s
+  %%finalpos = call i64 @scute_repr_cstr(ptr %%close, ptr %%buf, i64 %%closep)
+  ret i64 %%finalpos
+range:
+  %%rptraddr = and i64 %%value, -8
+  %%rptr = inttoptr i64 %%rptraddr to ptr
+  %%rstartp = getelementptr i64, ptr %%rptr, i64 1
+  %%rstart = load i64, ptr %%rstartp
+  %%rstopp = getelementptr i64, ptr %%rptr, i64 2
+  %%rstop = load i64, ptr %%rstopp
+  %%rstepp = getelementptr i64, ptr %%rptr, i64 3
+  %%rstep = load i64, ptr %%rstepp
+  %%rstepraw = ashr i64 %%rstep, 3
+  %%ropenpos = call i64 @scute_repr_cstr(ptr %s, ptr %%buf, i64 %%pos)
+  %%rspos = call i64 @scute_repr_into(i64 %%rstart, i64 0, ptr %%buf, i64 %%ropenpos, i64 %%depth)
+  %%rcpos = call i64 @scute_repr_cstr(ptr %s, ptr %%buf, i64 %%rspos)
+  %%repos = call i64 @scute_repr_into(i64 %%rstop, i64 0, ptr %%buf, i64 %%rcpos, i64 %%depth)
+  %%step_one = icmp eq i64 %%rstepraw, 1
+  br i1 %%step_one, label %%range_done, label %%range_step
+range_step:
+  %%rc2pos = call i64 @scute_repr_cstr(ptr %s, ptr %%buf, i64 %%repos)
+  %%rsteppos = call i64 @scute_repr_into(i64 %%rstep, i64 0, ptr %%buf, i64 %%rc2pos, i64 %%depth)
+  br label %%range_done
+range_done:
+  %%rtailpos = phi i64 [ %%repos, %%range ], [ %%rsteppos, %%range_step ]
+  %%rclosepos = call i64 @scute_repr_cstr(ptr %s, ptr %%buf, i64 %%rtailpos)
+  ret i64 %%rclosepos
+bad_repr:
+  call void @scute_rt_error(ptr %s)
+  unreachable
+deep_error:
+  call void @scute_rt_error(ptr %s)
+  unreachable
+}
+
+`,
+		containerReprLimit, m.reprFull,
+		containerDepthLimit, openList, openTuple, comma,
+		bareComma, closeList, closeTuple, rangeOpen, comma, comma, rangeClose,
+		m.iteratorRepr, m.recursion)
+}

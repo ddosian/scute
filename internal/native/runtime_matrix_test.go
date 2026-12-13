@@ -33,6 +33,7 @@ func TestRuntimeMatrixFiles(t *testing.T) {
 			for _, symbol := range []string{
 				target.entry,
 				"scute_rt_print",
+				"scute_rt_write_raw",
 				"scute_rt_binary",
 				"scute_rt_compare",
 				"scute_rt_error",
