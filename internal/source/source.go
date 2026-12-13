@@ -245,6 +245,14 @@ func (f *File) ValidateLimit(limit int) []diagnostics.Diagnostic {
 			i++
 			line++
 			col = 1
+		case b == '\r':
+			// Universal newlines: CRLF is one terminator, lone CR another.
+			i++
+			if i < len(f.text) && f.text[i] == '\n' {
+				i++
+			}
+			line++
+			col = 1
 		default:
 			r, size := utf8.DecodeRune(f.text[i:])
 			if r == utf8.RuneError && size == 1 {

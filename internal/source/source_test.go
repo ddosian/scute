@@ -317,6 +317,21 @@ func TestValidateLimitCountsRunesIncrementally(t *testing.T) {
 	}
 }
 
+func TestValidateTracksUniversalNewlinePositions(t *testing.T) {
+	t.Parallel()
+	f := source.FromBytes("cr.py", []byte("a\r\xff\r\n\x00"))
+	ds := f.ValidateLimit(10)
+	if len(ds) != 2 {
+		t.Fatalf("diagnostics = %+v, want 2", ds)
+	}
+	if got := ds[0].Span.Start; got.Line != 2 || got.Column != 1 {
+		t.Errorf("invalid byte at %v, want 2:1", got)
+	}
+	if got := ds[1].Span.Start; got.Line != 3 || got.Column != 1 {
+		t.Errorf("NUL byte at %v, want 3:1", got)
+	}
+}
+
 func TestValidateLimitAcceptsCustomLimit(t *testing.T) {
 	t.Parallel()
 	f := source.FromBytes("many.py", bytes.Repeat([]byte{0xff}, 10))
