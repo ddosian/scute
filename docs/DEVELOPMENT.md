@@ -127,8 +127,10 @@ SCUTE_PYTHON=python3.12 go test ./tests/conformance/... -v
 
 Without CPython 3.12+ the tests skip with a clear reason. If `SCUTE_PYTHON` is
 set but unusable, they fail instead: an explicitly configured oracle must not be
-silently ignored. The differential test also skips until `scute run` can execute
-programs; it activates automatically when the runtime lands.
+silently ignored. The tokenizer differential suite
+(`lexer_differential_test.go`) is already active against `tests/lexer/fixtures/`
+and in-memory layout cases; the execution differential activates automatically
+when `scute run` lands.
 
 Regenerate goldens only when you intend to change the reference output:
 
@@ -146,10 +148,10 @@ Rules for fixtures:
 
 ### Fuzzing
 
-Once the lexer and parser exist:
+The lexer has a fuzz target; add one for the parser when it exists:
 
 ```sh
-go test ./internal/lexer -run=^$ -fuzz=FuzzLexer -fuzztime=60s
+go test ./internal/lexer -run=^$ -fuzz=FuzzLex -fuzztime=60s
 ```
 
 Fuzz targets must assert no panic, no unbounded loop, and forward progress.
