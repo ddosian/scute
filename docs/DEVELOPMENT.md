@@ -258,5 +258,5 @@ ADRs are immutable. Supersede rather than edit.
 | `gofmt needed on:` from `make check` | unformatted file | `make fmt` |
 | Conformance tests skip | no CPython 3.12+ | install one or set `SCUTE_PYTHON` |
 | Integration test cannot build the binary | repository moved or Go missing | run `go build ./cmd/scute` at the repo root |
-| `the lex stage is not implemented yet` | expected: frontend not built | see ROADMAP Phase 1; this is not a bug |
+| `the parse stage is not implemented yet` | expected: parser not built | see ROADMAP Phase 2; this is not a bug |
 | `unknown command` from CI | CLI change without help/test update | update `internal/cli` and its tests |

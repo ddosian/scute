@@ -16,7 +16,7 @@ and testable.
 | Phase | Name | Status |
 |-------|------|--------|
 | 0 | Foundation | **Complete** (foundation commit) |
-| 1 | Lexical analysis | Not started |
+| 1 | Lexical analysis | **Complete** (lexer milestone) |
 | 2 | Parsing | Not started |
 | 3 | Semantic analysis | Not started |
 | 4 | Intermediate representation | Not started |
@@ -26,9 +26,10 @@ and testable.
 | 8 | Optimisation | Not started |
 | 9 | Production readiness | Not started |
 
-**Current milestone:** Phase 1 — Lexical Analysis.
-**First actionable tasks:** see "Phase 1" below (`internal/lexer` token type,
-byte scanner, indentation algorithm, golden token fixtures).
+**Current milestone:** Phase 2 — Parsing.
+**First actionable tasks:** see "Phase 2" below (`internal/ast` node model and
+printer, then the recursive-descent statement parser and precedence-climbing
+expression parser, with golden AST fixtures).
 
 ---
 
@@ -79,7 +80,7 @@ absent and validate goldens when it is present.
 
 ## Phase 1 — Lexical Analysis
 
-**Status:** Not started
+**Status:** Complete (lexer milestone)
 
 **Objectives:** turn Python source bytes into a complete, position-accurate
 token stream, including Python's indentation-sensitive structure, with
@@ -87,45 +88,57 @@ structured diagnostics for lexical errors.
 
 ### Tasks
 
-- [ ] Define the token model: kind, literal text, decoded value, span; keyword
+- [x] Define the token model: kind, literal text, decoded value, span; keyword
       and soft-keyword tables; operator maximal munch
-- [ ] Byte scanner with UTF-8 decoding for identifiers; reject invalid bytes
-      with `LEX` diagnostics
-- [ ] Line structure: physical/logical lines, comments and blank lines, `\`
+      (raw text plus `StringInfo`; literal decoding is deliberately a later
+      stage, documented in ADR-0005)
+- [x] Byte scanner with UTF-8 decoding for identifiers; reject invalid bytes
+      with `LEX` diagnostics (`internal/source` reports invalid UTF-8 as
+      `SRC001` before lexing; direct `Lex` calls report `LEX001`)
+- [x] Line structure: physical/logical lines, comments and blank lines, `\`
       continuation, implicit continuation inside `() [] {}`
-- [ ] Indentation algorithm: stack-based INDENT/DEDENT/NEWLINE emission,
+- [x] Indentation algorithm: stack-based INDENT/DEDENT/NEWLINE emission,
       tabsize-8 column counting, mixed-tab detection (TabError), inconsistent
-      dedent, EOF dedenting
-- [ ] Numeric literals: decimal/hex/octal/binary, underscores, floats,
+      dedent, EOF dedenting, 99-level limit
+- [x] Numeric literals: decimal/hex/octal/binary, underscores, floats,
       exponents, imaginary suffix; overflow-free scanning (values are decoded
       later, integers must stay exact)
-- [ ] String literals: prefixes (`r`, `b`, `u`, `f`, combinations), quote
+- [x] String literals: prefixes (`r`, `b`, `u`, `f`, combinations), quote
       styles, triple quotes, escapes, raw strings, bytes, line continuation
       inside strings
-- [ ] f-strings per PEP 701 (3.12): nested quotes, format specs, `=` debugging,
+- [x] f-strings per PEP 701 (3.12): nested quotes, format specs, `=` debugging,
       nested replacement fields, tokenisation of expression parts
-- [ ] Source encodings: UTF-8 default, BOM, PEP 263 coding cookie stance
-      (initial: UTF-8 only, explicit diagnostic otherwise)
-- [ ] Lexer diagnostics with codes: unterminated string, invalid escape,
+- [x] Source encodings: UTF-8 default, BOM, PEP 263 coding cookie stance
+      (UTF-8 spellings accepted; other declared encodings produce `SRC003`)
+- [x] Lexer diagnostics with codes: unterminated string, invalid escape,
       invalid number, bad indentation, unexpected character, EOF in
-      continuation
-- [ ] Token stream dump tool for fixtures and debugging (deterministic)
-- [ ] Golden token tests for every token class and every diagnostic
-- [ ] Differential tokenizer check against CPython `tokenize` for the corpus
-- [ ] Fuzz target `FuzzLexer`: no panics, bounded time, progress on any input
+      continuation, f-string, nesting, invalid bytes
+- [x] Token stream dump tool for fixtures and debugging (deterministic
+      `lexer.Dump`, used by goldens and differential failures)
+- [x] Golden token tests for every token class and every diagnostic family
+      (`internal/lexer/testdata`; limit diagnostics are unit-tested)
+- [x] Differential tokenizer check against CPython `tokenize` for the corpus
+      (`tests/conformance/lexer_differential_test.go`, 36 subtests)
+- [x] Fuzz target `FuzzLex`: no panics, bounded time, progress on any input
 
 ### Acceptance criteria
 
-- [ ] Every token in the fixture corpus matches CPython `tokenize` for kind,
+- [x] Every token in the fixture corpus matches CPython `tokenize` for kind,
       text and start/end positions, using a documented mapping between Scute
-      and CPython token names.
-- [ ] INDENT/DEDENT/NEWLINE behaviour matches CPython on nested blocks,
+      and CPython token names (ADR-0005 documents the three virtual-position
+      normalisations).
+- [x] INDENT/DEDENT/NEWLINE behaviour matches CPython on nested blocks,
       one-line suites, comments, blank lines, continuations and EOF.
-- [ ] Each lexical error is reported once, with a correct span, a stable code
+- [x] Each lexical error is reported once, with a correct span, a stable code
       and a helpful message; invalid input never panics.
-- [ ] `scute check` on a lexically invalid file reports the lexer diagnostic
+- [x] `scute check` on a lexically invalid file reports the lexer diagnostic
       and exits 1; it no longer reports the missing lexer stage.
-- [ ] `docs/LANGUAGE_SUPPORT.md` marks the lexical feature group accordingly.
+- [x] `docs/LANGUAGE_SUPPORT.md` marks the lexical feature group accordingly.
+
+**Known follow-ups (not blockers):** identifier NFKC normalisation and literal
+value decoding happen in later stages; non-UTF-8 PEP 263 source is explicitly
+rejected; the CPython `FSTRING_MIDDLE.end` drift is normalised by the
+differential harness rather than copied into `source.Range` (ADR-0005).
 
 ### Dependencies
 

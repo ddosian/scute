@@ -35,11 +35,12 @@ integrated behaviour, not by lines of code or aspirational documentation.
 
 ### Current status
 
-Only the repository foundation exists: source loading and encoding validation,
-structured diagnostics, build metadata, the CLI skeleton and the test
-infrastructure. The Python frontend is not implemented. Unknown constructs are
-reported as explicit "not implemented yet" errors; they are never silently
-accepted.
+The foundation and the Python 3.12 lexer exist: source loading and encoding
+validation, structured diagnostics, a complete tokenizer (indentation,
+literals, PEP 701 f-strings, lexical diagnostics), build metadata, the CLI and
+the test infrastructure. The parser and later stages are not implemented.
+Unknown constructs are reported as explicit "not implemented yet" errors; they
+are never silently accepted.
 
 `ROADMAP.md` is the source of truth for what is done and what is next.
 `docs/LANGUAGE_SUPPORT.md` is the source of truth for per-feature compatibility.

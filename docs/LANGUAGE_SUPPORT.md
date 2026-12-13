@@ -4,8 +4,10 @@ This matrix records, feature by feature, what Scute actually does. It is
 deliberately conservative: a row moves forward only when tests prove the
 behaviour, and parsing support is never presented as execution support.
 
-**Current state:** Scute cannot parse or execute Python yet. Only source
-loading and encoding validation exist. The first executable subset is planned
+**Current state:** Scute can load, validate and lex Python source. It cannot
+parse or execute Python yet: `scute check` reports the missing parser stage
+after a clean tokenization. Lexical behaviour is tested against CPython 3.12's
+`tokenize` module and by golden tests. The first executable subset is planned
 for Phases 5–6 (see [ROADMAP.md](../ROADMAP.md)).
 
 Target language level: **Python 3.12**. Later versions are out of scope until
@@ -49,18 +51,19 @@ normal during Phase 2 and must not be read as working Python.
 | UTF-8 source text | Yes | — | Yes | Tested | `internal/source`; invalid bytes are `SRC001`, unit/integration tested |
 | UTF-8 BOM handling | Yes | — | Yes | Tested | Stripped before scanning |
 | NUL byte rejection | Yes | — | Yes | Tested | `SRC002`, matching CPython's refusal |
-| PEP 263 encoding declarations | No | — | No | Unsupported | Non-UTF-8 source is rejected with an explicit diagnostic; revisit if needed |
-| Logical lines and NEWLINE | No | — | No | Not started | |
-| Blank lines, comments, trivia | No | — | No | Not started | Trivia retained for future tooling |
-| Explicit `\` line continuation | No | — | No | Not started | |
-| Implicit continuation in `() [] {}` | No | — | No | Not started | |
-| Indentation / INDENT / DEDENT | No | — | No | Not started | Tabsize 8, TabError planned |
-| Identifiers and keywords | No | — | No | Not started | Unicode identifiers; NFKC normalisation planned |
-| Soft keywords (`match`, `case`, `_`, `type`) | No | — | No | Not started | |
-| Numeric literals | No | — | No | Not started | Exact integer decoding, no float round-trip |
-| String/bytes literals and escapes | No | — | No | Not started | Prefixes, triple quotes, raw strings |
-| f-strings (PEP 701) | No | — | No | Not started | Nested fields, format specs, `=` debugging |
-| Operators and delimiters | No | — | No | Not started | Includes `:=`, `->`, `@=`, `**=`, `//=`, `...` |
+| PEP 263 encoding declarations | Yes | — | Yes | Tested (UTF-8 only) | UTF-8 spellings are accepted; any other declared encoding is `SRC003` in `internal/source` |
+| Logical lines and NEWLINE | Yes | — | Yes | Tested | NEWLINE/NL split, synthetic NEWLINE at EOF, CRLF and lone CR |
+| Blank lines, comments, trivia | Yes | — | Yes | Tested | COMMENT tokens retained with exact text and ranges |
+| Explicit `\` line continuation | Yes | — | Yes | Tested | Including continuation before blank/comment lines and EOF errors |
+| Implicit continuation in `() [] {}` | Yes | — | Yes | Tested | NL tokens inside brackets; indentation ignored |
+| Indentation / INDENT / DEDENT | Yes | — | Yes | Tested | Tabsize 8, `TabError`, unmatched dedents, 99-level limit, EOF dedenting |
+| Identifiers and keywords | Yes | — | Yes | Tested | Unicode identifier categories, hard-keyword table; NFKC normalisation is deferred to the parser and token text stays raw |
+| Soft keywords (`match`, `case`, `_`, `type`) | Yes | — | Yes | Tested | Emitted as NAME; the parser decides their role |
+| Numeric literals | Yes | — | Yes | Tested | Bases, underscores, floats, exponents, imaginary; leading-zero/value checks are later-stage |
+| String/bytes literals and escapes | Yes | — | Yes | Tested | Prefixes, triple quotes, raw strings, bytes; token text stays raw, malformed escapes diagnosed |
+| f-strings (PEP 701) | Yes | — | Yes | Tested | Nested same quotes, nested fields, format specs, `=` fields, `\N{...}`; CPython position quirk documented in ADR-0005 |
+| Operators and delimiters | Yes | — | Yes | Tested | Maximal munch; includes `:=`, `->`, `@=`, `**=`, `//=`, `...` |
+| Lexical diagnostics (`LEX` codes) | Yes | — | Yes | Tested | Stable codes, source spans, golden rendering; invalid input never panics |
 
 ---
 
@@ -234,9 +237,10 @@ normal during Phase 2 and must not be read as working Python.
 
 | Feature | Frontend | Runtime | Tests | Status | Notes |
 |---------|----------|---------|-------|--------|-------|
-| `scute check` | — | — | Yes | Tested (CLI) | Source loading and encoding diagnostics only; the Python frontend is not implemented |
-| `scute compile` | — | — | Yes | In progress | CLI contract exists; frontend and backend missing |
-| `scute run` | — | — | Yes | In progress | CLI contract exists; frontend and runtime missing |
+| `scute check` | — | — | Yes | Tested (CLI) | Source, encoding and lexical diagnostics; parsing is not implemented yet |
+| `scute compile` | — | — | Yes | In progress | CLI contract exists; parser, backend and runtime missing |
+| `scute run` | — | — | Yes | In progress | CLI contract exists; parser, backend and runtime missing |
+| Token dump for fixtures/debugging | — | — | Yes | Tested | Deterministic `lexer.Dump` format used by golden tests and differential failures |
 | Standalone executable output | — | No | No | Not started | Strategy documented in ADR-0001 |
 | Bytecode artifact format | — | No | No | Not started | `.scbc` v1 in Phase 6 |
 | Traceback rendering | — | No | No | Not started | |

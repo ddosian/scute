@@ -23,15 +23,17 @@ What exists today:
 | Repository, build, CI, test harness | Working |
 | Source loading, encoding validation, line/column mapping | Working, tested |
 | Structured diagnostics with source spans and rendering | Working, tested |
-| CLI skeleton (`check`, `compile`, `run`, `version`, `help`) | Working, tested |
-| Compiler driver and stage sequencing | Skeleton: reports missing stages explicitly |
-| Python lexer, parser, AST, semantics, IR, backend, runtime | Not started |
+| Python 3.12 lexer (tokens, indentation, literals, PEP 701 f-strings) | Working, tested against CPython 3.12 `tokenize` |
+| CLI (`check`, `compile`, `run`, `version`, `help`) | Working for implemented stages |
+| Compiler driver and stage sequencing | Runs source validation and lexing, then reports the next missing stage |
+| Parser, AST, semantics, IR, backend, runtime | Not started |
 
-The CLI reports `the lex stage is not implemented yet (ROADMAP.md Phase 1 -
-Lexical Analysis)` for valid Python. That is deliberate: Scute never pretends
-to compile what it cannot. See [ROADMAP.md](ROADMAP.md) for the current
-milestone and [docs/LANGUAGE_SUPPORT.md](docs/LANGUAGE_SUPPORT.md) for the
-per-feature compatibility matrix.
+For valid Python the CLI now reports `the parse stage is not implemented yet
+(ROADMAP.md Phase 2 - Parsing)`, and lexical errors are reported with stable
+`LEX` diagnostics. That is deliberate: Scute never pretends to compile what it
+cannot. See [ROADMAP.md](ROADMAP.md) for the current milestone and
+[docs/LANGUAGE_SUPPORT.md](docs/LANGUAGE_SUPPORT.md) for the per-feature
+compatibility matrix.
 
 Scute targets the **Python 3.12 language level** initially. Newer language
 versions are planned; deliberate differences from CPython are documented, never
@@ -42,7 +44,8 @@ hidden.
 None of the following exists yet; each is tracked as a milestone in
 [ROADMAP.md](ROADMAP.md).
 
-- A complete Python 3.12 lexer and parser with source-accurate diagnostics.
+- A complete Python 3.12 parser building on the implemented lexer, with
+  source-accurate diagnostics.
 - Semantic analysis for Python's scoping, closures, classes and MRO metadata.
 - A verified intermediate representation, an optimiser, and a bytecode backend.
 - A Python runtime in Go: dynamic types, containers, functions, classes,
@@ -99,7 +102,7 @@ for the conformance tests, not to run Scute.
 ## Usage
 
 ```sh
-scute check program.py      # parse and analyse, no artifact
+scute check program.py      # validate and lex, then report the missing parser
 scute compile program.py    # compile to an artifact
 scute run program.py        # compile and execute
 scute version               # build metadata
@@ -144,9 +147,12 @@ is an error). To run them explicitly:
 SCUTE_PYTHON=python3.12 go test ./tests/conformance/...
 ```
 
-Fixtures live in `tests/fixtures/`. Their `.out` files are CPython's exact
-stdout, with newlines normalized to LF so the harness is platform-independent.
-Regenerate them deliberately with CPython 3.12:
+Execution fixtures live in `tests/fixtures/`; their `.out` files are CPython's
+exact stdout, with newlines normalized to LF so the harness is
+platform-independent. Lexer fixtures live in `tests/lexer/fixtures/` and are
+compared token-by-token with CPython `tokenize`; unit-level token and diagnostic
+goldens live in `internal/lexer/testdata/`. Regenerate execution goldens
+deliberately with CPython 3.12:
 
 ```sh
 SCUTE_PYTHON=python3.12 go test ./tests/conformance -run TestFixturesMatchCPythonGoldens -update
@@ -163,7 +169,7 @@ cmd/scute/            command entry point (process wiring only)
 internal/cli/         command parsing, help, exit codes
 internal/compiler/    pipeline driver
 internal/source/      source loading, encoding validation, positions
-internal/lexer/       tokenizer                      (planned)
+internal/lexer/       tokenizer, indentation, literals
 internal/ast/         syntax tree                    (planned)
 internal/parser/      parser                         (planned)
 internal/semantic/    symbol tables and scopes       (planned)

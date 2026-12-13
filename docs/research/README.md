@@ -12,6 +12,8 @@ reading material for implementers.
 | [backend-evaluation.md](backend-evaluation.md) | Which compilation target should Scute start with, and why? |
 | [runtime-design.md](runtime-design.md) | How should the object model, memory and execution machinery work in Go? |
 | [testing-strategy.md](testing-strategy.md) | How do we test a compiler against CPython without lying to ourselves? |
+| [cpython-lexer-line-structure.md](cpython-lexer-line-structure.md) | How does CPython 3.12 tokenize lines, indentation, continuations and EOF? |
+| [cpython-lexer-literals.md](cpython-lexer-literals.md) | How does CPython 3.12 tokenize numbers, strings, escapes, f-strings and comments? |
 
 Useful sources named in the reports:
 

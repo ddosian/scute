@@ -92,8 +92,8 @@ pipeline. The CLI maps commands onto driver methods:
 | `scute compile FILE` | full pipeline | `.scbc` artifact (planned) |
 | `scute run FILE` | full pipeline + execution | program stdout/stderr, exit status |
 
-The current implementation stops after source validation and reports the first
-missing stage explicitly.
+The current implementation stops after lexical analysis and reports the parser
+as the first missing stage explicitly.
 
 ---
 
@@ -107,7 +107,7 @@ backend exists.
 | Stage | Input | Output | Invariants it guarantees | Must not do |
 |-------|-------|--------|--------------------------|-------------|
 | source | path or bytes | `*source.File` | immutable source bytes, BOM stripped, line index; encoding diagnostics available | parse or interpret |
-| lexer | `*source.File` | token slice | every byte consumed, spans contiguous, INDENT/DEDENT balanced | build AST or resolve names |
+| lexer | `*source.File` | token slice | every byte consumed, ranges ordered and non-overlapping, INDENT/DEDENT balanced | build AST or resolve names |
 | parser | tokens | `ast.Module` | valid node shapes, spans on every node, recovery diagnostics | invent tokens or resolve names |
 | semantic | AST | annotated AST + symbol tables | every name bound or diagnosed, scopes and cells known, MRO legal | rewrite control flow or infer types |
 | lowering | annotated AST | `ir.Program` | explicit evaluation order, explicit exceptions, no host shortcuts | optimise |
@@ -397,6 +397,7 @@ implementation accidentally claims otherwise.
 - [ADR-0002: source spans and AST shape](decisions/0002-source-spans-and-ast.md)
 - [ADR-0003: runtime object model and memory](decisions/0003-runtime-object-model.md)
 - [ADR-0004: package layout and dependency direction](decisions/0004-package-layout.md)
+- [ADR-0005: lexer token ranges and CPython tokenize fidelity](decisions/0005-lexer-token-ranges.md)
 - [Backend evaluation](research/backend-evaluation.md)
 - [Frontend strategies](research/go-frontend-strategies.md)
 - [Runtime design](research/runtime-design.md)

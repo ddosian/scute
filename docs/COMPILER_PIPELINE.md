@@ -71,7 +71,7 @@ Diagnostics: `SRC001` invalid UTF-8, `SRC002` NUL byte.
 
 ## 3. Stage: lexer
 
-**Package:** `internal/lexer` (planned)
+**Package:** `internal/lexer`
 
 Input: `*source.File`.
 
@@ -94,16 +94,22 @@ Responsibilities:
 
 Guarantees:
 
-- token ranges are ordered, non-overlapping, and together cover the text
-  (trivia included);
+- token ranges are ordered and non-overlapping; comments and newlines are
+  represented, while insignificant whitespace between tokens is not;
 - INDENT and DEDENT are balanced; every logical line ends with NEWLINE or ENDMARKER;
 - no infinite loop: every scan step consumes at least one byte;
 - max nesting is bounded with an explicit diagnostic.
 
-Does not: build AST nodes, evaluate literals, or decide semantics.
+Does not: build AST nodes, evaluate literals, normalise identifiers, or decide
+semantics. `Token.Text` keeps the verbatim source spelling (f-string middle
+chunks collapse doubled braces as CPython does); `StringInfo` records the prefix
+and quote shape for later decoding. ADR-0005 explains why token ranges remain
+source-accurate even where CPython's tokenizer reports virtual positions.
 
 Diagnostics: `LEX` range (unterminated string, invalid escape, malformed
-number, bad indentation, unexpected character, encoding declaration problems).
+number, bad indentation, unexpected character, line continuation, brackets,
+f-string structure, nesting, non-ASCII bytes literals). Encoding declarations
+are diagnosed by the source stage as `SRC003`.
 
 Testing: token goldens, CPython `tokenize` differential corpus, error goldens,
 `FuzzLexer`.
@@ -387,9 +393,10 @@ scute run FILE       compile and execute; program streams pass through
 ```
 
 - `FILE` may be `-` to read standard input, displayed as `<stdin>`.
-- `check` succeeds silently on a clean file. Today it fails with
-  `the lex stage is not implemented yet (ROADMAP.md Phase 1 - Lexical
-  Analysis)` because no frontend exists.
+- `check` succeeds silently on a clean file. Today a lexically valid file fails
+  with `the parse stage is not implemented yet (ROADMAP.md Phase 2 - Parsing)`;
+  lexical errors are reported as `LEX` diagnostics and exit 1 without a
+  missing-stage message.
 - `compile` and `run` have no output path flag yet; adding `-o` requires an ADR
   update only if the artifact naming policy changes.
 - Program exit status for `run` will be the program's status, except for
@@ -436,7 +443,7 @@ frontend.
 |-------|---------|-------|
 | source | `internal/source` | Implemented, tested |
 | diagnostics | `pkg/diagnostics` | Implemented, tested |
-| lexer | `internal/lexer` | Not started |
+| lexer | `internal/lexer` | Implemented, tested (unit, golden, CPython differential, fuzz) |
 | AST | `internal/ast` | Not started |
 | parser | `internal/parser` | Not started |
 | semantic | `internal/semantic` | Not started |

@@ -33,6 +33,7 @@ dependencies.
 | [0002](0002-source-spans-and-ast.md) | Source spans and AST shape | Accepted |
 | [0003](0003-runtime-object-model.md) | Runtime object model and memory management | Accepted |
 | [0004](0004-package-layout.md) | Package layout and dependency direction | Accepted |
+| [0005](0005-lexer-token-ranges.md) | Lexer token ranges and CPython tokenize fidelity | Accepted |
 
 ## Template
 
