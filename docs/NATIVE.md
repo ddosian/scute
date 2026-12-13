@@ -102,12 +102,13 @@ deliberate divergence from CPython's hash order.
   generated module entry, and exits through the platform exit path with status 0
   or a runtime error status.
 - Generated Python functions are LLVM functions returning `i64` and taking the
-  backend's internal argument layout. The bootstrap passes positional arguments
-  and returns a tagged value.
+  backend's internal argument layout. The bootstrap binds positional, keyword,
+  default, keyword-only, `*args` and `**kwargs` parameters for direct calls and
+  returns a tagged value.
 - The convention is private to the emitter and runtime. It is not a C ABI and is
   not stable for external callers.
-- Keyword arguments, defaults, `*args` and `**kwargs` are not supported; the
-  backend rejects them explicitly.
+- Star-expanded call arguments (`f(*xs)`, `f(**d)`) and calls through aliases are
+  rejected explicitly.
 - Recursion uses the native stack. There is no Python recursion-limit check yet.
 
 There is no Python frame object, no traceback and no source-line metadata in
@@ -205,13 +206,18 @@ answer.
 
 ## 8. Functions and calls
 
-- Functions are generated as LLVM functions with positional parameters.
-- Calls evaluate arguments left to right, then branch to the callee.
+- Functions are generated as LLVM functions with a private argv layout:
+  `[fixed positional][vararg extras][keyword-only][kwargs dict]`.
+- Calls evaluate arguments left to right, then branch to the callee. Direct
+  calls bind positional and keyword arguments, fill defaults, collect `*args`
+  into a tuple and `**kwargs` into a dict.
+- Defaults are evaluated once when the definition executes and stored in
+  per-function globals; call sites load them for missing parameters.
 - `return` produces a tagged value; falling off the end returns `None`.
 - Recursion works through the native stack; there is no Python recursion-limit
   check yet.
-- There are no default arguments, keyword arguments, methods, decorators,
-  closures or generators.
+- Star-expanded call arguments (`f(*xs)`, `f(**d)`) and calls through aliases are
+  rejected explicitly. There are no methods, decorators, closures or generators.
 
 ---
 
@@ -254,14 +260,15 @@ The bootstrap native backend supports, on macOS/arm64:
 - `for` over list, tuple, dict, set, `range` and `str`, with `break`, `continue`
   and loop `else`;
 - list, dict and set comprehensions, including filtered and nested forms;
-- functions with positional parameters, calls, `return` and recursion.
+- functions with positional, keyword, default, keyword-only, `*args` and
+  `**kwargs` parameters, `return` and recursion.
 
 Everything else is unsupported. In particular, the backend rejects classes and
 methods, descriptors, exceptions and `try`, generators and `yield`, closures and
 cells, container methods, container ordering, dict union, slice assignment,
-tuple/string item deletion, `range` slicing, imports, `with`, `match`,
-decorators, async, keyword/default arguments, arbitrary-precision integers, the
-standard library and threads.
+tuple/string item deletion, `range` slicing, star-expanded call arguments,
+calls through aliases, imports, `with`, `match`, decorators, async,
+arbitrary-precision integers, the standard library and threads.
 
 Unsupported constructs are rejected with an explicit backend error before
 `clang` runs. There is no silent fallback and no claim of Python compatibility

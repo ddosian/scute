@@ -16,8 +16,8 @@ native executable with `clang`. The implemented bootstrap supports: module-level
 code, integers, floats, booleans, `None`, strings, lists, tuples, dictionaries,
 sets, `range`, `for` loops, unpacking, slicing, comprehensions, f-strings,
 string operations, conversion builtins, `len`, membership, multiple-argument
-`print`, arithmetic/comparisons, assignment, `if`/`while`, and positional
-functions with `return` and recursion. Classes, exceptions, generators, imports,
+`print`, arithmetic/comparisons, assignment, `if`/`while`, keyword/default
+argument binding, and positional functions with `return` and recursion. Classes, exceptions, generators, imports,
 `match`, `with`, descriptors, big integers and tracebacks are unsupported and
 produce explicit errors.
 
@@ -40,12 +40,12 @@ the 3.12 feature set is measured.
 ## Native backend status
 
 This is the current execution matrix. It describes the implemented bootstrap
-native backend, not the retired VM. Seventeen differential fixtures pass
-against CPython 3.12 on macOS/arm64 (`native_basics`, `native_floats`, and the
-`native_*` container, dict, set, string, f-string, conversion, unpacking and
-slicing fixtures); the remaining fixtures are skipped because they use
-unsupported features. Linux and Windows runtimes are work in progress and are
-not tested claims.
+native backend, not the retired VM. Twenty differential fixtures pass against
+CPython 3.12 on macOS/arm64 (`native_basics`, `native_floats`, and the
+`native_*` container, dict, set, string, f-string, conversion, call-argument,
+unpacking and slicing fixtures); the remaining fixtures are skipped because they
+use unsupported features. Linux and Windows runtimes are work in progress and
+are not tested claims.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
@@ -70,7 +70,8 @@ not tested claims.
 | Comprehensions | Tested | List, dict and set comprehensions, filtered, multiple `for`/`if` clauses and nested forms |
 | `len()` | Tested | `str`, `list`, `tuple`, `dict`, `set` and `range` |
 | Conversions | Tested (limited) | `str`, `repr`, `bool`, `int` and `float` for supported scalar/container values; `int(str)` decimal and `float(str)` for at most 15 significant digits/exponents in [-22, 22] |
-| Functions with positional parameters | Tested (limited) | Calls, `return` and recursion; no keyword/default/`*args`/`**kwargs` |
+| Functions | Tested (limited) | Direct calls with positional, keyword, default, keyword-only, `*args` and `**kwargs` parameters; `return` and recursion; no calls through aliases or star-expanded call arguments |
+| Keyword/default arguments | Tested | Keyword calls, positional and keyword-only defaults, `*args` tuples and `**kwargs` dicts; defaults are evaluated once at definition time and keep identity |
 | Arithmetic and comparisons | Tested (limited) | Integer and float arithmetic/comparisons; exact integer range is 61-bit; string concatenation/repetition; container equality and membership; set operators |
 | Unsupported constructs | Explicit error | `native: ... not supported yet`; no fallback |
 
@@ -78,8 +79,8 @@ Unsupported in the native backend: classes and methods, descriptors, exceptions
 and `try`, generators, closures and cells, container ordering, container methods,
 dict union, slice assignment, item deletion for tuples/strings, range slicing,
 non-empty f-string format specs, `%` string formatting, imports, `with`, `match`,
-decorators, async, keyword/default arguments, arbitrary-precision integers, the
-standard library and threads.
+decorators, async, star-expanded call arguments, calls through aliases,
+arbitrary-precision integers, the standard library and threads.
 Floats use a fixed runtime pool and lists/tuples/dicts/sets use a fixed 32 MiB
 bump arena; neither frees storage, and exhaustion is an explicit `MemoryError`.
 Dict lookup is linear, not hash-based.

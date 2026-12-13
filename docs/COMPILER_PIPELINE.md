@@ -392,14 +392,14 @@ The bootstrap native backend supports, on macOS/arm64:
 - `for` over list, tuple, dict, set, `range` and `str`, with `break`, `continue`
   and loop `else`;
 - list, dict and set comprehensions;
-- user-defined functions with positional parameters, calls, `return` and
-  recursion.
+- user-defined functions with positional, keyword, default, keyword-only,
+  `*args` and `**kwargs` parameters, `return` and recursion.
 
 Everything else — classes, methods and descriptors, exceptions and `try`,
 generators and `yield`, closures and cells, container methods and ordering, dict
-union, slice assignment, `range` slicing, imports, `with`, `match`, decorators,
-async, keyword/default arguments, arbitrary-precision integers and the standard
-library
+union, slice assignment, `range` slicing, star-expanded call arguments, calls
+through aliases, imports, `with`, `match`, decorators, async,
+arbitrary-precision integers and the standard library
 — is unsupported. The backend returns an explicit error naming the construct.
 There is no fallback to a bytecode VM.
 

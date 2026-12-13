@@ -136,14 +136,18 @@ tree would go stale and would be mistaken for a current measurement.
   `semantics/native_*` container fixtures: integers, floats, booleans, `None`,
   strings, lists, tuples, dicts, sets, `range`, `for` loops, unpacking, slicing,
   comprehensions, f-strings, string operations, conversion builtins, `len`,
-  membership, multiple-argument `print`, arithmetic and comparisons, assignment,
-  `if`/`while`, and positional functions with `return`.
+  membership, multiple-argument `print`, keyword/default/`*args`/`**kwargs`
+  binding for direct calls, arithmetic and comparisons, assignment,
+  `if`/`while`, and functions with `return`.
 - Classes, exceptions, generators, imports, `match`, `with`, descriptors,
   container methods and ordering, dict union, slice assignment, `range` slicing,
-  non-empty f-string format specs, `%` formatting and big integers are
-  unsupported and fail explicitly. The report lists the diagnostic for each
-  skipped fixture. Sets iterate in insertion order rather than CPython hash
-  order; fixtures avoid order-sensitive set output.
+  non-empty f-string format specs, `%` formatting, star-expanded call arguments,
+  calls through aliases and big integers are unsupported and fail explicitly. The
+  report lists the diagnostic for each skipped fixture. Sets iterate in insertion
+  order rather than CPython hash order; fixtures avoid order-sensitive set output.
+- A fixture is skipped only when stderr carries an explicit `native:` backend
+  diagnostic. A Python runtime error that happens to contain the word
+  "unsupported" is a failure, not a skip.
 - Platform coverage is uneven: macOS/arm64 is the validated target,
   macOS/amd64 runs under Rosetta, Linux runtimes are executed in containers, and
   Windows PE execution is **not** validated. A conformance report from one

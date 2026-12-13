@@ -40,7 +40,8 @@ the differential harness in `tests/conformance/`.
 | No `for`, `break` or `continue` over arbitrary iterables | `for`, `break`, `continue` and loop `else` work over lists, tuples, dicts, sets, `range` and strings. User-defined iterables, iterators, generators and the iterator protocol are unsupported. | Deliberately small control-flow subset. |
 | No closures, cells or `nonlocal` | Functions have positional parameters and access module/function names only. | Frame and closure models are future work. |
 | Recursion uses the native stack | There is no Python recursion-limit check. Deep recursion can exhaust the process stack. | Limit handling is a follow-up. |
-| No keyword/default arguments | Calls accept positional arguments only; other forms are rejected by the backend. | Simple calling convention first. |
+| Calls are direct only | Positional, keyword, default, keyword-only, `*args` and `**kwargs` binding works for direct calls to statically resolved functions. `f(*xs)`, `f(**d)` and calls through aliases (`g = f; g()`) are refused explicitly. | Function objects are not first-class yet. |
+| Defaults are stored per IR function | Defaults are evaluated once at definition time and kept in per-function globals; mutable defaults keep identity. Re-entrant redefinition of the same nested `def` is not modelled. | No closure or function-object model. |
 | No generators | `yield`, `yield from`, `send` and `throw` are unsupported. | The runtime is not a state machine yet. |
 
 ## 3. Environment and toolchain

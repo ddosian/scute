@@ -11,6 +11,10 @@ All notable changes to Scute are recorded here. The format follows
 
 ### Added
 
+- Native keyword/default argument binding for direct calls: keyword calls,
+  positional and keyword-only defaults, `*args` tuples, `**kwargs` dicts and the
+  combined parameter layout. Defaults are evaluated once at definition time and
+  keep identity. Star-expanded calls remain explicit errors.
 - Native string operations (concatenation, repetition, comparison, substring
   membership), f-strings with interpolation, PEP 701 nesting and
   `!s`/`!r`/`!a` conversions, and `str`/`repr`/`bool`/`int`/`float` conversion

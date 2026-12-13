@@ -105,9 +105,9 @@ The native backend emits textual LLVM IR and links a per-target assembly runtime
 It implements the Phase 7 native subset: module code, integers, floats, booleans,
 `None`, strings, lists, tuples, dicts, sets, `range`, `for` loops, unpacking,
 slicing, comprehensions, f-strings, string operations, conversion builtins,
-`len`, membership, multiple-argument `print`, arithmetic/comparisons,
-assignment, `if`/`while`, positional functions with `return`, and recursion.
-macOS/arm64,
+keyword/default arguments, `len`, membership, multiple-argument `print`,
+arithmetic/comparisons, assignment, `if`/`while`, positional functions with
+`return`, and recursion. macOS/arm64,
 macOS/amd64 (Rosetta) and Linux/arm64/amd64 are executed targets; Windows PE
 execution is pending CI. `docs/NATIVE.md` documents the contract. Unsupported
 constructs fail explicitly and language breadth remains Phase 7 work.
@@ -287,9 +287,9 @@ options.
   unpacking, slicing, comprehensions, f-strings, string operations, conversion
   builtins, `len`, membership, multiple-argument `print`,
   arithmetic/comparisons, assignment, `if`/`while`, positional functions with
-  `return`, and recursion. Classes, exceptions, generators, imports, `match`,
-  `with`, descriptors, container methods, container ordering and big integers
-  are unsupported and fail explicitly.
+  keyword/default arguments, `return`, and recursion. Classes, exceptions,
+  generators, imports, `match`, `with`, descriptors, container methods,
+  container ordering and big integers are unsupported and fail explicitly.
 
 The backend is a concrete package (`internal/native`) so future backends
 (WebAssembly, another native target) can consume the same verified IR without
@@ -330,10 +330,11 @@ provides the bootstrap value model.
   lists, tuples, dicts, sets, `range`, `for` loops, unpacking, slicing,
   comprehensions, f-strings, string operations, conversion builtins, `len`,
   membership, multiple-argument `print`, arithmetic/comparisons, assignment,
-  `if`/`while`, functions with positional parameters, `return` and recursion.
-  Classes, exceptions, generators, closures, imports, `with`, `match`,
-  decorators, async, container methods, container ordering and big integers are
-  unsupported and produce explicit errors.
+  `if`/`while`, functions with positional, keyword, default, keyword-only,
+  `*args` and `**kwargs` parameters, `return` and recursion. Classes, exceptions,
+  generators, closures, imports, `with`, `match`, decorators, async, container
+  methods, container ordering and big integers are unsupported and produce
+  explicit errors.
 - Container storage uses a fixed 32 MiB bump arena emitted as target-independent
   LLVM IR; float cells use a separate fixed pool. Neither reclaims memory. Sets
   iterate in insertion order rather than CPython hash order.
