@@ -134,13 +134,14 @@ tree would go stale and would be mistaken for a current measurement.
 - The native backend currently supports the constructs in
   `semantics/native_basics.py`, `semantics/native_floats.py` and the
   `semantics/native_*` container fixtures: integers, floats, booleans, `None`,
-  strings, lists, tuples, `range`, `for` loops, unpacking, slicing, list
+  strings, lists, tuples, dicts, sets, `range`, `for` loops, unpacking, slicing,
   comprehensions, `len`, membership, multiple-argument `print`, arithmetic and
   comparisons, assignment, `if`/`while`, and positional functions with `return`.
-- Dictionaries, sets, classes, exceptions, generators, imports, `match`, `with`,
-  descriptors, container ordering, slice assignment, `range` slicing and big
-  integers are unsupported and fail explicitly. The report lists the diagnostic
-  for each skipped fixture.
+- Classes, exceptions, generators, imports, `match`, `with`, descriptors,
+  container methods and ordering, dict union, slice assignment, `range` slicing
+  and big integers are unsupported and fail explicitly. The report lists the
+  diagnostic for each skipped fixture. Sets iterate in insertion order rather
+  than CPython hash order; fixtures avoid order-sensitive set output.
 - Platform coverage is uneven: macOS/arm64 is the validated target,
   macOS/amd64 runs under Rosetta, Linux runtimes are executed in containers, and
   Windows PE execution is **not** validated. A conformance report from one

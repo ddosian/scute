@@ -13,10 +13,10 @@ succeeds on valid programs without invoking `clang`.
 Execution is handled by the native backend (`internal/native`) and a
 hand-written assembly runtime. The backend emits textual LLVM IR and links a
 native executable with `clang`. The implemented bootstrap supports: module-level
-code, integers, floats, booleans, `None`, strings, lists, tuples, `range`, `for`
-loops, unpacking, slicing, list comprehensions, `len`, membership,
-multiple-argument `print`, arithmetic/comparisons, assignment, `if`/`while`, and
-positional functions with `return` and recursion. Dictionaries, sets, classes,
+code, integers, floats, booleans, `None`, strings, lists, tuples, dictionaries,
+sets, `range`, `for` loops, unpacking, slicing, comprehensions, `len`,
+membership, multiple-argument `print`, arithmetic/comparisons, assignment,
+`if`/`while`, and positional functions with `return` and recursion. Classes,
 exceptions, generators, imports, `match`, `with`, descriptors, big integers and
 tracebacks are unsupported and produce explicit errors.
 
@@ -39,11 +39,11 @@ the 3.12 feature set is measured.
 ## Native backend status
 
 This is the current execution matrix. It describes the implemented bootstrap
-native backend, not the retired VM. Eleven differential fixtures pass against
+native backend, not the retired VM. Fourteen differential fixtures pass against
 CPython 3.12 on macOS/arm64 (`native_basics`, `native_floats`, and the
-`native_*` container/unpacking/slicing fixtures); the remaining fixtures are
-skipped because they use unsupported features. Linux and Windows runtimes are
-work in progress and are not tested claims.
+`native_*` container, dict, set, unpacking and slicing fixtures); the remaining
+fixtures are skipped because they use unsupported features. Linux and Windows
+runtimes are work in progress and are not tested claims.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
@@ -55,26 +55,33 @@ work in progress and are not tested claims.
 | `bool`, `None` | Tested | Tagged singleton values |
 | `str` | Tested (limited) | Runtime-owned UTF-8 byte strings; `len()`, indexing and iteration use Unicode code points; slicing supported; no string methods or `format` |
 | `print` | Tested (limited) | One or more positional arguments separated by single spaces; no `sep`/`end`/`file`/`flush` or keyword arguments |
-| Assignment | Tested | Name assignment, chained and unpacking assignment, list item assignment |
+| Assignment | Tested | Name assignment, chained and unpacking assignment, list item assignment, dict item assignment and deletion |
 | `if` / `while` | Tested | Branching and loop control |
-| `for` / `break` / `continue` | Tested (limited) | Over list, tuple, `range` and `str`, with loop `else`; the general iterator protocol is not exposed |
+| `for` / `break` / `continue` | Tested (limited) | Over list, tuple, dict, set, `range` and `str`, with loop `else`; the general iterator protocol is not exposed |
 | `list` | Tested (limited) | Literals, repr, truthiness, indexing and negative indexing, item assignment, slicing, `len`, `in`, `==`, `+`, `*`; no ordering, deletion or methods |
 | `tuple` | Tested (limited) | Literals, repr, truthiness, indexing, slicing, `len`, `in`, `==`; immutable; no ordering or methods |
+| `dict` | Tested (limited) | Literals, insertion-order repr, get/set/delete, `len`, truthiness, key membership, iteration over keys, equality; no methods, union, ordering or `**` display unpacking |
+| `set` | Tested (limited) | Literals, `set()`, `len`, truthiness, membership, equality, `\|`/`&`/`-`/`^`, iteration and repr; iteration/repr use insertion order (deliberate divergence); no `add`/`remove` methods or ordering |
 | Unpacking | Tested | Exact and starred unpacking of list, tuple, `range` and `str`, nested targets and `for a, b in ...` |
 | `range` | Tested | 1–3 positional arguments, negative steps, `len`, membership, iteration and repr; slicing is an explicit `TypeError` |
-| List comprehensions | Tested | Simple, filtered, multiple `for`/`if` clauses and nested comprehensions |
-| `len()` | Tested | `str`, `list`, `tuple` and `range` |
+| Comprehensions | Tested | List, dict and set comprehensions, filtered, multiple `for`/`if` clauses and nested forms |
+| `len()` | Tested | `str`, `list`, `tuple`, `dict`, `set` and `range` |
 | Functions with positional parameters | Tested (limited) | Calls, `return` and recursion; no keyword/default/`*args`/`**kwargs` |
-| Arithmetic and comparisons | Tested (limited) | Integer and float arithmetic/comparisons; exact integer range is 61-bit; container equality and membership |
+| Arithmetic and comparisons | Tested (limited) | Integer and float arithmetic/comparisons; exact integer range is 61-bit; container equality and membership; set operators |
 | Unsupported constructs | Explicit error | `native: ... not supported yet`; no fallback |
 
-Unsupported in the native backend: dictionaries, sets, classes and methods,
-descriptors, exceptions and `try`, generators, closures and cells, set/dict
-comprehensions, container ordering, slice assignment, item deletion, range
-slicing, imports, `with`, `match`, decorators, async, keyword/default
-arguments, arbitrary-precision integers, the standard library and threads.
-Floats use a fixed runtime pool and lists/tuples use a fixed 32 MiB bump arena;
-neither frees storage, and exhaustion is an explicit `MemoryError`.
+Unsupported in the native backend: classes and methods, descriptors, exceptions
+and `try`, generators, closures and cells, container ordering, container methods,
+dict union, slice assignment, item deletion for tuples/strings, range slicing,
+imports, `with`, `match`, decorators, async, keyword/default arguments,
+arbitrary-precision integers, the standard library and threads.
+Floats use a fixed runtime pool and lists/tuples/dicts/sets use a fixed 32 MiB
+bump arena; neither frees storage, and exhaustion is an explicit `MemoryError`.
+Dict lookup is linear, not hash-based.
+
+Sets iterate and print in insertion order rather than CPython's hash order; this
+is a deliberate divergence recorded in
+[COMPATIBILITY.md](COMPATIBILITY.md).
 
 F-strings and other string-building features are not part of the bootstrap
 subset and are rejected explicitly.

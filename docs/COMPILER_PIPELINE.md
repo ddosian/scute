@@ -378,23 +378,25 @@ ABI and no `ScuteValue*`. The contract is specified in [NATIVE.md](NATIVE.md).
 The bootstrap native backend supports, on macOS/arm64:
 
 - module-level code;
-- integer, float, boolean, string, `None`, list, tuple and `range` values;
+- integer, float, boolean, string, `None`, list, tuple, dict, set and `range`
+  values;
 - `print` with positional arguments;
-- arithmetic and comparisons, including container equality and membership;
-- `len` for `str`, `list`, `tuple` and `range`;
-- assignment, including list item assignment;
+- arithmetic and comparisons, including container equality, membership and set
+  operators;
+- `len` for `str`, `list`, `tuple`, `dict`, `set` and `range`;
+- assignment, including list item assignment and dict assignment/deletion;
 - `if` and `while`;
-- `for` over list, tuple, `range` and `str`, with `break`, `continue` and loop
-  `else`;
-- list comprehensions;
+- `for` over list, tuple, dict, set, `range` and `str`, with `break`, `continue`
+  and loop `else`;
+- list, dict and set comprehensions;
 - user-defined functions with positional parameters, calls, `return` and
   recursion.
 
-Everything else — dictionaries, sets, classes, methods and descriptors,
-exceptions and `try`, generators and `yield`, closures and cells, container
-ordering, slice assignment, `range` slicing, imports, `with`, `match`,
-decorators, async, keyword/default arguments, arbitrary-precision integers and
-the standard library
+Everything else — classes, methods and descriptors, exceptions and `try`,
+generators and `yield`, closures and cells, container methods and ordering, dict
+union, slice assignment, `range` slicing, imports, `with`, `match`, decorators,
+async, keyword/default arguments, arbitrary-precision integers and the standard
+library
 — is unsupported. The backend returns an explicit error naming the construct.
 There is no fallback to a bytecode VM.
 

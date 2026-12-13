@@ -73,14 +73,14 @@ Runtime values are **64-bit tagged handles** (`i64` in LLVM IR):
 
 - a value is a single 64-bit word;
 - the tag distinguishes integer, boolean, `None`, string, float, list and tuple;
-- iterators and ranges are boxed objects with a dedicated kind word, because the
-  three tag bits can only encode tags 0–7;
+- iterators, ranges, slices, dictionaries and sets are boxed objects with a
+  dedicated kind word, because the three tag bits can only encode tags 0–7;
 - there is no `ScuteValue*`, no boxed C struct and no C union;
 - integers are signed 64-bit values in the bootstrap;
 - strings are runtime-owned handles containing a length and bytes; they are
   UTF-8 byte strings, not Python codepoint sequences;
-- lists and tuples are runtime-owned arrays of tagged values; a list grows by
-  allocating a larger array and copying;
+- lists, tuples, dicts and sets are runtime-owned arrays of tagged values;
+  lists, dicts and sets grow by allocating a larger object and copying;
 - `True`, `False` and `None` are singleton values.
 
 The exact tag layout is owned by the assembly runtime and the emitted container
@@ -91,6 +91,8 @@ Container storage is allocated from a fixed 32 MiB zero-initialised arena by a
 bump allocator emitted as target-independent LLVM IR. Nothing is reclaimed;
 exhaustion is an explicit `MemoryError`. Float cells keep their separate fixed
 pool. A reclaiming allocator is still future work and must not depend on libc.
+Dict and set lookup scans entries linearly; sets iterate in insertion order, a
+deliberate divergence from CPython's hash order.
 
 ---
 
@@ -164,8 +166,14 @@ supported.
   iteration use Unicode code points; string methods are not implemented.
 - Lists and tuples support literals, repr, truthiness, indexing with negative
   indices, slicing, membership, equality, unpacking, iteration and `len`. Lists
-  additionally support item assignment, concatenation and repetition. Container
-  ordering, slice assignment and item deletion are rejected explicitly.
+  additionally support item assignment and deletion, concatenation and
+  repetition. Container ordering, slice assignment and item deletion from
+  tuples/strings are rejected explicitly.
+- Dictionaries preserve insertion order and support literals, repr, get/set,
+  key deletion, membership, equality, iteration over keys and `len`. Sets
+  support literals, membership, equality, `|`/`&`/`-`/`^`, iteration, repr and
+  `len`; they iterate in insertion order rather than CPython hash order. Neither
+  exposes methods yet.
 - `range` supports one to three integer arguments, negative steps, iteration,
   membership, `len` and repr. Slicing a `range` is rejected explicitly.
 - There are no user-defined operator hooks; every value is a built-in type.
@@ -182,7 +190,8 @@ answer.
 - Assignment updates the current binding.
 - There are no closures, cells or `nonlocal` in the bootstrap.
 - A missing global is a runtime error. The statically recognised builtins in the
-  bootstrap subset are `print`, `len` and `range`.
+  bootstrap subset are `print`, `len`, `range`, `dict` (zero arguments) and
+  `set` (zero or one iterable argument).
 
 ---
 
@@ -221,22 +230,24 @@ There are three failure classes:
 The bootstrap native backend supports, on macOS/arm64:
 
 - module-level code;
-- integer, float, boolean, string, `None`, list, tuple and `range` values;
+- integer, float, boolean, string, `None`, list, tuple, dict, set and `range`
+  values;
 - `print` with one or more positional arguments;
-- arithmetic and comparisons, including list concatenation/repetition and
-  container equality/membership;
-- `len` for `str`, `list`, `tuple` and `range`;
-- assignment, including list item assignment and sequence unpacking;
+- arithmetic and comparisons, including container equality, membership and set
+  operators;
+- `len` for `str`, `list`, `tuple`, `dict`, `set` and `range`;
+- assignment, including list item assignment and dict assignment/deletion, and
+  sequence unpacking;
 - `if` and `while`;
-- `for` over list, tuple, `range` and `str`, with `break`, `continue` and loop
-  `else`;
-- list comprehensions, including filtered and nested forms;
+- `for` over list, tuple, dict, set, `range` and `str`, with `break`, `continue`
+  and loop `else`;
+- list, dict and set comprehensions, including filtered and nested forms;
 - functions with positional parameters, calls, `return` and recursion.
 
-Everything else is unsupported. In particular, the backend rejects dictionaries,
-sets, classes and methods, descriptors, exceptions and `try`, generators and
-`yield`, closures and cells, set/dict comprehensions, container ordering, slice
-assignment, item deletion, `range` slicing, imports, `with`, `match`,
+Everything else is unsupported. In particular, the backend rejects classes and
+methods, descriptors, exceptions and `try`, generators and `yield`, closures and
+cells, container methods, container ordering, dict union, slice assignment,
+tuple/string item deletion, `range` slicing, imports, `with`, `match`,
 decorators, async, keyword/default arguments, arbitrary-precision integers, the
 standard library and threads.
 
@@ -250,9 +261,12 @@ beyond this measured subset.
 
 - The runtime owns all value storage.
 - There is no reference counting and no tracing collector yet.
-- String and container storage is never reclaimed during the bootstrap. Lists and
-  tuples use a fixed 32 MiB bump arena and floats use a fixed 65,536-cell pool;
-  exhausting either is an explicit `MemoryError`.
+- String and container storage is never reclaimed during the bootstrap. Lists,
+  tuples, dicts and sets use a fixed 32 MiB bump arena and floats use a fixed
+  65,536-cell pool; exhausting either is an explicit `MemoryError`. Growing a
+  list, dict or set allocates a replacement and leaves the old shape
+  unreachable; dict/set aliases follow a superseded-object chain to the
+  replacement.
 - Object identity is handle identity; interning and small-integer identity rules
   are not yet a compatibility claim.
 - `__del__`, weak references and `id()` semantics are not implemented.

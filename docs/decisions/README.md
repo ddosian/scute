@@ -36,6 +36,7 @@ dependencies.
 | [0005](0005-lexer-token-ranges.md) | Lexer token ranges and CPython tokenize fidelity | Accepted |
 | [0006](0006-bytecode-v1.md) | Bytecode v1 contract and backend seam | Superseded by ADR-0007 |
 | [0007](0007-native-codegen.md) | Native code generation via textual LLVM IR and assembly runtimes | Accepted |
+| [0008](0008-native-containers.md) | Native container object model and fixed-arena allocation | Accepted |
 
 ## Template
 

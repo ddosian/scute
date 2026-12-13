@@ -11,6 +11,11 @@ All notable changes to Scute are recorded here. The format follows
 
 ### Added
 
+- Native dictionaries and sets: insertion-ordered dicts with get/set/delete,
+  key membership, iteration, equality, comprehensions and `dict()`; sets with
+  membership, equality, `|`/`&`/`-`/`^`, iteration, comprehensions and `set()`.
+  Dict/set storage uses the same fixed arena and linear lookup. Sets iterate in
+  insertion order, a documented divergence from CPython hash order.
 - Native list and tuple values, `range`, `for`/`break`/`continue` with loop
   `else`, sequence unpacking (exact and starred), string indexing by code point,
   list/tuple/string slicing, list comprehensions, `len`, container

@@ -103,8 +103,8 @@ invokes the toolchain. The CLI contract is:
 
 The native backend emits textual LLVM IR and links a per-target assembly runtime.
 It implements the Phase 7 native subset: module code, integers, floats, booleans,
-`None`, strings, lists, tuples, `range`, `for` loops, unpacking, slicing, list
-comprehensions, `len`, membership, multiple-argument `print`,
+`None`, strings, lists, tuples, dicts, sets, `range`, `for` loops, unpacking,
+slicing, comprehensions, `len`, membership, multiple-argument `print`,
 arithmetic/comparisons, assignment, `if`/`while`, positional functions with
 `return`, and recursion. macOS/arm64,
 macOS/amd64 (Rosetta) and Linux/arm64/amd64 are executed targets; Windows PE
@@ -282,12 +282,12 @@ options.
 - Verifier failures and invalid generated LLVM IR are compiler bugs, not user
   errors. `clang` failures are operational errors carrying captured output.
 - The implemented subset is intentionally small: module code, integers, floats,
-  booleans, `None`, strings, lists, tuples, `range`, `for` loops, unpacking,
-  slicing, list comprehensions, `len`, membership, multiple-argument `print`,
-  arithmetic/comparisons, assignment, `if`/`while`, positional functions with
-  `return`, and recursion. Dictionaries, sets, classes, exceptions, generators,
-  imports, `match`, `with`, descriptors, container ordering and big integers are
-  unsupported and fail explicitly.
+  booleans, `None`, strings, lists, tuples, dicts, sets, `range`, `for` loops,
+  unpacking, slicing, comprehensions, `len`, membership, multiple-argument
+  `print`, arithmetic/comparisons, assignment, `if`/`while`, positional
+  functions with `return`, and recursion. Classes, exceptions, generators,
+  imports, `match`, `with`, descriptors, container methods, container ordering
+  and big integers are unsupported and fail explicitly.
 
 The backend is a concrete package (`internal/native`) so future backends
 (WebAssembly, another native target) can consume the same verified IR without
@@ -325,14 +325,15 @@ provides the bootstrap value model.
 - macOS/arm64 is the validated target. Linux/arm64, Linux/amd64, Windows/amd64
   and Windows/arm64 runtimes are being added and are not supported claims.
 - The bootstrap runs module code, integers, floats, booleans, `None`, strings,
-  lists, tuples, `range`, `for` loops, unpacking, slicing, list comprehensions,
-  `len`, membership, multiple-argument `print`, arithmetic/comparisons,
-  assignment, `if`/`while`, functions with positional parameters, `return` and
-  recursion. Dictionaries, sets, classes, exceptions, generators, closures,
-  imports, `with`, `match`, decorators, async, container ordering and big
-  integers are unsupported and produce explicit errors.
+  lists, tuples, dicts, sets, `range`, `for` loops, unpacking, slicing,
+  comprehensions, `len`, membership, multiple-argument `print`,
+  arithmetic/comparisons, assignment, `if`/`while`, functions with positional
+  parameters, `return` and recursion. Classes, exceptions, generators, closures,
+  imports, `with`, `match`, decorators, async, container methods, container
+  ordering and big integers are unsupported and produce explicit errors.
 - Container storage uses a fixed 32 MiB bump arena emitted as target-independent
-  LLVM IR; float cells use a separate fixed pool. Neither reclaims memory.
+  LLVM IR; float cells use a separate fixed pool. Neither reclaims memory. Sets
+  iterate in insertion order rather than CPython hash order.
 - No Go runtime, bytecode VM or C runtime is linked into the executable.
 - Threads and the GIL: Scute does not implement a GIL. Concurrency is explicitly
   unsupported until documented.
