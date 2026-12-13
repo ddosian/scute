@@ -5,9 +5,15 @@
 //   tag 2: bool, payload 0 or 1
 //   tag 3: None
 //   tag 4: string pointer, payload = pointer to NUL-terminated bytes
+//   tag 5: float pointer, payload = pointer to an 8-byte cell holding a double
 //
 // A string pointer must be 8-byte aligned, because the tag occupies its low
 // three bits; the emitter declares string data with `align 8`.
+//
+// Float cells come from a fixed runtime-owned pool of 65536 cells (512 KiB).
+// Exhaustion is reported as an explicit MemoryError. Float arithmetic,
+// promotion, comparison and formatting are emitted as target-independent LLVM
+// IR (scute_float_*); the assembly below only dispatches by tag and allocates.
 //
 // The runtime calls the Windows kernel32 API directly (GetStdHandle, WriteFile,
 // ExitProcess). It does not call the C runtime, printf, malloc or strlen.
@@ -198,6 +204,8 @@ scute_rt_truth:
     je .Ltruth_number
     cmp eax, 4
     je .Ltruth_string
+    cmp eax, 5
+    je .Ltruth_float
     lea rcx, [rip + Lerr_bad_value]
     jmp scute_rt_error
 
@@ -209,6 +217,14 @@ scute_rt_truth:
     xor eax, eax
     test rcx, rcx
     setne al
+    ret
+// A float is falsy exactly when its bit pattern is +/-0.0; NaN stays truthy.
+.Ltruth_float:
+    and rcx, -8
+    mov rax, [rcx]
+    add rax, rax
+    setne al
+    movzx eax, al
     ret
 .Ltruth_string:
     and rcx, -8
@@ -240,6 +256,8 @@ scute_rt_str:
     je .Lstr_none
     cmp eax, 4
     je .Lstr_pointer
+    cmp eax, 5
+    je .Lstr_float
     lea rcx, [rip + Lerr_bad_value]
     jmp scute_rt_error
 
@@ -247,6 +265,11 @@ scute_rt_str:
     mov rax, rcx
     and rax, -8
     ret
+// Tail-call the shared IR formatter with the raw IEEE-754 bits.
+.Lstr_float:
+    and rcx, -8
+    mov rcx, [rcx]
+    jmp scute_float_repr
 
 .Lstr_bool:
     mov rax, rcx
@@ -377,6 +400,8 @@ scute_rt_unary:
     je .Lunary_uadd_int
     cmp eax, 2
     je .Lunary_uadd_bool
+    cmp eax, 5
+    je .Lunary_uadd_float
     jmp .Lunary_type_error
 .Lunary_uadd_int:
     mov rax, rdx
@@ -386,6 +411,9 @@ scute_rt_unary:
     sar rax, 3
     PACK_INT rax, r10, .Lunary_overflow
     ret
+.Lunary_uadd_float:
+    mov rax, rdx
+    ret
 
 .Lunary_usub:
     mov eax, edx
@@ -394,6 +422,8 @@ scute_rt_unary:
     je .Lunary_usub_value
     cmp eax, 2
     je .Lunary_usub_value
+    cmp eax, 5
+    je .Lunary_usub_float
     jmp .Lunary_type_error
 .Lunary_usub_value:
     mov rax, rdx
@@ -401,6 +431,12 @@ scute_rt_unary:
     neg rax
     PACK_INT rax, r10, .Lunary_overflow
     ret
+.Lunary_usub_float:
+    and rdx, -8
+    mov rcx, [rdx]
+    movabs rax, 0x8000000000000000
+    xor rcx, rax
+    jmp scute_rt_float_from_bits
 
 .Lunary_type_error:
     lea rcx, [rip + Lerr_unary_type]
@@ -415,7 +451,7 @@ scute_rt_unary:
 // ---------------------------------------------------------------------------
 // tagged scute_rt_binary(int op, tagged left, tagged right)
 // op in ecx, left in rdx, right in r8.
-// ops: 0 add, 1 sub, 2 mul, 4 div(error), 5 mod, 6 pow,
+// ops: 0 add, 1 sub, 2 mul, 4 div, 5 mod, 6 pow,
 //      7 lshift, 8 rshift, 9 or, 10 xor, 11 and, 12 floordiv
 //
 // left/right payloads live in rdx/r8 after validation; the op lives in r9.
@@ -429,6 +465,51 @@ scute_rt_unary:
 .endef
 .p2align 4
 scute_rt_binary:
+    // Route float operands (and true division, which always promotes to
+    // float) to the shared IR implementation before touching the arguments.
+    mov rax, rdx
+    and eax, 7
+    cmp eax, 5
+    je .Lbin_float_check
+    mov rax, r8
+    and eax, 7
+    cmp eax, 5
+    je .Lbin_float_check
+    cmp ecx, 4
+    je .Lbin_float_check
+    cmp ecx, 6
+    jne .Lbin_int_entry
+    mov rax, r8
+    and eax, 7
+    sub eax, 1
+    cmp eax, 1
+    ja .Lbin_int_entry
+    mov rax, r8
+    sar rax, 3
+    test rax, rax
+    jns .Lbin_int_entry
+    jmp .Lbin_float
+
+.Lbin_float_check:
+    cmp ecx, 0
+    je .Lbin_float
+    cmp ecx, 1
+    je .Lbin_float
+    cmp ecx, 2
+    je .Lbin_float
+    cmp ecx, 4
+    je .Lbin_float
+    cmp ecx, 5
+    je .Lbin_float
+    cmp ecx, 6
+    je .Lbin_float
+    cmp ecx, 12
+    je .Lbin_float
+    jmp .Lbin_int_entry
+.Lbin_float:
+    jmp scute_float_binary
+
+.Lbin_int_entry:
     mov r9d, ecx
     cmp r9d, 3
     je .Lbin_matmult
@@ -657,6 +738,23 @@ scute_rt_binary:
 .endef
 .p2align 4
 scute_rt_compare:
+    // Equality and ordering against a float use numeric promotion; identity
+    // (is/isnot) and membership keep the object-level paths below.
+    mov rax, rdx
+    and eax, 7
+    cmp eax, 5
+    je .Lcmp_float_check
+    mov rax, r8
+    and eax, 7
+    cmp eax, 5
+    je .Lcmp_float_check
+    jmp .Lcmp_int_entry
+.Lcmp_float_check:
+    cmp ecx, 5
+    ja .Lcmp_int_entry
+    jmp scute_float_compare
+
+.Lcmp_int_entry:
     mov r9d, ecx
     cmp r9d, 8
     je .Lcmp_membership
@@ -825,6 +923,32 @@ scute_rt_compare:
     jmp scute_rt_error
 
 // ---------------------------------------------------------------------------
+// tagged scute_rt_float_from_bits(int64 bits)
+// Allocates an 8-byte cell from the fixed float pool, stores the IEEE-754 bit
+// pattern, and returns a tag-5 value. Failure is explicit and fatal.
+// ---------------------------------------------------------------------------
+.globl scute_rt_float_from_bits
+.def scute_rt_float_from_bits
+.scl 2
+.type 32
+.endef
+.p2align 4
+scute_rt_float_from_bits:
+    mov rax, qword ptr [rip + Lfloat_pool_next]
+    cmp rax, 524288
+    jae .Lfloat_pool_full
+    lea r10, [rax + 8]
+    mov qword ptr [rip + Lfloat_pool_next], r10
+    lea r10, [rip + Lfloat_pool]
+    add r10, rax
+    mov [r10], rcx
+    lea rax, [r10 + 5]
+    ret
+.Lfloat_pool_full:
+    lea rcx, [rip + Lerr_float_pool]
+    jmp scute_rt_error
+
+// ---------------------------------------------------------------------------
 // Read-only data
 // ---------------------------------------------------------------------------
 .section .rdata,"dr"
@@ -867,9 +991,12 @@ Lerr_unorderable:
     .asciz "TypeError: unorderable types"
 Lerr_compare_unknown:
     .asciz "TypeError: unsupported comparison operator"
+Lerr_float_pool:
+    .asciz "MemoryError: float allocation pool exhausted (65536 cells)"
 
 // ---------------------------------------------------------------------------
-// Writable data: integer conversion scratch and the WriteFile byte count.
+// Writable data: integer conversion scratch, the float pool and the WriteFile
+// byte count.
 // ---------------------------------------------------------------------------
 .section .data,"dw"
 .p2align 3
@@ -877,3 +1004,19 @@ Lscratch:
     .space 32
 Lbytes_written:
     .long 0
+// MSVC-flavoured code generation references _fltused whenever the module uses
+// floating point. Define it here because the runtime links without a CRT.
+.globl _fltused
+_fltused:
+    .long 0
+
+// ---------------------------------------------------------------------------
+// Fixed float pool: 65536 cells of 8 bytes plus the bump offset.
+// ---------------------------------------------------------------------------
+.section .bss,"bw"
+.p2align 3
+Lfloat_pool:
+    .space 524288
+.p2align 3
+Lfloat_pool_next:
+    .space 8

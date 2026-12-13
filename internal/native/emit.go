@@ -1,18 +1,23 @@
 package native
 
 import (
+	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
 	"github.com/ddosian/scute/internal/ir"
 )
 
+// Tagged value layout. Tag 5 is a pointer to an 8-byte heap cell holding a
+// double; the assembly runtimes allocate those cells from a fixed pool.
 const (
-	tagInt  = 1
-	tagBool = 2
-	tagNone = 3
-	tagStr  = 4
+	tagInt   = 1
+	tagBool  = 2
+	tagNone  = 3
+	tagStr   = 4
+	tagFloat = 5
 )
 
 type emitter struct {
@@ -53,6 +58,7 @@ func emit(program *ir.Program) (string, error) {
 		}
 	}
 	e.main()
+	e.floatHelpers()
 	return e.finish(), nil
 }
 
@@ -317,7 +323,16 @@ func (e *emitter) constValue(instr *ir.Instruction) error {
 		e.line("  %s = ptrtoint ptr %s to i64", pointer, e.str(text))
 		e.assign(instr, fmt.Sprintf("or i64 %s, %d", pointer, tagStr))
 	case ir.FloatType:
-		return fmt.Errorf("native: floats are not supported yet")
+		text := lit.Raw
+		if text == "" {
+			text = strconv.FormatFloat(lit.Float, 'g', -1, 64)
+		}
+		value, err := strconv.ParseFloat(strings.ReplaceAll(text, "_", ""), 64)
+		if err != nil && !isFloatRangeError(err) {
+			return fmt.Errorf("native: invalid float literal %q", lit.Raw)
+		}
+		bits := math.Float64bits(value)
+		e.assign(instr, fmt.Sprintf("call i64 @scute_rt_float_from_bits(i64 %d)", int64(bits)))
 	case ir.BytesType:
 		return fmt.Errorf("native: bytes are not supported yet")
 	case ir.EllipsisType:
@@ -522,6 +537,14 @@ func decodeString(text string) string {
 		}
 	}
 	return b.String()
+}
+
+// isFloatRangeError reports whether strconv.ParseFloat rejected a literal only
+// because it is outside the finite double range. Python accepts such literals
+// and yields an infinity, so the emitter does the same.
+func isFloatRangeError(err error) bool {
+	var numberError *strconv.NumError
+	return errors.As(err, &numberError) && errors.Is(numberError.Err, strconv.ErrRange)
 }
 
 func isPrefix(c byte) bool {

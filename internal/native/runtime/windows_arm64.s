@@ -5,9 +5,15 @@
 //   tag 2: bool, payload 0 or 1
 //   tag 3: None
 //   tag 4: string pointer, payload = pointer to NUL-terminated bytes
+//   tag 5: float pointer, payload = pointer to an 8-byte cell holding a double
 //
 // A string pointer must be 8-byte aligned, because the tag occupies its low
 // three bits; the emitter declares string data with `align 8`.
+//
+// Float cells come from a fixed runtime-owned pool of 65536 cells (512 KiB).
+// Exhaustion is reported as an explicit MemoryError. Float arithmetic,
+// promotion, comparison and formatting are emitted as target-independent LLVM
+// IR (scute_float_*); the assembly below only dispatches by tag and allocates.
 //
 // The runtime calls the Windows kernel32 API directly (GetStdHandle, WriteFile,
 // ExitProcess). It does not call the C runtime, printf, malloc or strlen.
@@ -192,6 +198,8 @@ scute_rt_truth:
     b.eq Ltruth_number
     cmp x1, #4
     b.eq Ltruth_string
+    cmp x1, #5
+    b.eq Ltruth_float
     adrp x0, Lerr_bad_value
     add x0, x0, :lo12:Lerr_bad_value
     b scute_rt_error
@@ -202,6 +210,16 @@ Ltruth_none:
 
 Ltruth_number:
     asr x2, x0, #3
+    cmp x2, #0
+    cset w0, ne
+    ret
+
+// A float is falsy exactly when its bit pattern is +/-0.0; NaN stays truthy.
+Ltruth_float:
+    lsr x2, x0, #3
+    lsl x2, x2, #3
+    ldr x2, [x2]
+    lsl x2, x2, #1
     cmp x2, #0
     cset w0, ne
     ret
@@ -236,6 +254,8 @@ scute_rt_str:
     b.eq Lstr_none
     cmp x1, #4
     b.eq Lstr_pointer
+    cmp x1, #5
+    b.eq Lstr_float
     adrp x0, Lerr_bad_value
     add x0, x0, :lo12:Lerr_bad_value
     b scute_rt_error
@@ -244,6 +264,13 @@ Lstr_pointer:
     lsr x0, x0, #3
     lsl x0, x0, #3
     ret
+
+// Tail-call the shared IR formatter with the raw IEEE-754 bits.
+Lstr_float:
+    lsr x0, x0, #3
+    lsl x0, x0, #3
+    ldr x0, [x0]
+    b scute_float_repr
 
 Lstr_boolean:
     asr x1, x0, #3
@@ -373,6 +400,8 @@ Lunary_uadd:
     b.eq Lunary_uadd_int
     cmp x2, #2
     b.eq Lunary_uadd_bool
+    cmp x2, #5
+    b.eq Lunary_uadd_float
     b Lunary_type_error
 Lunary_uadd_int:
     mov x0, x1
@@ -381,6 +410,9 @@ Lunary_uadd_bool:
     asr x2, x1, #3
     PACK_INT x2, Lunary_overflow
     ret
+Lunary_uadd_float:
+    mov x0, x1
+    ret
 
 Lunary_usub:
     and x2, x1, #7
@@ -388,12 +420,22 @@ Lunary_usub:
     b.eq Lunary_usub_value
     cmp x2, #2
     b.eq Lunary_usub_value
+    cmp x2, #5
+    b.eq Lunary_usub_float
     b Lunary_type_error
 Lunary_usub_value:
     asr x2, x1, #3
     neg x2, x2
     PACK_INT x2, Lunary_overflow
     ret
+Lunary_usub_float:
+    lsr x2, x1, #3
+    lsl x2, x2, #3
+    ldr x0, [x2]
+    mov x3, #1
+    lsl x3, x3, #63
+    eor x0, x0, x3
+    b scute_rt_float_from_bits
 
 Lunary_type_error:
     adrp x0, Lerr_unary_type
@@ -410,7 +452,7 @@ Lunary_overflow:
 
 // ---------------------------------------------------------------------------
 // tagged scute_rt_binary(int op, tagged left, tagged right)
-// ops: 0 add, 1 sub, 2 mul, 4 div(error), 5 mod, 6 pow,
+// ops: 0 add, 1 sub, 2 mul, 4 div, 5 mod, 6 pow,
 //      7 lshift, 8 rshift, 9 or, 10 xor, 11 and, 12 floordiv
 // ---------------------------------------------------------------------------
 .globl scute_rt_binary
@@ -420,6 +462,47 @@ Lunary_overflow:
 .endef
 .p2align 2
 scute_rt_binary:
+    // Route float operands (and true division, which always promotes to
+    // float) to the shared IR implementation before the frame is created.
+    and x3, x1, #7
+    and x4, x2, #7
+    cmp x3, #5
+    b.eq Lbinary_float_check
+    cmp x4, #5
+    b.eq Lbinary_float_check
+    cmp x0, #4
+    b.eq Lbinary_float_check
+    cmp x0, #6
+    b.ne Lbinary_int_entry
+    and x3, x2, #7
+    sub x3, x3, #1
+    cmp x3, #1
+    b.hi Lbinary_int_entry
+    asr x3, x2, #3
+    cmp x3, #0
+    b.ge Lbinary_int_entry
+    b Lbinary_float
+
+Lbinary_float_check:
+    cmp x0, #0
+    b.eq Lbinary_float
+    cmp x0, #1
+    b.eq Lbinary_float
+    cmp x0, #2
+    b.eq Lbinary_float
+    cmp x0, #4
+    b.eq Lbinary_float
+    cmp x0, #5
+    b.eq Lbinary_float
+    cmp x0, #6
+    b.eq Lbinary_float
+    cmp x0, #12
+    b.eq Lbinary_float
+    b Lbinary_int_entry
+Lbinary_float:
+    b scute_float_binary
+
+Lbinary_int_entry:
     stp x29, x30, [sp, #-16]!
     mov x9, x0
 
@@ -644,6 +727,21 @@ Lbinary_overflow:
 .endef
 .p2align 2
 scute_rt_compare:
+    // Equality and ordering against a float use numeric promotion; identity
+    // (is/isnot) and membership keep the object-level paths below.
+    and x3, x1, #7
+    and x4, x2, #7
+    cmp x3, #5
+    b.eq Lcompare_float_check
+    cmp x4, #5
+    b.eq Lcompare_float_check
+    b Lcompare_int_entry
+Lcompare_float_check:
+    cmp x0, #5
+    b.hi Lcompare_int_entry
+    b scute_float_compare
+
+Lcompare_int_entry:
     mov x9, x0
     and x3, x1, #7
     and x4, x2, #7
@@ -804,6 +902,38 @@ Lcompare_unknown:
     b scute_rt_error
 
 // ---------------------------------------------------------------------------
+// tagged scute_rt_float_from_bits(int64 bits)
+// Allocates an 8-byte cell from the fixed float pool, stores the IEEE-754 bit
+// pattern, and returns a tag-5 value. Failure is explicit and fatal.
+// ---------------------------------------------------------------------------
+.globl scute_rt_float_from_bits
+.def scute_rt_float_from_bits
+.scl 2
+.type 32
+.endef
+.p2align 2
+scute_rt_float_from_bits:
+    adrp x1, Lfloat_pool_next
+    add x1, x1, :lo12:Lfloat_pool_next
+    ldr x2, [x1]
+    mov x3, #65536
+    lsl x3, x3, #3
+    cmp x2, x3
+    b.hs Lfloat_pool_full
+    add x3, x2, #8
+    str x3, [x1]
+    adrp x1, Lfloat_pool
+    add x1, x1, :lo12:Lfloat_pool
+    add x1, x1, x2
+    str x0, [x1]
+    add x0, x1, #5
+    ret
+Lfloat_pool_full:
+    adrp x0, Lerr_float_pool
+    add x0, x0, :lo12:Lerr_float_pool
+    b scute_rt_error
+
+// ---------------------------------------------------------------------------
 // Read-only data
 // ---------------------------------------------------------------------------
 .section .rdata,"dr"
@@ -846,9 +976,12 @@ Lerr_unorderable:
     .asciz "TypeError: unorderable types"
 Lerr_compare_unknown:
     .asciz "TypeError: unsupported comparison operator"
+Lerr_float_pool:
+    .asciz "MemoryError: float allocation pool exhausted (65536 cells)"
 
 // ---------------------------------------------------------------------------
-// Writable data: integer conversion scratch and the WriteFile byte count.
+// Writable data: integer conversion scratch, the float pool and the WriteFile
+// byte count.
 // ---------------------------------------------------------------------------
 .section .data,"dw"
 .p2align 3
@@ -856,3 +989,19 @@ Lscratch:
     .space 32
 Lbytes_written:
     .long 0
+// MSVC-flavoured code generation references _fltused whenever the module uses
+// floating point. Define it here because the runtime links without a CRT.
+.globl _fltused
+_fltused:
+    .long 0
+
+// ---------------------------------------------------------------------------
+// Fixed float pool: 65536 cells of 8 bytes plus the bump offset.
+// ---------------------------------------------------------------------------
+.section .bss,"bw"
+.p2align 3
+Lfloat_pool:
+    .space 524288
+.p2align 3
+Lfloat_pool_next:
+    .space 8

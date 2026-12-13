@@ -36,6 +36,12 @@ func TestRuntimeMatrixFiles(t *testing.T) {
 				"scute_rt_binary",
 				"scute_rt_compare",
 				"scute_rt_error",
+				"scute_rt_float_from_bits",
+				"scute_float_binary",
+				"scute_float_compare",
+				"scute_float_repr",
+				"float allocation pool exhausted",
+				"65536",
 			} {
 				if !strings.Contains(text, symbol) {
 					t.Errorf("%s does not define %s", path, symbol)
