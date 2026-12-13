@@ -1,0 +1,72 @@
+Scute
+Scute!
+Hello, Scute!
+3
+1.5
+True
+.
+Scute 3 1.5 True
+alpha and beta
+alphabeta
+alpha-beta-alpha
+{alpha}
+{}
+{ alpha }
+before {} after
+{{alpha}}
+5
+6
+4 items
+9
+7
+2.0
+False
+True
+10
+20 and 30
+af
+value
+left-right
+20
+value
+nested
+bcd
+alpha!
+42
+42
+line
+break
+'line\nbreak'
+line
+break|'line\nbreak'
+plain=42 quoted=42
+None
+None
+None
+True True
+[10, 20, 30]
+('left', 'right')
+{'key': 'value', 'n': 7}
+[] () {}
+[1, [2, 3], (4, 5)]
+index 0
+index 1
+index 2
+index 3
+0: 10
+1: 20
+2: 30
+<a>
+<b>
+<c>
+after 0: total=0
+after 1: total=1
+after 2: total=3
+after 3: total=6
+after 4: total=10
+final total=10
+['label-0', 'label-1', 'label-2']
+alphabeta
+333
+Scute has 3 values
+Scute has 3 values / Scute has 3 values

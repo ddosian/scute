@@ -1,0 +1,55 @@
+Hello, world!
+Scute native
+
+prefix:
+suffix
+abcd
+leftright
+left/right
+leftrightleft
+leftrightleft
+leftrightleft
+
+4
+9
+9
+ababab
+ababab
+x
+
+
+
+
+zz
+ab
+
+ab
+
+----------
+|   |
+ababcdcd
+xyxyxy
+xxxyy
+ababababab
+10
+******
+6
+['row', 'rowrow', 'rowrowrow']
+alpha-beta-gamma
+16
+True
+False
+True
+True
+True
+True
+True
+True
+True
+True
+True
+True
+True
+True
+True
+True

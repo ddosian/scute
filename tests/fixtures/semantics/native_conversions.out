@@ -1,0 +1,101 @@
+0
+42
+-7
+True
+False
+None
+1.5
+-0.25
+1.0
+text
+
+[1, 2]
+(1, 2)
+{'a': 1}
+{1}
+0
+42
+True
+False
+None
+1.5
+1.0
+'text'
+''
+'a\nb'
+[1, 2]
+(1, 2)
+(1,)
+{'a': 1}
+[1, 'two', 3.5, True, None]
+['a', 'b']
+False
+True
+True
+True
+False
+True
+False
+False
+True
+True
+False
+False
+True
+False
+True
+False
+True
+False
+True
+0
+42
+-7
+1
+0
+3
+-3
+0
+0
+0
+0
+2
+-2
+0.0
+42.0
+-7.0
+1.0
+0.0
+1.5
+-0.25
+1.0
+-0.0
+value: 42
+value: 42
+value: 42
+value: hi
+value: 'hi'
+value: 1.5 1.5
+value: True True
+value: None None
+combined: 2/3
+combined: 'x'
+5
+"'x'"
+'[1, 2]'
+['1', "'a'", 'True']
+('2.5', '2.5')
+True
+True
+True
+True
+True
+True
+True
+True
+True
+True
+True
+5
+5
+3
