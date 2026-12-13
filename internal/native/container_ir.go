@@ -33,6 +33,11 @@ import "fmt"
 //	set:       [kind = 12][len][cap][e0][e1]...
 //	superseded:[kind = 13][new boxed value]
 //
+// A list that outgrows its capacity leaves a superseded header in place:
+// [len = -1][replacement tagged list pointer]. Real lengths are non-negative,
+// so the marker is unambiguous; scute_list_resolve follows the chain. See
+// container_list_alias_ir.go.
+//
 // Dictionaries preserve insertion order. Sets iterate and print in insertion
 // order, which is a deliberate divergence from CPython's hash order; see
 // container_set_ir.go.
@@ -75,6 +80,7 @@ func (e *emitter) containerHelpers() {
 	e.emitContainerData()
 	e.emitHeapAlloc(m)
 	e.emitContainerPrimitives(m)
+	e.emitListAliasSupport()
 	e.emitRepr(m)
 	e.emitHashSupport(m)
 	e.emitMapSupport(m)
@@ -98,6 +104,7 @@ func (e *emitter) containerHelpers() {
 	e.emitBuiltinIterSupport(m)
 	e.emitBuiltinOrderSupport()
 	e.emitBuiltinScalarSupport(m)
+	e.emitMethodSupport()
 	e.emitPrintSupport()
 }
 
@@ -455,7 +462,8 @@ seq:
   %%deep = icmp sge i64 %%depth, %d
   br i1 %%deep, label %%deep_error, label %%seq_body
 seq_body:
-  %%ptraddr = and i64 %%value, -8
+  %%live = call i64 @scute_list_resolve(i64 %%value)
+  %%ptraddr = and i64 %%live, -8
   %%ptr = inttoptr i64 %%ptraddr to ptr
   %%len = load i64, ptr %%ptr
   %%open = select i1 %%is_list, ptr %s, ptr %s

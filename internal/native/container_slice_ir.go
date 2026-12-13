@@ -157,7 +157,8 @@ done:
 define internal i64 @scute_slice_seq(i64 %%value, i64 %%slice, i64 %%base, i64 %%tag) {
 entry:
   %%bounds = alloca i64, i32 3
-  %%ptraddr = and i64 %%value, -8
+  %%live = call i64 @scute_list_resolve(i64 %%value)
+  %%ptraddr = and i64 %%live, -8
   %%ptr = inttoptr i64 %%ptraddr to ptr
   %%len = load i64, ptr %%ptr
   %%count = call i64 @scute_slice_bounds(i64 %%slice, i64 %%len, ptr %%bounds)

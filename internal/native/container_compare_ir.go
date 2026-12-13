@@ -10,9 +10,11 @@ import "fmt"
 func (e *emitter) emitEqualitySupport() {
 	fmt.Fprintf(&e.out, `define internal i64 @scute_seq_equal(i64 %%a, i64 %%b, i64 %%base) {
 entry:
-  %%apaddr = and i64 %%a, -8
+  %%livea = call i64 @scute_list_resolve(i64 %%a)
+  %%liveb = call i64 @scute_list_resolve(i64 %%b)
+  %%apaddr = and i64 %%livea, -8
   %%ap = inttoptr i64 %%apaddr to ptr
-  %%bpaddr = and i64 %%b, -8
+  %%bpaddr = and i64 %%liveb, -8
   %%bp = inttoptr i64 %%bpaddr to ptr
   %%alen = load i64, ptr %%ap
   %%blen = load i64, ptr %%bp
@@ -204,7 +206,8 @@ check_seq:
 check_obj:
   br i1 %%is_obj, label %%object, label %%bad
 sequence:
-  %%ptraddr = and i64 %%hay, -8
+  %%live = call i64 @scute_list_resolve(i64 %%hay)
+  %%ptraddr = and i64 %%live, -8
   %%ptr = inttoptr i64 %%ptraddr to ptr
   %%len = load i64, ptr %%ptr
   %%base = select i1 %%is_list, i64 2, i64 1

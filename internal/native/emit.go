@@ -43,6 +43,8 @@ type emitter struct {
 	unpackList  []unpackShape
 	zipNames    map[int]string
 	zipList     []int
+	methods     map[int]methodBinding
+	uses        map[int]*valueUse
 }
 
 func emit(program *ir.Program) (string, error) {
@@ -61,6 +63,8 @@ func emit(program *ir.Program) (string, error) {
 		appendCells: make(map[int]string),
 		unpackNames: make(map[unpackShape]string),
 		zipNames:    make(map[int]string),
+		methods:     make(map[int]methodBinding),
+		uses:        make(map[int]*valueUse),
 	}
 	e.scan()
 	for index, fn := range program.Functions {
@@ -81,6 +85,7 @@ func emit(program *ir.Program) (string, error) {
 }
 
 func (e *emitter) scan() {
+	e.scanUses()
 	for _, fn := range e.program.Functions {
 		for _, block := range fn.Blocks {
 			for _, instr := range block.Instructions {
@@ -276,6 +281,8 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 		return e.iterNext(instr)
 	case ir.OpCall:
 		return e.call(instr)
+	case ir.OpLoadAttr:
+		return e.loadAttr(instr)
 	case ir.OpMakeFunction:
 		if instr.Func == nil {
 			return fmt.Errorf("native: MAKE_FUNCTION has no function")
@@ -375,6 +382,9 @@ func (e *emitter) call(instr *ir.Instruction) error {
 	}
 	if fn, ok := e.valueFunc[callee.ID]; ok {
 		return e.directCall(instr, fn)
+	}
+	if binding, ok := e.methods[callee.ID]; ok {
+		return e.methodCall(instr, binding)
 	}
 	if name, ok := e.builtin[callee.ID]; ok {
 		switch name {

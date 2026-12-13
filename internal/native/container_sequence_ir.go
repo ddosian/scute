@@ -27,7 +27,8 @@ string:
   %%stagged = call i64 @scute_tag_int(i64 %%count)
   ret i64 %%stagged
 sequence:
-  %%ptraddr = and i64 %%value, -8
+  %%live = call i64 @scute_list_resolve(i64 %%value)
+  %%ptraddr = and i64 %%live, -8
   %%ptr = inttoptr i64 %%ptraddr to ptr
   %%len = load i64, ptr %%ptr
   %%tagged = call i64 @scute_tag_int(i64 %%len)
@@ -174,11 +175,15 @@ entry:
 }
 
 ; LIST_APPEND mutates the list header in place unless it must grow. Growth
-; allocates a larger object and copies the elements; the tagged pointer is
-; written back through the stack cell the emitter owns for the accumulator.
+; allocates a larger object, copies the elements, and leaves a superseded header
+; at the old address so every alias keeps observing the live list. The tagged
+; pointer is written back through the stack cell the emitter owns for the
+; accumulator.
 define internal void @scute_list_append(ptr %%cell, i64 %%value) {
 entry:
-  %%current = load i64, ptr %%cell
+  %%loaded = load i64, ptr %%cell
+  %%current = call i64 @scute_list_resolve(i64 %%loaded)
+  store i64 %%current, ptr %%cell
   %%tag = and i64 %%current, 7
   %%is_list = icmp eq i64 %%tag, 6
   br i1 %%is_list, label %%ok, label %%bad
@@ -203,6 +208,8 @@ grow:
   store i64 %%newcap, ptr %%newcapp
   %%newaddr = ptrtoint ptr %%newptr to i64
   %%newtagged = or i64 %%newaddr, 6
+  store i64 -1, ptr %%lenp
+  store i64 %%newtagged, ptr %%capp
   store i64 %%newtagged, ptr %%cell
   br label %%store
 store:
@@ -233,6 +240,7 @@ bad_target:
   call void @scute_rt_error(ptr %%msg)
   unreachable
 ok:
+  %%live = call i64 @scute_list_resolve(i64 %%list)
   %%itag = and i64 %%index, 7
   %%index_obj = icmp eq i64 %%itag, 0
   %%index_zero = icmp eq i64 %%index, 0
@@ -250,7 +258,7 @@ slice_bad:
   unreachable
 set:
   %%raw = call i64 @scute_index_int(i64 %%index)
-  %%ptraddr = and i64 %%list, -8
+  %%ptraddr = and i64 %%live, -8
   %%ptr = inttoptr i64 %%ptraddr to ptr
   %%len = load i64, ptr %%ptr
   %%negative = icmp slt i64 %%raw, 0
@@ -368,7 +376,8 @@ check_obj:
   br i1 %%is_obj, label %%object, label %%not_sub
 seq:
   %%raw = call i64 @scute_index_int(i64 %%index)
-  %%ptraddr = and i64 %%value, -8
+  %%live = call i64 @scute_list_resolve(i64 %%value)
+  %%ptraddr = and i64 %%live, -8
   %%ptr = inttoptr i64 %%ptraddr to ptr
   %%len = load i64, ptr %%ptr
   %%negative = icmp slt i64 %%raw, 0
@@ -574,7 +583,8 @@ set_elem:
   %%setp1 = insertvalue { i64, i64 } %%setp0, i64 0, 1
   ret { i64, i64 } %%setp1
 sequence:
-  %%sptraddr = and i64 %%source, -8
+  %%live_source = call i64 @scute_list_resolve(i64 %%source)
+  %%sptraddr = and i64 %%live_source, -8
   %%sptr = inttoptr i64 %%sptraddr to ptr
   %%slen = load i64, ptr %%sptr
   %%sdone = icmp sge i64 %%index, %%slen

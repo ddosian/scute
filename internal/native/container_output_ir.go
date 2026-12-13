@@ -18,7 +18,8 @@ check_obj:
   %%is_obj = icmp eq i64 %%tag, 0
   br i1 %%is_obj, label %%object, label %%delegate
 sequence:
-  %%ptraddr = and i64 %%value, -8
+  %%live = call i64 @scute_list_resolve(i64 %%value)
+  %%ptraddr = and i64 %%live, -8
   %%ptr = inttoptr i64 %%ptraddr to ptr
   %%len = load i64, ptr %%ptr
   %%truth = icmp ne i64 %%len, 0

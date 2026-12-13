@@ -12,8 +12,9 @@ import "fmt"
 func (e *emitter) emitItemMutationSupport(m containerMessages) {
 	fmt.Fprintf(&e.out, `define internal void @scute_list_delete(i64 %%list, i64 %%index) {
 entry:
+  %%live = call i64 @scute_list_resolve(i64 %%list)
   %%raw = call i64 @scute_index_int(i64 %%index)
-  %%ptraddr = and i64 %%list, -8
+  %%ptraddr = and i64 %%live, -8
   %%ptr = inttoptr i64 %%ptraddr to ptr
   %%len = load i64, ptr %%ptr
   %%negative = icmp slt i64 %%raw, 0
