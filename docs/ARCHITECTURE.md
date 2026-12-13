@@ -8,9 +8,11 @@ Decisions are recorded in [`docs/decisions/`](decisions/); research inputs in
 
 ## 1. Scope and constraints
 
-Scute compiles Python 3.12 source to an artifact executed by the Scute runtime.
-It is written in Go and must stay buildable with the standard Go toolchain and
-no cgo in the default configuration.
+Scute compiles Python 3.12 source to a **native executable**. The compiler is
+written in Go; the produced program is native machine code with a hand-written
+assembly runtime. The frontend and `scute check` stay pure Go. Commands that
+produce or run a program require `clang`, which is an accepted dependency
+(ADR-0007).
 
 The architecture must support, not postpone:
 
@@ -26,11 +28,17 @@ The architecture must support, not postpone:
 
 It must not:
 
-- interpret source text directly at run time (execution consumes bytecode
-  produced by the compiler, never the AST);
+- interpret source text directly at run time (execution consumes code produced
+  by the compiler, never the AST);
+- execute bytecode through a VM in the product path;
 - transpile Python to Go;
 - pretend unsupported features work;
 - depend on CPython's C ABI.
+
+The native backend is the only product backend. The previous bytecode packages
+and the Go runtime were deleted; bytecode is not part of the compiler and there
+is no VM fallback.
+
 
 ---
 
@@ -64,36 +72,48 @@ It must not:
                            |
                            v
                  +------------------+
-                 | internal/optimizer|  deterministic IR pass pipeline
+                 | internal/optimizer|  deterministic IR pass pipeline (planned)
                  +---------+--------+
                            |
                            v
                  +------------------+
-                 | internal/codegen |  codegen.Backend (bytecode first)
+                 | internal/native  |  textual LLVM IR emitter
+                 |  + runtime/      |  per-target hand-written assembly runtime
                  +---------+--------+
                            |
                            v
                  +------------------+
-                 | .scbc module     |  versioned bytecode + constants + debug info
-                 +---------+--------+
-                           |
-                           v
-                 +------------------+
-                 | internal/runtime |  object model, VM, imports, builtins
+                 | clang            |  compile IR, assemble runtime, link, executable
                  +------------------+
 ```
 
 `internal/compiler` sequences these stages. Nothing else knows the full
-pipeline. The CLI maps commands onto driver methods:
+pipeline. `scute build` and `scute compile` run the frontend, lower and verify
+IR, emit textual LLVM IR and invoke `clang` to produce a native executable.
+`scute run` performs the same build in a temporary location and executes the
+result. `scute check` stops after semantic analysis and never
+invokes the toolchain. The CLI contract is:
 
 | Command | Pipeline depth | Output |
 |---------|----------------|--------|
-| `scute check FILE` | source → semantic analysis | diagnostics only |
-| `scute compile FILE` | full pipeline | `.scbc` artifact (planned) |
-| `scute run FILE` | full pipeline + execution | program stdout/stderr, exit status |
+| `scute check FILE` | source → semantic analysis | diagnostics only; no toolchain needed |
+| `scute build FILE` | full pipeline + LLVM IR + link | native executable |
+| `scute compile FILE -o OUT` | full pipeline + LLVM IR + link | native executable at `OUT` |
+| `scute run FILE` | build + execute | program stdout/stderr, exit status |
 
-The current implementation stops after lexical analysis and reports the parser
-as the first missing stage explicitly.
+The native backend emits textual LLVM IR and links a per-target assembly runtime.
+It implements a small bootstrap subset: module code, integers, booleans, `None`,
+strings, single-argument `print`, arithmetic/comparisons, assignment,
+`if`/`while`, positional functions with `return`, and recursion. Only
+macOS/arm64 is currently validated; Linux and Windows runtimes are cross-platform
+work in progress. `docs/NATIVE.md` documents the contract. Phase 6 remains in
+progress because the subset is still small; unsupported constructs fail
+explicitly.
+
+`scute check` runs the implemented frontend (source, lexer, parser, semantic
+analysis) and succeeds on valid programs. A missing toolchain is only an error
+for commands that must produce or run a native executable.
+
 
 ---
 
@@ -101,8 +121,8 @@ as the first missing stage explicitly.
 
 Each stage is a normal Go package with a concrete API and no generic "stage"
 interface. The driver calls stages explicitly so the data flow is reviewable in
-one file. The only planned such interface is `codegen.Backend`, once the
-backend exists.
+one file. There is no generic "backend" interface in the bootstrap; the driver
+calls `native.Compile` explicitly.
 
 | Stage | Input | Output | Invariants it guarantees | Must not do |
 |-------|-------|--------|--------------------------|-------------|
@@ -113,11 +133,13 @@ backend exists.
 | lowering | annotated AST | `ir.Program` | explicit evaluation order, explicit exceptions, no host shortcuts | optimise |
 | verifier | IR | IR or error | CFG and type invariants hold | repair IR |
 | optimizer | verified IR | verified IR | observable behaviour unchanged | change diagnostics or evaluation order |
-| codegen | verified IR | artifact | deterministic bytes, valid module format | read the AST or filesystem |
-| runtime | artifact | program behaviour | Python semantics for supported features | parse source |
+| native codegen | verified IR | textual LLVM IR and a native executable | deterministic IR, successful link, explicit unsupported-feature errors | parse Python or decode bytecode |
+| toolchain | generated LLVM IR + assembly runtime | native executable | `clang` exits successfully; failures carry captured output | parse Python or silently fall back to a VM |
+| runtime | native executable | program behaviour | kernel-syscall runtime for the supported native subset | parse source or load bytecode |
 
 Detailed per-stage contracts, including pre/post conditions and the diagnostics
-each stage may emit, are in [COMPILER_PIPELINE.md](COMPILER_PIPELINE.md).
+each stage may emit, are in [COMPILER_PIPELINE.md](COMPILER_PIPELINE.md). The IR
+shape and verifier invariants are specified in [IR.md](IR.md).
 
 ---
 
@@ -196,15 +218,16 @@ does not lower code and does not infer types.
   `return` outside a function, `await` outside `async`, `break` outside a loop,
   `nonlocal` without a binding) are compile-time diagnostics.
 - Outputs: symbol tables, per-function metadata (parameter layout, cell list,
-  generator/coroutine kind), qualified names, and annotation graphs. These are
-  consumed by lowering and codegen, not by the runtime's dynamic decisions.
+  generator/coroutine kind), qualified names, class metadata/static C3, and
+  annotation graphs. These are consumed by lowering and codegen, not by the
+  runtime's dynamic decisions.
 
 ---
 
 ## 7. IR architecture
 
-The IR is target-independent and typed. It is *not* bytecode: bytecode is a
-backend artifact and a poor optimization vehicle. See ADR-0001.
+The IR is target-independent and typed. It is *not* bytecode and not LLVM IR:
+LLVM IR is a backend artifact and a poor optimization vehicle. See ADR-0007.
 
 - Control-flow graph of basic blocks with explicit terminators.
 - SSA temporaries for values plus explicit frame slots for mutable locals and
@@ -224,103 +247,121 @@ backend artifact and a poor optimization vehicle. See ADR-0001.
   closure and exception-region validity. Backends may assume verified input.
 - Textual IR dumps are deterministic and used as goldens.
 
-IR shape details and invariants will be finalized in `docs/IR.md` in Phase 4;
-the guarantees above are the boundary the frontend and backends rely on.
+IR shape details, opcode fields and verifier invariants are documented in
+[docs/IR.md](IR.md); the guarantees above are the boundary the frontend and
+backends rely on.
 
 ---
 
 ## 8. Backend architecture
 
-The first backend compiles verified IR to Scute bytecode (`SCBC`) packaged in a
-versioned `.scbc` module. The runtime executes that bytecode.
+The product backend compiles verified IR to **textual LLVM IR**, then invokes
+`clang` to compile it, assemble the target runtime and link a native executable:
 
 ```
-Verified IR -> codegen.Backend -> Artifact (Kind, ABI, Manifest) -> writer
+Verified IR -> native backend -> LLVM IR (.ll) -> clang + runtime.s -> executable
 ```
 
-`codegen.Backend` receives only verified IR and options. It does not see the
-AST, symbol tables, source files or the filesystem. The driver owns output
-paths and atomic writes. Compilation is deterministic for identical inputs and
+`native.Compile` receives only verified IR and options. It does not see the AST,
+symbol tables, source files or the filesystem. The driver owns output paths and
+temporary files. The generated LLVM IR is deterministic for identical input and
 options.
 
-The bytecode VM is stack-based. Rationale: a stack machine is easy to verify,
-to debug and to implement correctly, and Python's evaluation model maps onto it
-naturally. It is explicitly *not* the optimization representation; performance
-work happens on the IR and with inline-cache slots and superinstructions.
-CPython 3.11+ uses a register-based design for speed; adopting registers is a
-possible future backend optimization, gated on measurements (ADR-0001).
+- The target matrix is macOS/arm64, Linux/arm64, Linux/amd64, Windows/amd64 and
+  Windows/arm64. The runtime is selected by host `GOOS`/`GOARCH`. Only
+  macOS/arm64 is currently validated; the others are work in progress.
+- Generated code operates on 64-bit tagged `i64` values. The tag layout is owned
+  by the runtime and documented in [NATIVE.md](NATIVE.md).
+- The runtime is hand-written assembly per target under
+  `internal/native/runtime/` (`darwin_arm64.s` today). It uses raw syscalls and
+  does not call libc. On macOS, `libSystem` is linked only for the dynamic
+  loader.
+- LLVM IR is emitted as text so it can be inspected, diffed and golden-tested
+  without LLVM bindings or cgo.
+- Verifier failures and invalid generated LLVM IR are compiler bugs, not user
+  errors. `clang` failures are operational errors carrying captured output.
+- The implemented subset is intentionally small: module code, integers,
+  booleans, `None`, strings, single-argument `print`, arithmetic/comparisons,
+  assignment, `if`/`while`, positional functions with `return`, and recursion.
+  Floats, lists, classes, exceptions, generators, imports, `match`, `with`,
+  descriptors and big integers are unsupported and fail explicitly.
 
-Module format v1 (planned) contains a magic value, format version, runtime ABI
-requirements, a constant pool, code objects, exception tables, import/export
-manifests and a debug line table. The loader validates everything it reads and
-reports corruption as a diagnostic, never a panic.
+The backend is a concrete package (`internal/native`) so future backends
+(WebAssembly, another native target) can consume the same verified IR without
+changing the frontend. Bytecode is not a backend target.
 
-The seam exists so that later backends (C, LLVM, WebAssembly) can consume the
-same verified IR. Those backends are not implemented, and the documentation does
-not claim they are.
+The backend is a concrete package (`internal/native`) so future backends
+(WebAssembly, another native target) can consume the same verified IR without
+changing the frontend. Bytecode is not a backend target.
+
+**Removed packages.** `internal/bytecode`, the bytecode implementation that
+previously lived in `internal/codegen`, `internal/vm`, `internal/irvm` and the
+Go `internal/runtime` have been deleted. The previous `.scbc` artifact format
+has no compatibility promise and is not accepted as input.
 
 ---
 
 ## 9. Runtime architecture
 
-The runtime is a separate package that consumes bytecode. It never imports the
-parser, AST, semantic analysis or compiler.
+A native executable contains a hand-written assembly runtime for its target that
+provides the bootstrap value model.
 
-- Values are heap-allocated Go objects behind a uniform `Object` interface, with
-  concrete pointer types (`*Int`, `*Str`, `*List`, …). Type objects hold slot
-  tables for protocols, so descriptors, operator overloading and monkey patching
-  work like Python rather than like Go interfaces. See ADR-0003.
-- Memory is owned by Go's garbage collector. Scute does not emulate reference
-  counting. Consequences — `__del__` timing, `sys.getrefcount`,
-  `id()` stability, weak references — are documented divergences, not silent
-  differences. The plan is to drain a finalizer queue at VM safepoints so
-  `__del__` runs deterministically between bytecodes (ADR-0003).
-- Frames are heap-allocated values with locals, cells, an operand stack, a
-  pending-exception slot and a generator state. Heap frames make generators and
-  tracebacks straightforward and bound Go stack usage; Python's recursion limit
-  is enforced explicitly with `RecursionError`.
-- Python exceptions are values carried by the VM, not Go panics. VM
-  dispatch returns either a value or a pending exception, and unwinding consults
-  the code object's exception table. Go panics are reserved for runtime bugs and
-  are recovered at the interpreter boundary.
-- Generators are resumable frame state machines, not goroutines: deterministic,
-  cheap, and compatible with `send`/`throw`/`close` and `yield from`.
-- Threads and the GIL: Scute does not implement a GIL. Concurrency semantics
-  will be documented when threads are supported; until then, thread support is
-  explicitly unsupported.
-- Builtins are implemented in Go and exposed through the same object protocol as
-  user code. Pure-Python standard library modules are compiled by Scute when
-  the import system supports them.
+- Values are 64-bit tagged words distinguishing integer, boolean, `None` and
+  string. There is no `ScuteValue*`, C struct or C ABI.
+- The runtime owns value storage, tags, globals, calls, printing and error
+  reporting. Its contract is documented in [NATIVE.md](NATIVE.md).
+- The runtime defines the entry point (`_start` on macOS/Linux, `scute_start` on
+  Windows), runs the generated module, and exits through the platform exit path.
+  `print` takes one argument and uses the platform's write syscall on stdout;
+  error messages use the stderr equivalent.
+- Runtime errors (division by zero, overflow, unsupported type, missing global)
+  are not Python exceptions. The runtime calls `scute_rt_error`, which writes a
+  fixed traceback header plus message and exits with a non-zero status. There is
+  no `try`/`except`, Python frame or source-line information yet.
+- macOS/arm64 is the validated target. Linux/arm64, Linux/amd64, Windows/amd64
+  and Windows/arm64 runtimes are being added and are not supported claims.
+- The bootstrap runs module code, integers, booleans, `None`, strings,
+  single-argument `print`, arithmetic/comparisons, assignment, `if`/`while`,
+  functions with positional parameters, `return` and recursion. Floats, lists,
+  tuples, classes, exceptions, generators, closures, comprehensions, imports,
+  `with`, `match`, decorators, async and big integers are unsupported and
+  produce explicit errors.
+- No Go runtime, bytecode VM or C runtime is linked into the executable.
+- Threads and the GIL: Scute does not implement a GIL. Concurrency is explicitly
+  unsupported until documented.
 
-No part of the runtime is implemented yet; this section fixes the contracts the
-implementation must satisfy.
+`docs/LANGUAGE_SUPPORT.md` tracks the native subset; everything else fails
+explicitly. `docs/COMPATIBILITY.md` records every deliberate divergence.
 
 ---
 
 ## 10. Memory management
 
-- Go GC owns all memory. No manual frees, no refcount field.
-- Object identity is pointer identity for mutable and immutable objects alike;
-  small-integer and string interning must preserve CPython-observable `is`
-  behaviour where CPython guarantees it (for example `None`, `True`, `False`,
-  small int caching) and must not be relied on where CPython does not guarantee
-  it.
-- Immutable values (`str`, `bytes`, `tuple`, `frozenset`, big integers) are
-  never mutated in place.
-- Containers may over-allocate, but capacity is not observable through Python.
+- The assembly runtime owns all memory reachable from native code. Go's garbage
+  collector plays no part in a native executable.
+- Allocation and reclamation are not implemented yet. A strategy based on raw
+  `mmap`/`munmap` is a follow-up; until it lands, lifetime behaviour and
+  reclamation are not a compatibility claim.
+- Object identity is handle identity. Interning for `None`, `True`, `False`,
+  small integers and strings is not yet a compatibility claim.
+- Strings are UTF-8 byte strings in the bootstrap. Unicode codepoint indexing
+  and non-UTF-8 `str` semantics are follow-ups.
 - Memory limits, finalizer timing and `__del__` are documented divergences.
-- Leaks are bugs; the runtime test suite includes allocation-growth checks for
-  long-running loops once the VM exists.
+
 
 ---
 
 ## 11. Determinism, reproducibility and incremental compilation
 
-- Compiler output is deterministic: no map iteration order, no timestamps, no
-  absolute paths in artifacts. Goldens depend on this.
-- Module artifacts carry content hashes so future incremental builds can detect
-  stale dependencies. Incremental compilation is a Phase 9 concern, but the
-  artifact format must permit it from v1.
+- Generated LLVM IR is deterministic: no map iteration order, no timestamps, no
+  absolute paths, stable symbols. Goldens depend on this.
+- The final executable is the output of `clang` and the platform linker. It may
+  embed toolchain- and platform-specific metadata, so byte-identical executables
+  are not promised. Tests assert program behaviour and LLVM IR contents.
+- Native executables are platform- and toolchain-specific. There is no portable
+  artifact format to keep compatible.
+- Incremental compilation is a future concern: compiled units can be cached by
+  source hash, compiler version and options without changing the frontend.
 - Compilation units are independent below the module level; that keeps future
   parallel compilation possible without redesign.
 
@@ -328,18 +369,19 @@ implementation must satisfy.
 
 ## 12. Extension points
 
-- **New backend**: implement `codegen.Backend` over verified IR. No frontend
+- **New backend**: add a package that consumes verified IR, with no frontend
   change.
 - **New optimisation**: add an IR pass to the optimizer pipeline with
   equivalence tests. No grammar or runtime change.
-- **New builtin/type**: add runtime objects and register them in the builtins
-  table; add differential fixtures.
+- **New builtin/type**: add runtime routines and tagged values in the assembly
+  runtime, then expose them to generated code; add differential fixtures.
 - **New syntax version**: extend lexer/parser/AST behind feature gates, update
   `docs/LANGUAGE_SUPPORT.md`, and keep the IR stable where semantics allow.
 - **New diagnostic**: allocate a code range in the owning package, document the
   code, test the exact rendering.
-- **New module format version**: bump the format version, keep the loader able
-  to reject unsupported versions with a clear message.
+- **New native target or toolchain**: extend target selection, syscall layer and
+  toolchain discovery; keep generated code free of host-specific assumptions
+  where possible.
 
 ---
 
@@ -347,9 +389,10 @@ implementation must satisfy.
 
 | Decision | Cost | Benefit | Revisit when |
 |----------|------|---------|--------------|
-| Bytecode VM as first backend | Lower peak performance than native code | Fast iteration on semantics; pure Go; easy debugging | Dispatch/boxing dominates benchmarks (ADR-0001) |
-| Go GC instead of refcounting | `__del__`/`id()`/refcount differences | Correct memory safety, far less complexity | CPython-observable lifetime becomes required |
-| Stack-based bytecode | More instructions than registers | Simpler verifier, loader and VM | VM profiling shows stack traffic dominating |
+| Textual LLVM IR instead of direct assembly | IR text is version-sensitive; LLVM IR is another interface | Portable instruction selection; inspectable output; runtime stays assembly | IR text becomes unmaintainable |
+| Hand-written assembly runtime instead of C | Slower feature development; ABI/syscall details per target | No libc, no C runtime, full control of values and syscalls | Runtime maintenance dominates progress |
+| Raw platform syscalls instead of libc | Platform-specific code; `errno` and stdio are unavailable | Minimal dependency; only `libSystem` for the loader on macOS | A second platform requires a syscall layer |
+| Runtime memory strategy deferred | Finalizer timing and limits undefined | Avoids committing before the value model settles | A long-running or memory-constrained workload is required |
 | Byte offsets in AST | Need a `File` to render positions | Compact, copyable nodes; no duplicated bookkeeping | Never, unless positions become a hot path |
 | Concrete stage APIs, not a stage framework | Driver names stages explicitly | Readable data flow, no premature abstraction | A second pipeline (REPL, LSP) needs the same sequence |
 | Diagnostics as values | Callers must check `HasErrors` | Multiple errors, recovery, testability | Never |
@@ -360,10 +403,14 @@ implementation must satisfy.
 
 | Risk | Impact | Mitigation |
 |------|--------|------------|
-| String semantics (UTF-8 storage, codepoint indexing, surrogates) | Wrong `len`, slicing, hashing | Dedicated differential fuzzing; explicit encoding layer |
-| Exception × generator × `finally` interaction | Wrong unwinding, hung generators | IR-level exception regions, targeted fixtures, VM state tests |
-| Monkey patching invalidating caches | Silent wrong answers | Conservative caches, invalidation tests, disable caches in debug mode |
-| Integer exactness and floor division signs | Plausible wrong numbers | Sign-matrix property tests against CPython from Phase 5 |
+| `clang` missing, incompatible or version-drifted | Builds fail or IR is rejected | Discovery, version check, captured output, CI matrix on supported toolchains |
+| LLVM IR text drift between versions | Generated modules stop compiling | Pin a minimum clang version; golden IR; test on CI platforms |
+| Target runtime/link-flag mismatch | Link or runtime crashes | Per-target runtime selection by `GOOS`/`GOARCH`; CI per target |
+| Assembly runtime register/syscall bugs | Crashes or wrong values | Assembly runtime tests, ABI-focused tests, end-to-end execution |
+| Native subset regression versus the retired VM | Previously working programs stop running | Re-baseline fixtures; publish native conformance counts; no fallback claims |
+| String semantics (UTF-8 byte storage, codepoint indexing) | Wrong `len`, slicing, comparison | Dedicated differential fuzzing; explicit encoding layer |
+| Exception × generator × `finally` interaction | Wrong unwinding, hung generators | IR-level exception regions, targeted fixtures, native runtime tests |
+| Integer exactness and floor division signs | Plausible wrong numbers | Sign-matrix property tests against CPython |
 | Scope model (class scope, comprehensions, walrus) | Miscompiled closures | Semantic golden dumps plus CPython behaviour fixtures |
 | Performance expectations | Perceived failure versus CPython | Publish benchmarks honestly; optimise after correctness |
 | Scope creep toward "just enough Python" | Unmaintainable shortcuts | Roadmap gates, compatibility matrix, ADR discipline |
@@ -373,18 +420,23 @@ implementation must satisfy.
 ## 15. Divergences from CPython
 
 Scute targets CPython-observable behaviour. Where a divergence is deliberate it
-is recorded in `docs/COMPATIBILITY.md` (created when the first divergence
-lands) and referenced from the affected row of
+is recorded in `docs/COMPATIBILITY.md` and referenced from the affected row of
 [LANGUAGE_SUPPORT.md](LANGUAGE_SUPPORT.md). Planned divergences to be resolved
 during implementation:
 
+- the bootstrap supports a small subset; unsupported constructs fail with
+  explicit errors rather than falling back to another executor;
+- integers are 64-bit signed, not arbitrary precision;
+- strings are UTF-8 byte strings initially, not full codepoint sequences;
+- there is no memory reclamation yet;
+- runtime errors terminate the process; there are no exception objects or
+  tracebacks;
 - no GIL and no `threading` until a concurrency model is designed;
-- garbage-collection-driven `__del__` timing instead of refcount timing;
-- `id()` values are Go pointers, not CPython addresses;
+- `id()` values are runtime handles, not CPython addresses;
 - no CPython C-extension ABI;
 - standard library coverage is a compiled subset, not the full CPython library;
-- traceback formatting will match structure (file, line, function, source line)
-  but not byte-for-byte CPython text until proven.
+- native executables are validated only on macOS/arm64 in the bootstrap; the
+  Linux and Windows runtimes are work in progress.
 
 None of these are implemented yet. They are listed so that no future
 implementation accidentally claims otherwise.
@@ -393,11 +445,13 @@ implementation accidentally claims otherwise.
 
 ## 16. References
 
-- [ADR-0001: initial backend](decisions/0001-compilation-target.md)
+- [ADR-0001: initial backend](decisions/0001-compilation-target.md) (superseded by ADR-0007)
 - [ADR-0002: source spans and AST shape](decisions/0002-source-spans-and-ast.md)
 - [ADR-0003: runtime object model and memory](decisions/0003-runtime-object-model.md)
 - [ADR-0004: package layout and dependency direction](decisions/0004-package-layout.md)
 - [ADR-0005: lexer token ranges and CPython tokenize fidelity](decisions/0005-lexer-token-ranges.md)
+- [ADR-0007: native code generation](decisions/0007-native-codegen.md)
+- [Native ABI](NATIVE.md)
 - [Backend evaluation](research/backend-evaluation.md)
 - [Frontend strategies](research/go-frontend-strategies.md)
 - [Runtime design](research/runtime-design.md)

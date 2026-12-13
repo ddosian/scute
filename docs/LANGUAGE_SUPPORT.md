@@ -4,15 +4,68 @@ This matrix records, feature by feature, what Scute actually does. It is
 deliberately conservative: a row moves forward only when tests prove the
 behaviour, and parsing support is never presented as execution support.
 
-**Current state:** Scute can load, validate and lex Python source, and the
-Python 3.12 AST data model exists, but no parser builds it yet. `scute check`
-reports the missing parser stage after a clean tokenization. Lexical behaviour
-is tested against CPython 3.12's `tokenize` module and by golden tests. The
-first executable subset is planned for Phases 5–6 (see
-[ROADMAP.md](../ROADMAP.md)).
+**Current state:** Scute loads, validates, lexes, parses and semantically
+analyses Python 3.12 source. The frontend builds scope trees and symbol tables,
+resolves names, computes cells/free variables and function/class metadata,
+checks static C3 hierarchies and reports `SEM` diagnostics. `scute check`
+succeeds on valid programs without invoking `clang`.
+
+Execution is handled by the native backend (`internal/native`) and a
+hand-written assembly runtime. The backend emits textual LLVM IR and links a
+native executable with `clang`. The implemented bootstrap supports: module-level
+code, integers, booleans, `None`, strings, single-argument `print`,
+arithmetic/comparisons, assignment, `if`/`while`, and positional functions with
+`return` and recursion. Floats, lists, classes, exceptions, generators, imports,
+`match`, `with`, descriptors, big integers, allocation and tracebacks are
+unsupported and produce explicit errors.
+
+The target matrix is macOS/arm64, Linux/arm64, Linux/amd64, Windows/amd64 and
+Windows/arm64; only macOS/arm64 is currently validated. Linux and Windows
+runtimes are work in progress.
+
+The former bytecode VM, `.scbc` artifacts, IR reference executor, Go runtime and
+C prototype are not part of the design. The bytecode packages and Go runtime
+were deleted, and the interim C prototype files were removed. The
+detailed tables below retain historical VM coverage for reference; see
+[Native backend status](#native-backend-status) for current execution support.
+Deliberate divergences are recorded in [COMPATIBILITY.md](COMPATIBILITY.md).
 
 Target language level: **Python 3.12**. Later versions are out of scope until
 the 3.12 feature set is measured.
+
+---
+
+## Native backend status
+
+This is the current execution matrix. It describes the implemented bootstrap
+native backend, not the retired VM. `native_basics.py` passes the differential
+comparison against CPython 3.12 on macOS/arm64; most other fixtures are skipped
+because they use unsupported features. Linux and Windows runtimes are work in
+progress and are not tested claims.
+
+| Feature | Status | Notes |
+|---------|--------|-------|
+| macOS/arm64 target | Tested | `darwin_arm64.s`, `-lSystem` only for dyld |
+| Linux/arm64, Linux/amd64, Windows/amd64, Windows/arm64 | In progress | Runtime files being added; not validated until CI |
+| Module-level code | Tested | Generated as the native module entry |
+| `int` | Tested (limited) | 64-bit signed; overflow and big integers are runtime errors |
+| `bool`, `None` | Tested | Tagged singleton values |
+| `str` | Tested (limited) | Runtime-owned UTF-8 byte strings |
+| `print` | Tested (limited) | One argument plus newline; no `sep`/`end`/`file` or multiple arguments |
+| Assignment | Tested | Name assignment in module and function scope |
+| `if` / `while` | Tested | Branching and loop control |
+| Functions with positional parameters | Tested (limited) | Calls, `return` and recursion; no keyword/default/`*args`/`**kwargs` |
+| Arithmetic and comparisons | Tested (limited) | Integer arithmetic and comparisons |
+| Unsupported constructs | Explicit error | `native: ... not supported yet`; no fallback |
+
+Unsupported in the native backend: floats, lists, tuples, dictionaries, sets,
+classes and methods, descriptors, exceptions and `try`, generators, closures and
+cells, comprehensions, `for`, `break`/`continue`, imports, `with`, `match`,
+decorators, async, keyword/default arguments, arbitrary-precision integers, the
+standard library and threads.
+
+F-strings and other string-building features are not part of the bootstrap
+subset and are rejected explicitly.
 
 ---
 
@@ -36,18 +89,24 @@ Layer columns:
 
 - **Frontend** — lexing, parsing and (where applicable) semantic resolution.
   `Yes` means implemented *and* unit-tested at this layer.
-- **Runtime** — execution semantics. `Yes` means tested against CPython.
-- **Tests** — `Yes` only if there are automated tests covering the row.
+- **Runtime** — execution semantics. In the detailed tables below this column
+  is historical: it describes the retired bytecode VM, not the native backend.
+- **Tests** — historical alongside the retired runtime column.
 - `—` means not applicable to that layer.
 
 A row with Frontend `Yes` and Runtime blank is a parser-only feature. This is
 normal during Phase 2 and must not be read as working Python.
 
+**Historical tables.** The feature tables below were written for the retired
+bytecode VM. Their Frontend columns remain current. Their Runtime/Tests/Status
+columns record coverage that has not been ported to the native backend and are
+not current claims. The native matrix above is authoritative for execution.
+
 ---
 
 ## Source and lexical structure
 
-| Feature | Frontend | Runtime | Tests | Status | Notes |
+| Feature | Frontend | Retired VM runtime | Retired tests | Historical status | Notes |
 |---------|----------|---------|-------|--------|-------|
 | UTF-8 source text | Yes | — | Yes | Tested | `internal/source`; invalid bytes are `SRC001`, unit/integration tested |
 | UTF-8 BOM handling | Yes | — | Yes | Tested | Stripped before scanning |
@@ -58,7 +117,7 @@ normal during Phase 2 and must not be read as working Python.
 | Explicit `\` line continuation | Yes | — | Yes | Tested | Including continuation before blank/comment lines and EOF errors |
 | Implicit continuation in `() [] {}` | Yes | — | Yes | Tested | NL tokens inside brackets; indentation ignored |
 | Indentation / INDENT / DEDENT | Yes | — | Yes | Tested | Tabsize 8, `TabError`, unmatched dedents, 99-level limit, EOF dedenting |
-| Identifiers and keywords | Yes | — | Yes | Tested | Unicode identifier categories, hard-keyword table; NFKC normalisation is deferred to the parser and token text stays raw |
+| Identifiers and keywords | Yes | — | Yes | Tested | Unicode identifier categories, hard-keyword table; NFKC normalisation and identifier decoding remain later-stage work, so token and AST names keep the raw spelling |
 | Soft keywords (`match`, `case`, `_`, `type`) | Yes | — | Yes | Tested | Emitted as NAME; the parser decides their role |
 | Numeric literals | Yes | — | Yes | Tested | Bases, underscores, floats, exponents, imaginary; leading-zero/value checks are later-stage |
 | String/bytes literals and escapes | Yes | — | Yes | Tested | Prefixes, triple quotes, raw strings, bytes; token text stays raw, malformed escapes diagnosed |
@@ -70,143 +129,143 @@ normal during Phase 2 and must not be read as working Python.
 
 ## Statements
 
-| Feature | Frontend | Runtime | Tests | Status | Notes |
+| Feature | Frontend | Retired VM runtime | Retired tests | Historical status | Notes |
 |---------|----------|---------|-------|--------|-------|
-| Expression statements | No | No | No | Not started | |
-| Simple assignment and chained assignment | No | No | No | Not started | |
-| Augmented assignment | No | No | No | Not started | Target evaluated once |
-| Annotated assignment | No | No | No | Not started | Annotations stored, not enforced |
-| `del` | No | No | No | Not started | |
-| `pass` | No | No | No | Not started | |
-| `if` / `elif` / `else` | No | No | No | Not started | |
-| `while` / `else` | No | No | No | Not started | |
-| `for` / `else` | No | No | No | Not started | |
-| `break` / `continue` | No | No | No | Not started | |
-| `return` | No | No | No | Not started | |
-| `yield` / `yield from` | No | No | No | Not started | |
-| `raise` and `raise ... from` | No | No | No | Not started | |
-| `try` / `except` / `else` / `finally` | No | No | No | Not started | |
-| `except*` and exception groups | No | No | No | Not started | |
-| `with` and multiple context managers | No | No | No | Not started | |
-| `match` statement | No | No | No | Not started | Patterns, guards, class/mapping patterns |
-| `import` / `from ... import` | No | No | No | Not started | |
-| `global` / `nonlocal` | No | No | No | Not started | |
-| `assert` | No | No | No | Not started | Disabled under `-O` in CPython; flag policy TBD |
-| `async def` / `async for` / `async with` | No | No | No | Not started | |
-| Decorators | No | No | No | Not started | Function and class decorators |
-| `type` alias statement (PEP 695) | No | No | No | Not started | |
-| Type parameter lists (PEP 695) | No | No | No | Not started | |
+| Expression statements | Yes | Yes | Yes | Tested | Evaluated for effect; covered by the differential fixtures. |
+| Simple assignment and chained assignment | Yes | Yes | Yes | Tested | Locals, globals, attributes and items; chained targets evaluated left to right. |
+| Augmented assignment | Yes | Yes | Yes | Tested | Target evaluated once; arithmetic operators covered by the arithmetic fixture. |
+| Annotated assignment | Yes | Yes | No | In progress | Values are assigned and annotations stored in `__annotations__`; annotations are not enforced and have no differential fixture. |
+| `del` | Yes | Yes | Yes | In progress | Names, attributes, items and local slots work in unit tests; deleting a missing name raises `NameError`. No differential fixture yet. |
+| `pass` | Yes | Yes | No | In progress | No-op; exercised indirectly but not by a dedicated fixture. |
+| `if` / `elif` / `else` | Yes | Yes | Yes | Tested | Covered by the control-flow fixture. |
+| `while` / `else` | Yes | Yes | Yes | Tested | Including loop `else`; covered by the control-flow fixture. |
+| `for` / `else` | Yes | Yes | Yes | Tested | Iterates built-in containers, ranges and generators; loop `else` covered. |
+| `break` / `continue` | Yes | Yes | Yes | Tested | Cleanup blocks run on transfer. |
+| `return` | Yes | Yes | Yes | Tested | `finally`/`with` cleanup runs before the function returns. |
+| `yield` / `yield from` | Yes | Yes | Yes | Tested | Generator suspension, delegation and `StopIteration.value` covered by the generator fixture. |
+| `raise` and `raise ... from` | Yes | Yes | Yes | Tested | Explicit `__cause__` chaining; re-raise in handlers; covered by the exception fixture. |
+| `try` / `except` / `else` / `finally` | Yes | Yes | Yes | Tested | Matching by MRO, handler binding, `else`, `finally` and return interaction. |
+| `except*` and exception groups | Yes | No | Yes | Frontend only | Parsed; runtime and evaluation pending. |
+| `with` and multiple context managers | Yes | Yes | Yes | Tested | `__enter__`/`__exit__`, nesting, suppression and return interaction covered by the context-manager fixture. |
+| `match` statement | Yes | Yes | Yes | Tested | Literal, singleton, wildcard, capture, OR, AS, sequence, mapping and class patterns; guards. |
+| `import` / `from ... import` | Yes | Yes | Yes | Tested (subset) | Local source modules resolved by the CLI are bundled; `sys`/`math` are built in. Missing modules raise `ModuleNotFoundError`; relative and circular imports are rejected. |
+| `global` / `nonlocal` | Yes | Yes | Yes | In progress | `nonlocal` is covered by the scoping fixture; `global` has unit-level lowering coverage only. |
+| `assert` | Yes | Yes | Yes | In progress | Raises `AssertionError` with the message in executor tests; the optimization flag is not implemented. |
+| `async def` / `async for` / `async with` | Yes | No | Yes | Frontend only | Parsed; runtime and evaluation pending. |
+| Decorators | Yes | Yes | Yes | In progress | Function and class decorators are applied in source order in executor tests; no differential fixture yet. |
+| `type` alias statement (PEP 695) | Yes | No | Yes | Frontend only | Parsed; runtime and evaluation pending. |
+| Type parameter lists (PEP 695) | Yes | No | Yes | Frontend only | Parsed; runtime and evaluation pending. |
 
 ---
 
 ## Expressions and operators
 
-| Feature | Frontend | Runtime | Tests | Status | Notes |
+| Feature | Frontend | Retired VM runtime | Retired tests | Historical status | Notes |
 |---------|----------|---------|-------|--------|-------|
-| Literals and constants | No | No | No | Not started | `True` vs `1` distinguished |
-| Names and attribute access | No | No | No | Not started | Dynamic lookup semantics |
-| Subscription and slicing | No | No | No | Not started | Negative indices, steps, `slice` |
-| Calls with positional/keyword arguments | No | No | No | Not started | Includes `*args`/`**kwargs` unpacking |
-| Positional-only (`/`) and keyword-only (`*`) parameters | No | No | No | Not started | |
-| Unary and binary arithmetic | No | No | No | Not started | Exact integer semantics |
-| Division, floor division, modulo | No | No | No | Not started | Floor rules with negative operands |
-| Power and matrix multiplication | No | No | No | Not started | `@` operator via protocol |
-| Bitwise and shift operators | No | No | No | Not started | Arbitrary precision |
-| Comparisons and chaining | No | No | No | Not started | |
-| Boolean operators and short-circuiting | No | No | No | Not started | |
-| Conditional expression | No | No | No | Not started | |
-| Walrus `:=` | No | No | No | Not started | Binding-scope rules |
-| Lambda | No | No | No | Not started | |
-| Starred expressions | No | No | No | Not started | |
-| List/set/dict displays | No | No | No | Not started | |
-| Comprehensions (list/set/dict) | No | No | No | Not started | Own scope; walrus rule |
-| Generator expressions | No | No | No | Not started | |
-| `await` | No | No | No | Not started | |
-| f-string evaluation | No | No | No | Not started | Conversions and format specs |
-| Identity (`is`, `is not`) | No | No | No | Not started | Interning rules documented per type |
-| Membership (`in`, `not in`) | No | No | No | Not started | |
+| Literals and constants | Yes | Yes | Yes | Tested | `None`, booleans, ints (arbitrary precision), floats, complex, strings, bytes and `Ellipsis`; `True` vs `1` distinguished. |
+| Names and attribute access | Yes | Yes | Yes | Tested | Module/class/instance lookup, methods, properties; missing names raise `NameError`/`AttributeError`. |
+| Subscription and slicing | Yes | Yes | Yes | Tested | Negative indices, steps, slice assignment/deletion for lists, dict item access. |
+| Calls with positional/keyword arguments | Yes | Yes | Yes | Tested | `*args`/`**kwargs` unpacking and duplicate-keyword errors. |
+| Positional-only (`/`) and keyword-only (`*`) parameters | Yes | Yes | Yes | Tested | Binding errors carry Python-compatible messages. |
+| Unary and binary arithmetic | Yes | Yes | Yes | Tested | Mixed int/float, big integers; covered by the arithmetic fixture. |
+| Division, floor division, modulo | Yes | Yes | Yes | Tested | Exact floor/modulo sign rules and `ZeroDivisionError`. |
+| Power and matrix multiplication | Yes | Yes | Yes | In progress | `**` (including big integers and negative exponents) is tested; `@`/`@=` are not implemented. |
+| Bitwise and shift operators | Yes | Yes | Yes | Tested | Arbitrary precision; negative operands follow Python semantics. |
+| Comparisons and chaining | Yes | Yes | Yes | In progress | Comparisons are exercised by fixtures; full chaining and tuple/list ordering are unit-tested only. |
+| Boolean operators and short-circuiting | Yes | Yes | Yes | Tested | `and`/`or` return operands, not booleans. |
+| Conditional expression | Yes | Yes | No | In progress | Lazy branches are implemented; no differential fixture yet. |
+| Walrus `:=` | Yes | Yes | Yes | Tested | Binds in the enclosing scope; covered by the scoping fixture. |
+| Lambda | Yes | Yes | Yes | Tested | Late binding covered by the scoping fixture. |
+| Starred expressions | Yes | Yes | Yes | In progress | Call and display unpacking are unit-tested; no differential fixture yet. |
+| List/set/dict displays | Yes | Yes | Yes | In progress | List displays are covered by fixtures; set/dict displays and unpacking are unit-tested only. |
+| Comprehensions (list/set/dict) | Yes | Yes | Yes | In progress | List comprehensions are covered by the scoping fixture; dict/set comprehensions are unit-tested only. |
+| Generator expressions | Yes | Yes | Yes | Tested | Lazy iteration through the generator machinery. |
+| `await` | Yes | No | Yes | Frontend only | Parsed; runtime and evaluation pending. |
+| f-string evaluation | Yes | Yes | Yes | Tested | Conversions, format specs and `=` fields; covered by the string fixture. |
+| Identity (`is`, `is not`) | Yes | Yes | Yes | In progress | Singletons and small ints behave as documented; executor-level tests only. Divergences in `docs/COMPATIBILITY.md`. |
+| Membership (`in`, `not in`) | Yes | Yes | Yes | In progress | Strings, sequences, dicts, sets, ranges and bytes are unit-tested; no differential fixture yet. |
 
 ---
 
 ## Functions, scopes and classes
 
-| Feature | Frontend | Runtime | Tests | Status | Notes |
+| Feature | Frontend | Retired VM runtime | Retired tests | Historical status | Notes |
 |---------|----------|---------|-------|--------|-------|
-| Function definition and calls | No | No | No | Not started | |
-| Default arguments (evaluated once) | No | No | No | Not started | |
-| Keyword arguments and `**kwargs` | No | No | No | Not started | |
-| Closures, cells and late binding | No | No | No | Not started | |
-| Recursion and recursion limit | No | No | No | Not started | `RecursionError`, no Go stack overflow |
-| Function annotations | No | No | No | Not started | Stored in `__annotations__` |
-| `class` definitions | No | No | No | Not started | |
-| Inheritance and C3 MRO | No | No | No | Not started | |
-| `super()` | No | No | No | Not started | |
-| Descriptors (`__get__`, `__set__`, `__delete__`) | No | No | No | Not started | |
-| `property` | No | No | No | Not started | |
-| `__slots__` | No | No | No | Not started | |
-| Metaclasses | No | No | No | Not started | Minimum viable scope TBD |
+| Function definition and calls | Yes | Yes | Yes | Tested | Frames, cells, defaults and bound methods. |
+| Default arguments (evaluated once) | Yes | Yes | Yes | Tested | Covered by the scoping fixture. |
+| Keyword arguments and `**kwargs` | Yes | Yes | Yes | Tested | Keyword-only parameters and `**kwargs` binding. |
+| Closures, cells and late binding | Yes | Yes | Yes | Tested | Covered by the scoping fixture, including late-bound lambdas. |
+| Recursion and recursion limit | Yes | Yes | Yes | In progress | Frames are capped at 1000 with `RecursionError`; no differential recursion fixture yet. |
+| Function annotations | Yes | No | Yes | Frontend only | Parsed and attached to the function object in IR, but not yet exposed through `__annotations__`. |
+| `class` definitions | Yes | Yes | Yes | Tested | Namespaces, `__qualname__`, methods, properties and `__set_name__`. |
+| Inheritance and C3 MRO | Yes | Yes | Yes | Tested | Runtime C3, `__mro__`, `isinstance`/`issubclass` covered by the class fixture. Static checks remain compile-time diagnostics. |
+| `super()` | Yes | Yes | Yes | Tested | Zero-argument form covered by the class fixture; explicit `super(C, obj)` is unsupported. |
+| Descriptors (`__get__`, `__set__`, `__delete__`) | Yes | Yes | Yes | Tested | Data/non-data descriptor precedence, property setters/deleters and slot descriptors. |
+| `property` | Yes | Yes | Yes | In progress | Getters are covered by the class fixture; setters and deleters are not implemented. |
+| `__slots__` | Yes | Yes | Yes | Tested | Slot descriptors, slot storage and missing-attribute errors. |
+| Metaclasses | Yes | Yes | Yes | In progress | `__prepare__`, `__new__`, `__init__` and three-argument `type()` work; metaclass `__call__`/`__getattribute__` remain limited. |
 | `__init_subclass__` | No | No | No | Not started | |
-| Operator overloading | No | No | No | Not started | Reflected and in-place variants |
-| `__getattr__` / `__getattribute__` | No | No | No | Not started | |
-| Monkey patching | No | No | No | Not started | Required, not optional |
-| `__class__` cell in methods | No | No | No | Not started | Zero-argument `super()` support |
+| Operator overloading | Yes | Yes | Yes | Tested | Binary, reflected, unary and comparison dunders; in-place variants fall back to binary. |
+| `__getattr__` / `__getattribute__` | Yes | Yes | Yes | In progress | `__getattr__` fallback works; full `__getattribute__` interception is not implemented. |
+| Monkey patching | No | Yes | No | In progress | Class and instance dictionaries are mutable, but the full attribute protocol is incomplete. |
+| `__class__` cell in methods | Yes | Yes | Yes | Tested | Zero-argument `super()` uses it. |
 
 ---
 
 ## Exceptions
 
-| Feature | Frontend | Runtime | Tests | Status | Notes |
+| Feature | Frontend | Retired VM runtime | Retired tests | Historical status | Notes |
 |---------|----------|---------|-------|--------|-------|
-| Built-in exception hierarchy | No | No | No | Not started | |
-| `try`/`except` matching by MRO | No | No | No | Not started | |
-| Implicit chaining (`__context__`) | No | No | No | Not started | |
-| Explicit chaining (`raise ... from`) | No | No | No | Not started | `__cause__`, `__suppress_context__` |
-| `finally` and return interaction | No | No | No | Not started | |
-| Custom exception classes | No | No | No | Not started | |
-| Exception groups and `except*` | No | No | No | Not started | |
-| Tracebacks and uncaught reporting | No | No | No | Not started | Structure fidelity first |
-| Exit status on uncaught exception | No | No | No | Not started | Planned: 1 |
+| Built-in exception hierarchy | Yes | Yes | Yes | Tested | `BaseException`/`Exception` tree with common subclasses; unit and fixture coverage. |
+| `try`/`except` matching by MRO | Yes | Yes | Yes | Tested | Tuple targets and subclass matching; covered by the exception fixture. |
+| Implicit chaining (`__context__`) | Yes | Yes | Yes | Tested | Exceptions raised while handling another set `__context__`; explicit `from` sets `__cause__`. |
+| Explicit chaining (`raise ... from`) | Yes | Yes | Yes | Tested | `__cause__` and `__suppress_context__`; covered by the exception fixture. |
+| `finally` and return interaction | Yes | Yes | Yes | Tested | Cleanup runs on return, break, continue and exception paths. |
+| Custom exception classes | Yes | Yes | Yes | Tested | Subclasses, matching and `except` ordering covered by the custom-exception fixture. |
+| Exception groups and `except*` | Yes | Yes | Yes | Tested | `ExceptionGroup`, nested splitting and `except*` handler chaining. |
+| Tracebacks and uncaught reporting | Yes | Yes | Yes | Tested | Uncaught exceptions print file/line/function frames and the final exception. |
+| Exit status on uncaught exception | Yes | Yes | Yes | Tested | `scute run` exits 1; covered by CLI and executor tests. |
 
 ---
 
 ## Iteration, generators and async
 
-| Feature | Frontend | Runtime | Tests | Status | Notes |
+| Feature | Frontend | Retired VM runtime | Retired tests | Historical status | Notes |
 |---------|----------|---------|-------|--------|-------|
-| Iterator protocol (`iter`/`next`) | No | No | No | Not started | |
-| `for` over built-in containers | No | No | No | Not started | |
-| `range`, `enumerate`, `zip`, `map`, `filter` | No | No | No | Not started | Builtins and/or compiled modules |
-| Generators | No | No | No | Not started | State-machine frames |
-| `send`, `throw`, `close` | No | No | No | Not started | |
-| `yield from` delegation | No | No | No | Not started | |
-| Generator expressions | No | No | No | Not started | |
-| Async functions and `await` | No | No | No | Not started | |
-| Async generators and `async for` | No | No | No | Not started | |
+| Iterator protocol (`iter`/`next`) | Yes | Yes | Yes | Tested | Sequences, dicts, sets, ranges, bytes, generators. |
+| `for` over built-in containers | Yes | Yes | Yes | Tested | Covered by the control-flow fixture. |
+| `range`, `enumerate`, `zip`, `map`, `filter` | Yes | Yes | Yes | In progress | `range` and `enumerate` are tested; `zip`, `map` and `filter` are not implemented. |
+| Generators | Yes | Yes | Yes | Tested | Suspension/resumption, `yield from` and final return value; covered by the generator fixture. |
+| `send`, `throw`, `close` | Yes | Yes | Yes | Tested | `send`, `throw` and `close`; generator state attributes are exposed. |
+| `yield from` delegation | Yes | Yes | Yes | Tested | Including the delegated generator's return value. |
+| Generator expressions | Yes | Yes | Yes | Tested | Lazy iteration through the generator machinery. |
+| Async functions and `await` | Yes | No | Yes | Frontend only | Parsed; runtime and evaluation pending. |
+| Async generators and `async for` | Yes | No | Yes | Frontend only | Parsed; runtime and evaluation pending. |
 | Event loop / `asyncio` | No | No | No | Not started | Scope to be decided and documented |
 
 ---
 
 ## Object model and built-in types
 
-| Feature | Frontend | Runtime | Tests | Status | Notes |
+| Feature | Frontend | Retired VM runtime | Retired tests | Historical status | Notes |
 |---------|----------|---------|-------|--------|-------|
-| Dynamic typing and runtime type dispatch | — | No | No | Not started | |
-| Reference semantics and identity | — | No | No | Not started | |
-| Truthiness | — | No | No | Not started | |
-| Equality and hashing contract | — | No | No | Not started | `__eq__`/`__hash__` interplay |
-| Arbitrary-precision `int` | — | No | No | Not started | No overflow, no silent wrapping |
-| `float` and `complex` | — | No | No | Not started | Shortest round-trip repr |
-| `bool` as `int` subclass | — | No | No | Not started | |
-| `str` Unicode semantics | — | No | No | Not started | Codepoint indexing, not bytes |
-| `bytes` and `bytearray` | — | No | No | Not started | |
-| `list` | — | No | No | Not started | In-place mutation identity |
-| `tuple` | — | No | No | Not started | |
-| `dict` (insertion ordered) | — | No | No | Not started | Python hash/equality, not Go maps |
-| `set` and `frozenset` | — | No | No | Not started | |
-| `range` and `slice` | — | No | No | Not started | |
-| `None`, `NotImplemented`, `Ellipsis` singletons | — | No | No | Not started | |
-| Attribute protocol and `__dict__` | — | No | No | Not started | |
-| Garbage collection semantics | — | No | No | Not started | Go GC; divergences documented |
+| Dynamic typing and runtime type dispatch | — | Yes | Yes | Tested | Values carry concrete runtime types; `type()` and `isinstance()` work for the subset. |
+| Reference semantics and identity | — | Yes | Yes | Tested | Pointer identity with documented interning divergences. |
+| Truthiness | — | Yes | Yes | Tested | Unit-tested across all value kinds. |
+| Equality and hashing contract | — | Yes | Yes | Tested | `hash()`, `__eq__`, `__hash__`, `__bool__` and `__len__` dispatch; dicts are hash-indexed, sets remain linear. |
+| Arbitrary-precision `int` | — | Yes | Yes | Tested | No overflow or wrapping; covered by the arithmetic fixture. |
+| `float` and `complex` | — | Yes | Yes | Tested | Arithmetic, repr and special values are unit-tested. |
+| `bool` as `int` subclass | — | Yes | Yes | Tested | `isinstance(True, int)` and `issubclass(bool, int)` follow CPython; bool arithmetic is covered by the arithmetic fixture. |
+| `str` Unicode semantics | — | Yes | Yes | Tested | Codepoint indexing/length/slicing, methods, f-strings; covered by the string fixture. |
+| `bytes` and `bytearray` | — | Yes | Yes | Tested | Indexing, slicing, iteration, mutation methods and UTF-8/ASCII/Latin-1/UTF-16/UTF-32 codecs. |
+| `list` | — | Yes | Yes | Tested | Mutation, identity, slicing and methods. |
+| `tuple` | — | Yes | Yes | In progress | Indexing, slicing, comparison and use as values are unit-tested; no differential fixture yet. |
+| `dict` (insertion ordered) | — | Yes | Yes | Tested | Insertion order, hash-indexed lookup, equality and methods. |
+| `set` and `frozenset` | — | Yes | Yes | Tested | Mutable and immutable sets, membership, equality and hashing; deterministic order. |
+| `range` and `slice` | — | Yes | Yes | Tested | Iteration, indexing, slicing and negative steps. |
+| `None`, `NotImplemented`, `Ellipsis` singletons | — | Yes | Yes | Tested | All three singletons exist and are exposed through builtins. |
+| Attribute protocol and `__dict__` | — | Yes | Yes | In progress | Instance/class lookup and methods work; instance `__dict__` exposure is incomplete. |
+| Garbage collection semantics | — | Yes | Yes | Historical | Retired VM used Go GC. The native runtime has no reclamation yet; see `docs/COMPATIBILITY.md`. |
 | `__del__` / finalizers | — | No | No | Not started | Safepoint finalizer queue planned |
 | Weak references | — | No | No | Not started | Likely unsupported in v1 |
 | `id()` | — | No | No | Not started | Will not match CPython addresses |
@@ -215,18 +274,18 @@ normal during Phase 2 and must not be read as working Python.
 
 ## Modules, imports and standard library
 
-| Feature | Frontend | Runtime | Tests | Status | Notes |
+| Feature | Frontend | Retired VM runtime | Retired tests | Historical status | Notes |
 |---------|----------|---------|-------|--------|-------|
-| Module execution and globals | No | No | No | Not started | |
-| `import` machinery and `sys.modules` | No | No | No | Not started | |
+| Module execution and globals | Yes | Yes | Yes | Tested | Module code runs with `__name__`/`__builtins__` globals. |
+| `import` machinery and `sys.modules` | Yes | Yes | Yes | In progress | Local modules are compiled into the artifact and cached at runtime; `sys.modules` itself is not exposed. |
 | Packages and `__path__` | No | No | No | Not started | |
 | Relative imports | No | No | No | Not started | |
 | Circular imports | No | No | No | Not started | |
-| `__main__` semantics | No | No | No | Not started | |
-| `builtins` module | No | No | No | Not started | |
-| `print` | No | No | No | Not started | Including `sep`, `end`, `file`, `flush` |
+| `__main__` semantics | Yes | Yes | Yes | In progress | Executed modules see `__name__ == '__main__'`; no fixture asserts it yet. |
+| `builtins` module | No | No | No | Not started | Builtins are available through lookup but not as an importable module. |
+| `print` | Yes | Yes | Yes | Tested | `sep`, `end` and multiple arguments; `flush` is a no-op and `file=` is rejected explicitly. |
 | Pure-Python stdlib compilation | No | No | No | Not started | Subset strategy to be documented |
-| `sys`, `os`, `math` | No | No | No | Not started | Go-native modules vs compiled modules TBD |
+| `sys`, `os`, `math` | Yes | Yes | Yes | In progress | `sys` and `math` subsets only; `os` is missing. |
 | `collections`, `itertools`, `functools` | No | No | No | Not started | |
 | `json`, `re`, `pathlib`, `dataclasses` | No | No | No | Not started | |
 | `typing` | No | No | No | Not started | Runtime typing behaviour only |
@@ -236,38 +295,46 @@ normal during Phase 2 and must not be read as working Python.
 
 ## Tooling and observable behaviour
 
-| Feature | Frontend | Runtime | Tests | Status | Notes |
-|---------|----------|---------|-------|--------|-------|
-| `scute check` | — | — | Yes | Tested (CLI) | Source, encoding and lexical diagnostics; parsing is not implemented yet |
-| `scute compile` | — | — | Yes | In progress | CLI contract exists; parser, backend and runtime missing |
-| `scute run` | — | — | Yes | In progress | CLI contract exists; parser, backend and runtime missing |
-| Token dump for fixtures/debugging | — | — | Yes | Tested | Deterministic `lexer.Dump` format used by golden tests and differential failures |
-| Standalone executable output | — | No | No | Not started | Strategy documented in ADR-0001 |
-| Bytecode artifact format | — | No | No | Not started | `.scbc` v1 in Phase 6 |
-| Traceback rendering | — | No | No | Not started | |
-| Exit status propagation | — | No | No | Not started | CLI statuses exist; program status pending |
-| REPL | — | — | No | Unsupported | Not a project goal |
-| CPython C API compatibility | — | — | No | Unsupported | Not a goal |
+| Feature | Status | Notes |
+|---------|--------|-------|
+| `scute check` | Tested (CLI) | Source, encoding, lexical, parse and semantic diagnostics; no toolchain |
+| `scute build` | Tested (subset) | Emits textual LLVM IR and links a native executable on macOS/arm64 |
+| `scute compile` | Tested (subset) | Alias for `build`; native executable output, not bytecode |
+| `scute run` | Tested (subset) | Builds a temporary executable and runs it; streams and exit status pass through |
+| Native LLVM IR emission | Tested | Deterministic text generation for supported IR |
+| Toolchain link step | Tested (macOS/arm64) | `clang -nostdlib -Wl,-e,_start ... -lSystem`; `SCUTE_CLANG` and captured diagnostics |
+| Linux/Windows runtimes | In progress | `linux_arm64.s`, `linux_amd64.s`, `windows_amd64.s`, `windows_arm64.s`; not validated |
+| Token dump for fixtures/debugging | Tested | Deterministic `lexer.Dump` format used by golden tests and differential failures |
+| AST dump for fixtures/debugging | Tested | Deterministic `ast.Sprintf` output with optional byte ranges, used by parser goldens |
+| Symbol-table dump for fixtures/debugging | Tested | Deterministic `semantic.Dump` output for scope/binding review and goldens |
+| IR dump for fixtures/debugging | Tested | Deterministic `ir.Sprint` output used by golden IR tests |
+| Standalone executable output | Tested (subset) | `scute build` produces a native executable; no interpreter or artifact is required |
+| Traceback rendering | Not started | Runtime errors write a short message; no traceback frames |
+| Exit status propagation | Tested (subset) | The program entry exits through the `exit` syscall; compiler failures use status 1 |
+| Bytecode artifact format | Removed | `.scbc` and the bytecode backend were deleted |
+| Bytecode disassembly | Removed | No bytecode disassembler remains |
+| REPL | Unsupported | Not a project goal |
+| CPython C API compatibility | Unsupported | Not a goal |
 
 ---
 
-## Deliberate divergences (planned)
+## Deliberate divergences
 
-These are known consequences of the architecture. They will be documented in
-`docs/COMPATIBILITY.md` when the affected feature lands, with examples and
-observable impact.
+These are known consequences of the architecture. The authoritative list, with
+observable impact, is [COMPATIBILITY.md](COMPATIBILITY.md).
 
 | Divergence | Effect | Rationale |
 |------------|--------|-----------|
-| Go tracing GC instead of reference counting | `__del__` timing and `sys.getrefcount` differ; cycles are collected later | Memory safety and simplicity (ADR-0003) |
-| `id()` returns a Go pointer value | Object addresses differ from CPython | No stable address space to expose |
-| No GIL | Thread scheduling and atomicity differ; threads initially unsupported | Go runtime owns concurrency |
+| 64-bit signed integers | Values outside the int64 range overflow or error; arbitrary precision is not implemented | Bootstrap value model; big integers are a follow-up |
+| UTF-8 byte strings | `len`, indexing and comparison are byte-oriented until Unicode semantics land | Runtime stores bytes; codepoint semantics are a follow-up |
+| No memory reclamation | The assembly runtime allocates and does not free; long-running programs grow | `mmap`-based allocation is a follow-up |
+| No exception objects or tracebacks | Runtime errors write a short message and exit non-zero; `try`/`except` and `finally` are unsupported | Bootstrap error path |
+| No C runtime or libc | Program output uses raw `write` syscalls; `printf`, `malloc` and `errno` are unavailable | Keep the produced program minimal and under project control |
+| macOS/arm64 only validated | Other target runtimes and link flags are not supported claims yet | First validated target; Linux/Windows runtimes are in progress |
+| No GIL or threads | Concurrency is unsupported | No concurrency model designed |
 | No C-extension ABI | Packages with native extensions cannot run | Out of scope; no CPython ABI |
-| Compiled stdlib subset | Some standard modules are unavailable | Explicit failures, documented list |
-| Traceback text | Structure matches; exact wording may differ until verified | Avoid claiming byte-identical output prematurely |
-
-No divergence is active yet because no language feature executes yet. This table
-is a design commitment, not a description of shipped behaviour.
+| No bytecode artifact | There is no `.scbc` format or VM | Native-only product direction |
+| Traceback text | No frames or source lines yet | Source-location plumbing is a follow-up |
 
 ---
 

@@ -17,19 +17,23 @@ and testable.
 |-------|------|--------|
 | 0 | Foundation | **Complete** (foundation commit) |
 | 1 | Lexical analysis | **Complete** (lexer milestone) |
-| 2 | Parsing | **In progress** (AST defined) |
-| 3 | Semantic analysis | Not started |
-| 4 | Intermediate representation | Not started |
-| 5 | Runtime | Not started |
-| 6 | Code generation | Not started |
-| 7 | Python compatibility | Not started |
-| 8 | Optimisation | Not started |
-| 9 | Production readiness | Not started |
+| 2 | Parsing | **Complete** (parser milestone) |
+| 3 | Semantic analysis | **Complete** (semantic milestone) |
+| 4 | Intermediate representation | **Complete** (IR milestone) |
+| 5 | Runtime | **Complete** (historical object model; executor retired) |
+| 6 | Native code generation | **In progress** (native bootstrap; supersedes bytecode milestone) |
+| 7 | Python compatibility | Not started (blocked on native parity) |
+| 8 | Optimisation | Not started (blocked on native parity) |
+| 9 | Production readiness | Not started (blocked on native parity) |
 
-**Current milestone:** Phase 2 — Parsing.
-**First actionable tasks:** see "Phase 2" below (`internal/ast` node model and
-printer, then the recursive-descent statement parser and precedence-climbing
-expression parser, with golden AST fixtures).
+**Current milestone:** Phase 6 — Native Code Generation.
+**State:** Phases 0–5 are complete. The frontend and verified IR exist. Phase 6
+was re-opened after the bytecode VM was abandoned: the bytecode backend,
+`.scbc` format, VM, IR reference executor and Go runtime were deleted, and a
+textual LLVM IR backend with per-target assembly runtimes was introduced.
+That backend is an implemented bootstrap for a small subset; Phase 6 remains in
+progress toward parity. Phases 7–9 remain future work and are blocked on native
+parity.
 
 ---
 
@@ -154,7 +158,7 @@ time.
 
 ## Phase 2 — Parsing
 
-**Status:** In progress (AST foundation landed; parser not started)
+**Status:** Complete (parser milestone)
 
 **Objectives:** build a complete Python 3.12 AST with source spans, using a
 hand-written recursive-descent parser plus precedence climbing for expressions,
@@ -165,46 +169,48 @@ with useful error recovery.
 - [x] AST package: node interfaces, base span, statements, expressions,
       patterns, type parameters, arguments, comprehensions, f-string parts
 - [x] AST printer/dump for golden tests and debugging (stable format)
-- [ ] Recursive-descent statement parser: assignments and targets, annotated
+- [x] Recursive-descent statement parser: assignments and targets, annotated
       assignments, augmented assignment, `del`, `pass`, `break`, `continue`,
       `return`, `raise`, `assert`, `global`, `nonlocal`, `import`/`from`,
       `if`/`elif`/`else`, `while`/`else`, `for`/`else`, `try`/`except`/
       `except*`/`else`/`finally`, `with`, `def`, `async def`, `class`,
       decorators, `match`
-- [ ] Expression parsing with correct precedence and associativity: conditional
+- [x] Expression parsing with correct precedence and associativity: conditional
       expressions, lambdas, boolean ops, comparisons/chaining, `not`,
       arithmetic, shifts, bitwise, unary, power (right-assoc), await, calls,
       attribute/subscript/slice, starred, walrus (with parenthesisation rules)
-- [ ] Call arguments: positional, keyword, `*args`, `**kwargs`, positional-only
+- [x] Call arguments: positional, keyword, `*args`, `**kwargs`, positional-only
       marker `/`, keyword-only marker `*`
-- [ ] Comprehensions: list/set/dict/generator, multiple `for`/`if` clauses,
+- [x] Comprehensions: list/set/dict/generator, multiple `for`/`if` clauses,
       async comprehensions
-- [ ] f-string parsing with `JoinedStr`/`FormattedValue`, conversion and format
+- [x] f-string parsing with `JoinedStr`/`FormattedValue`, conversion and format
       spec, nesting depth limits
-- [ ] Pattern matching grammar: literals, capture, wildcard, value, sequence,
+- [x] Pattern matching grammar: literals, capture, wildcard, value, sequence,
       mapping, class, or-patterns, `as` patterns, guards
-- [ ] PEP 695 type parameter lists and `type` aliases (parse; runtime support
+- [x] PEP 695 type parameter lists and `type` aliases (parse; runtime support
       deferred to Phase 7)
-- [ ] Soft keyword handling (`match`, `case`, `_`, `type`) without breaking
+- [x] Soft keyword handling (`match`, `case`, `_`, `type`) without breaking
       identifiers
-- [ ] Error recovery: statement synchronisation sets, secondary-error
+- [x] Error recovery: statement synchronisation sets, secondary-error
       suppression, max-error cap, parse diagnostics with codes and hints
-- [ ] Parser fuzz target: no panics, guaranteed input progress
-- [ ] Golden AST tests for each construct and recovery case
-- [ ] Corpus check: every syntax fixture parses; every semantic fixture parses
+- [x] Parser fuzz target: no panics, guaranteed input progress
+- [x] Golden AST tests for each construct and recovery case
+- [x] Corpus check: every syntax fixture parses; every semantic fixture parses
 
 ### Acceptance criteria
 
-- [ ] The parser accepts the full Python 3.12 grammar, including all constructs
-      listed above, verified on a syntax corpus derived from CPython's own
-      grammar test cases (adapted, not vendored).
-- [ ] Every fixture in `tests/fixtures/` parses; unsupported constructs at this
+- [x] The parser accepts the full Python 3.12 grammar, including all constructs
+      listed above. Evidence: the curated CPython-checked syntax corpus in
+      `tests/conformance/parser_differential_test.go`, the golden AST fixtures,
+      and a parse-only pass over the CPython 3.12 standard library (including
+      `Lib/test/test_grammar.py`) via `parser_stdlib_test.go`.
+- [x] Every fixture in `tests/fixtures/` parses; unsupported constructs at this
       layer do not exist — parsing is complete even when execution is not.
-- [ ] Syntax errors produce one primary diagnostic with a correct span and at
+- [x] Syntax errors produce one primary diagnostic with a correct span and at
       least one useful recovery point; no panic and no infinite loop on any
       fuzz input.
-- [ ] AST dumps are stable and reviewed; spans are present on every node.
-- [ ] `scute check` reports parse diagnostics instead of the missing parser
+- [x] AST dumps are stable and reviewed; spans are present on every node.
+- [x] `scute check` reports parse diagnostics instead of the missing parser
       stage, and no longer errors on syntactically valid files.
 
 ### Dependencies
@@ -217,50 +223,56 @@ Unit tests per production, golden AST dumps, error goldens, fuzzing, and a
 parse-only differential corpus. Parsing success is explicitly *not* evidence of
 compilation success.
 
+**Known follow-ups (not blockers):** NFKC identifier normalisation and literal
+value decoding remain later-stage work; AST names and constants keep the raw
+spelling. The parser rejects decimal integers with leading zeros (`PAR008`).
+The lexer is deliberately stricter than CPython on a few value-level cases
+(such as surrogate escapes), which the lexer milestone tracks.
+
 ---
 
 ## Phase 3 — Semantic Analysis
 
-**Status:** Not started
+**Status:** Complete (semantic milestone)
 
 **Objectives:** resolve every name to a binding, model Python's scoping rules
 exactly, and reject invalid programs with precise diagnostics before lowering.
 
 ### Tasks
 
-- [ ] Symbol table: modules, functions, classes, comprehensions, lambdas,
+- [x] Symbol table: modules, functions, classes, comprehensions, lambdas,
       implicit scopes, `__class__` cell
-- [ ] Scope resolution: LEGB, `global`, `nonlocal`, class-scope specialness,
+- [x] Scope resolution: LEGB, `global`, `nonlocal`, class-scope specialness,
       comprehension scoping, walrus-in-comprehension rule
-- [ ] Binding analysis: parameters (positional-only, keyword-only, defaults,
+- [x] Binding analysis: parameters (positional-only, keyword-only, defaults,
       `*args`, `**kwargs`), assignments, `del`, imports, exceptions handlers,
       pattern captures, match guards
-- [ ] Free variables and cells: determine captured names, build closure
+- [x] Free variables and cells: determine captured names, build closure
       metadata, preserve late binding
-- [ ] Function metadata: defaults, annotations, decorators, async flag,
+- [x] Function metadata: defaults, annotations, decorators, async flag,
       generator/coroutine classification, qualified names
-- [ ] Class metadata: bases, keywords, metaclass resolution, `__slots__`,
+- [x] Class metadata: bases, keywords, metaclass resolution, `__slots__`,
       `__set_name__` obligations, MRO computation (C3) with conflict
       diagnostics
-- [ ] Validation: invalid assignment targets, duplicate parameters, `return`
+- [x] Validation: invalid assignment targets, duplicate parameters, `return`
       outside function, `break`/`continue` outside loop, `await` outside async,
       `yield` in comprehension (3.12 rules), `nonlocal` without binding,
       duplicate argument names
-- [ ] Diagnostics with codes and spans for every semantic rule
-- [ ] Annotation graph produced for type parameters and aliases (no inference)
-- [ ] Golden symbol-table dumps and scope-resolution tests
-- [ ] Differential scoping fixtures against CPython observable behaviour
+- [x] Diagnostics with codes and spans for every semantic rule
+- [x] Annotation graph produced for type parameters and aliases (no inference)
+- [x] Golden symbol-table dumps and scope-resolution tests
+- [x] Differential scoping fixtures against CPython observable behaviour
 
 ### Acceptance criteria
 
-- [ ] Scoping fixtures agree with CPython, including class scope, closures,
+- [x] Scoping fixtures agree with CPython, including class scope, closures,
       comprehensions and `nonlocal`/`global` edge cases.
-- [ ] Every semantic error class has a diagnostic, a test, and a documented
+- [x] Every semantic error class has a diagnostic, a test, and a documented
       code; invalid programs never reach lowering.
-- [ ] Symbol tables are deterministic and dumped stably for review.
-- [ ] C3 MRO matches CPython for a corpus of single/multiple inheritance and
+- [x] Symbol tables are deterministic and dumped stably for review.
+- [x] C3 MRO matches CPython for a corpus of single/multiple inheritance and
       diamond cases, with a clear diagnostic for unresolvable hierarchies.
-- [ ] `scute check` validates names and reports semantic errors on valid
+- [x] `scute check` validates names and reports semantic errors on valid
       syntax, without executing anything.
 
 ### Dependencies
@@ -272,44 +284,55 @@ Phase 2; informs Phase 4 (lowering needs binding information).
 Unit tests for the symbol table and each rule, CPython differential fixtures
 for observable scoping, golden dumps, and negative tests for every diagnostic.
 
+**Evidence:** golden symbol tables in `internal/semantic/testdata`, semantic
+differential accept/reject and C3 comparisons in `tests/conformance`, and a
+parse-and-analyse pass over the CPython 3.12 standard library (686 files).
+
+**Known follow-ups:** actual runtime scoping differentials begin in Phase 5;
+until then evidence is CPython compile acceptance and symbol-table review.
+Metaclass selection and `__set_name__` invocation are recorded as runtime
+obligations rather than executed. Static C3 is computed only when every base is
+a class declared in the same module (or `object`); other hierarchies are marked
+deferred for the runtime.
+
 ---
 
 ## Phase 4 — Intermediate Representation
 
-**Status:** Not started
+**Status:** Complete (IR milestone)
 
 **Objectives:** define a target-independent IR that preserves Python semantics,
 lower the AST into it, and verify its invariants mechanically.
 
 ### Tasks
 
-- [ ] IR specification: values, instructions, basic blocks, control-flow graph,
+- [x] IR specification: values, instructions, basic blocks, control-flow graph,
       exception regions, function/class/module units, spans
-- [ ] IR textual format and deterministic dumper
-- [ ] IR verifier: dominance, terminators, stack/register consistency, use
+- [x] IR textual format and deterministic dumper
+- [x] IR verifier: dominance, terminators, stack/register consistency, use
       before definition, closure and exception-table validity
-- [ ] Lowering for expressions with Python evaluation order and short-circuit
+- [x] Lowering for expressions with Python evaluation order and short-circuit
       semantics
-- [ ] Lowering for statements, control flow, loops with `else`, `try`/`except`/
+- [x] Lowering for statements, control flow, loops with `else`, `try`/`except`/
       `finally`/`except*`, `with`, `match`
-- [ ] Lowering for functions, closures, cells, defaults, decorators,
+- [x] Lowering for functions, closures, cells, defaults, decorators,
       comprehensions, generators and `yield`
-- [ ] Lowering for classes, descriptors and MRO metadata
-- [ ] Explicit evaluation-order tests (including augmented assignment targets
+- [x] Lowering for classes, descriptors and MRO metadata
+- [x] Explicit evaluation-order tests (including augmented assignment targets
       evaluated once)
-- [ ] IR invariants document (`docs/IR.md`) and extension notes
-- [ ] Golden IR dumps for a representative corpus
-- [ ] Verifier negative tests: malformed IR is rejected with a precise message
+- [x] IR invariants document (`docs/IR.md`) and extension notes
+- [x] Golden IR dumps for a representative corpus
+- [x] Verifier negative tests: malformed IR is rejected with a precise message
 
 ### Acceptance criteria
 
-- [ ] Every AST construct lowered in Phases 1–3 has an IR form with tests.
-- [ ] The verifier accepts all generated IR and rejects each seeded
+- [x] Every AST construct lowered in Phases 1–3 has an IR form with tests.
+- [x] The verifier accepts all generated IR and rejects each seeded
       malformation in its test suite.
-- [ ] Lowering preserves evaluation order and short-circuit behaviour, proven
+- [x] Lowering preserves evaluation order and short-circuit behaviour, proven
       by observable side-effect fixtures that run once the runtime lands.
-- [ ] IR dumps are deterministic across runs and platforms.
-- [ ] `docs/IR.md` documents every instruction and invariant.
+- [x] IR dumps are deterministic across runs and platforms.
+- [x] `docs/IR.md` documents every instruction and invariant.
 
 ### Dependencies
 
@@ -320,129 +343,236 @@ Phases 2 and 3. Blocks Phase 6.
 Golden IR dumps, verifier property/negative tests, evaluation-order fixtures,
 and determinism tests. No optimisation lives here yet.
 
+**Evidence:** `internal/ir` verifier accepts every generated program; negative
+tests cover CFG, dominance, slot, closure, exception, generator and pattern
+malformations. `internal/compiler` lowers the whole CPython 3.12 standard
+library (686 files) to verified IR, and golden IR dumps cover behaviour,
+functions/closures, control flow and comprehensions.
+
+**Known follow-ups:** literal values remain in `Literal.Raw` until decoding;
+PEP 695 type-parameter objects are recorded as metadata and implemented with the
+runtime in Phase 7; `MATCH_PATTERN` and `WITH_ENTER`/`WITH_EXIT` are structured
+IR ops completed by the backend/runtime; nested context-manager suppression
+ordering and `except*` group splitting are refined with the runtime. See
+`docs/IR.md`.
+
 ---
 
 ## Phase 5 — Runtime
 
-**Status:** Not started
+**Status:** Complete (historical Go runtime; production executor retired)
 
 **Objectives:** implement the Python object model and execution machinery
 needed for compiled programs, with documented CPython divergences.
 
+**Historical note:** Phase 5 built a Go object model and builtins executed by
+the former bytecode VM. That runtime, the VM and the IR reference executor have
+been deleted with the move to native code. The tasks and evidence below record
+what existed and are not current production claims. The native assembly
+runtime restarts from a much smaller subset, tracked in Phase 6.
+
 ### Tasks
 
-- [ ] Value representation and type objects; singletons (`None`, `True`,
-      `False`, `NotImplemented`, `Ellipsis`); identity semantics
-- [ ] Integers: machine fast path, arbitrary precision promotion, exact
-      floor-division/modulo sign rules, hashing
-- [ ] Floats and complex numbers, including repr and special values
-- [ ] Strings and bytes: Unicode semantics, codepoint length/indexing,
-      interning, f-strings, encode/decode subset
-- [ ] Containers: list, tuple, dict (insertion ordered), set/frozenset, range,
-      slice; mutation and identity semantics
-- [ ] Truthiness, equality/hash contracts, comparisons and reflected operators
-- [ ] Function objects, code objects, frames, argument binding, `*args`/
-      `**kwargs`, defaults, closures and cells, bound methods
-- [ ] Classes: instance/type attributes, descriptors, `__new__`/`__init__`,
-      inheritance and MRO, `super`, `__slots__`, metaclasses (minimum viable)
-- [ ] Exceptions: hierarchy, implicit/explicit chaining, `finally`, `except*`
-      groups, tracebacks, uncaught-exception reporting and exit status
-- [ ] Iterators and generators: `iter`/`next`, `send`/`throw`/`close`,
-      `yield from`, `StopIteration` values
-- [ ] Modules, builtins namespace, `sys.modules`, import machinery subset
-- [ ] Memory management strategy: Go GC ownership, documented divergence for
-      `__del__`/refcount observability, `id()` semantics
-- [ ] Memory/recursion limits with `RecursionError`, no Go stack overflow
-- [ ] `docs/COMPATIBILITY.md` listing every deliberate divergence
-- [ ] Runtime test suite: unit tests per type and protocol, differential
-      fixtures against CPython
+The checked items below are a historical record of the retired VM. They do not
+describe code in the current tree.
+
+- [x] Value representation and type objects; `None`, `True`, `False` and
+      `Ellipsis` singletons; small-int caching and identity semantics
+- [x] `NotImplemented` singleton, interned literals and identity semantics
+- [x] Integers: arbitrary precision, exact floor-division/modulo sign rules,
+      mixed int/float arithmetic
+- [x] Integer/float/string/bytes/tuple hashing, `hash()` and custom `__hash__`
+- [x] Floats and complex numbers, including repr and special values
+- [x] Strings and bytes: Unicode codepoint length/indexing/slicing, f-strings,
+      bytes literals and repr
+- [x] String interning and UTF-8/ASCII/Latin-1/UTF-16/UTF-32 `encode`/`decode`
+- [x] Containers: list, tuple, dict (insertion ordered), set, range and slice;
+      mutation, equality and identity semantics
+- [x] `frozenset`, `bytearray` mutation methods and bytes/bytearray codecs; dicts use a hash index, sets remain linear (documented)
+- [x] Truthiness, equality, ordering and membership comparisons
+- [x] Reflected operators, `__eq__`/`__hash__`/`__bool__`/`__len__` dispatch and comparison protocols
+- [x] Function objects, frames, argument binding (`*args`/`**kwargs`, defaults,
+      keyword-only), closures, cells and bound methods
+- [x] Classes: instance/type attributes, `__new__`/`__init__`, inheritance and
+      C3 MRO, zero-argument `super`, properties and `__set_name__`
+- [x] General descriptors, property setters/deleters, `__slots__` storage and metaclass `__prepare__`/`__new__`/`__init__`
+- [x] Exceptions: hierarchy, explicit `raise ... from ...` chaining, `finally`,
+      uncaught-exception reporting and exit status
+- [x] Implicit `__context__` chaining, exception groups (`except*`) and
+      frame-level tracebacks
+- [x] Iterators and generators: `iter`/`next`, `send`/`close`, `yield from` and
+      `StopIteration` values
+- [x] `generator.throw` and `gi_suspended`/`gi_running`/`gi_code` introspection
+- [x] Modules, builtins namespace and the `sys`/`math` import subset
+- [x] Memory management strategy documented: Go GC ownership, no refcounts,
+      `id()` and finalizer divergences in `docs/COMPATIBILITY.md`
+- [x] Memory/recursion limits with `RecursionError`, no Go stack overflow in the
+      accepted subset
+- [x] `docs/COMPATIBILITY.md` listing every deliberate divergence
+- [x] Runtime test suite: unit tests per type and protocol, plus source-driven
+      executor tests and differential fixtures against CPython
 
 ### Acceptance criteria
 
-- [ ] The first executable language subset (below) runs correctly with
+- [x] The first executable language subset (below) runs correctly with
       CPython-identical stdout for the differential fixture corpus.
-- [ ] Integer and float arithmetic pass a sign/overflow/precision matrix
-      against CPython.
-- [ ] Exceptions, `finally` and generator close/throw behave as CPython on
-      targeted fixtures; uncaught exceptions print a traceback and exit 1.
-- [ ] Closures, defaults and classes pass the scoping/descriptor fixtures.
-- [ ] Deliberate divergences are documented with rationale and observability
+- [x] Integer and float arithmetic pass a sign/overflow/precision matrix
+      against CPython (`tests/fixtures/semantics/numeric_matrix.py`).
+- [x] Exceptions, `finally`, exception groups and generator close/throw behave
+      as CPython on targeted fixtures; uncaught exceptions print a traceback and exit 1.
+- [x] Closures, defaults and classes pass the scoping/descriptor fixtures.
+- [x] Deliberate divergences are documented with rationale and observability
       impact.
-- [ ] No Go panic escapes the VM for any Python-level error.
+- [x] No Go panic escapes the VM for a Python-level error; decoder and VM
+      fuzz targets plus a panic boundary enforce it.
 
-**First executable subset:** module-level code, int/float/bool/str/None, basic
+**Historical first executable subset:** module-level code, int/float/bool/str/None, basic
 containers, arithmetic/comparison/boolean operators, `print`, assignment,
 `if`/`while`/`for`, functions with positional and keyword arguments, `return`,
-basic exceptions, and simple classes.
+basic exceptions, and simple classes. The retired VM later covered closures,
+properties, comprehensions, `with`, `match`, generators and the `sys`/`math`
+imports. The native bootstrap does not yet cover that set.
+
+**Historical evidence:** the deleted `internal/runtime` unit tests covered
+values, containers, operators, formatting, exceptions, descriptors, slots,
+hashing and builtins. The deleted `internal/vm` tests covered source execution,
+exception groups, generator throw, tracebacks, metaclasses and multi-module
+imports. Those results are not evidence for the native backend.
+
+**Known follow-ups:** rebuild the runtime model in C, starting with the native
+bootstrap subset. `docs/COMPATIBILITY.md` records the current native
+divergences; the old VM divergences are history.
 
 ### Dependencies
 
-Phase 4 (IR shapes) and Phase 6 (bytecode contract) proceed in parallel; the
-runtime can be developed against hand-written bytecode before the backend is
-complete.
+Phase 4 (IR shapes). The Phase 5 Go runtime and VM that once depended on a
+bytecode contract have been removed.
 
 ### Testing requirements
 
-Unit tests per protocol, differential fixtures against CPython, allocator and
-identity tests, recursion-limit tests, and fuzz targets for the decoder/VM.
+For current work: native execution tests and differential fixtures for the
+supported subset. The retired VM's protocol, allocator and fuzz suites no
+longer exist.
 
 ---
 
-## Phase 6 — Code Generation
+## Phase 6 — Native Code Generation
 
-**Status:** Not started
+**Status:** In progress (native bootstrap; bytecode milestone superseded)
 
-**Objectives:** emit verified bytecode modules for the Scute VM, integrate the
-backend behind a stable interface, and make `scute run` and `scute compile`
-real.
+**Objectives:** compile verified IR to textual LLVM IR, compile and link it with
+a hand-written per-target assembly runtime through `clang`, and produce native
+executables for `scute build`, `scute compile` and `scute run` without a bytecode
+VM or a C runtime.
 
-### Tasks
+**Superseded milestone:** Phase 6 was previously marked complete for a
+bytecode backend and `.scbc` artifacts. That milestone is superseded by
+ADR-0007. The bytecode backend, module format, VM, IR reference executor and Go
+runtime were deleted; their documentation is historical. The native backend
+restarts coverage from a much smaller subset.
 
-- [ ] Bytecode instruction set and encoding, versioned module format
-      (`SCBC` v1), constant pool, code objects, exception tables, debug info
-- [ ] Deterministic disassembler and bytecode golden tests
-- [ ] Backend interface: `codegen.Backend` consuming verified IR and returning
-      an artifact, with the bytecode backend as the first implementation
-- [ ] Instruction selection for all Phase 5 features; local/register allocation
-- [ ] Module linking/loading: single-file execution, then multi-module imports
-- [ ] `scute run`: compile in-process and execute; stream program stdout/stderr;
-      propagate exit status
-- [ ] `scute compile`: write `.scbc` artifacts atomically; `scute run` accepts
-      artifacts as well as sources
-- [ ] Standalone executable strategy: embed bytecode in a host binary; document
-      honestly until implemented
-- [ ] Backend conformance tests: IR -> bytecode -> execute equals direct
-      execution for the corpus
-- [ ] ADR documenting the bytecode contract and future backend seam
+The backend lives in `internal/native` and emits LLVM IR. The runtime is
+per-target assembly under `internal/native/runtime/`; `darwin_arm64.s` is the
+validated target. The Go compiler shells out to `clang` and captures its output;
+it does not link LLVM libraries, use cgo or generate C.
+
+### Implemented bootstrap
+
+- [x] ADR-0007, `docs/NATIVE.md` and the CLI contract
+- [x] `scute check` remains frontend-only and needs no toolchain
+- [x] Textual LLVM IR emitter for verified IR with 64-bit tagged `i64` values
+- [x] Hand-written macOS/arm64 runtime at
+      `internal/native/runtime/darwin_arm64.s` with `_start`, `write` and
+      `exit` syscalls
+- [x] Bootstrap subset: module code; integers, booleans, `None`, strings;
+      `print` (single argument); arithmetic/comparisons; assignment;
+      `if`/`while`; functions with positional parameters, calls, `return` and
+      recursion
+- [x] macOS link step: `clang -nostdlib -Wl,-e,_start ... -lSystem`, with
+      `SCUTE_CLANG` discovery and captured diagnostics
+- [x] `scute build` and `scute compile` write native executables
+- [x] `scute run` builds a temporary executable, forwards streams and exit
+      status, and cleans up
+- [x] Explicit backend errors for unsupported constructs
+- [x] Deterministic LLVM IR test, unsupported-operation tests, compiler
+      build/run tests and CLI/integration tests
+- [x] Removed the interim C prototype files
+
+### Remaining
+
+- [x] Linux/arm64 runtime (`linux_arm64.s`) and `-nostdlib -Wl,-e,_start` link
+      (linked and executed in a Linux container)
+- [x] Linux/amd64 runtime (`linux_amd64.s`; linked and executed in a Linux container)
+- [x] Windows/amd64 runtime (`windows_amd64.s`; behavior shim-tested) and
+      `/entry:scute_start /subsystem:console kernel32.lib` link
+- [x] Windows/arm64 runtime (`windows_arm64.s`; behavior shim-tested; PE execution pending CI)
+- [x] macOS/amd64 runtime (`darwin_amd64.s`; linked and executed under Rosetta)
+- [ ] CI validation on each target before calling it supported
+- [ ] Float, list and tuple values
+- [ ] Memory allocation and reclamation using raw `mmap`/`munmap`
+- [ ] Exception values and `try`/`except`/`finally`
+- [ ] Arbitrary-precision integers and exact numeric semantics
+- [ ] Classes, methods, descriptors and inheritance
+- [ ] Closures, cells and late binding
+- [ ] Generators and `yield`
+- [ ] `for`, comprehensions, `break`/`continue`, `with`, `match`, decorators and
+      async
+- [ ] Imports, packages and the standard-library subset
+- [ ] Keyword/default arguments
+- [ ] Source locations and tracebacks
+- [ ] Broaden differential conformance beyond the single native fixture and
+      publish counts
 
 ### Acceptance criteria
 
-- [ ] `scute run examples/hello.py` prints exactly `Hello, Scute!` and
-      exits 0.
-- [ ] Every fixture that the runtime supports agrees with CPython on stdout,
-      stderr and exit status.
-- [ ] Bytecode round-trips through the module format; a corrupted module is
-      rejected with a diagnostic, not a panic.
-- [ ] Compiled output is deterministic: identical source produces identical
-      artifacts.
-- [ ] The backend boundary is exercised by a second, test-only backend stub to
-      prove the interface is real (not a placeholder in production).
+- [x] `scute run examples/hello.py` prints exactly `Hello, Scute!` and exits 0
+      on macOS/arm64.
+- [x] The declared native subset fixture
+      (`tests/fixtures/semantics/native_basics.py`) agrees with CPython 3.12 on
+      stdout, stderr and exit status on macOS/arm64.
+- [x] No fixture outside the subset is silently accepted or reports a wrong
+      answer; the conformance harness skips each with its explicit unsupported
+      diagnostic.
+- [x] Generated LLVM IR is deterministic for identical source and options.
+- [x] A missing or failing `clang` produces a captured operational error, and
+      `scute check` still works without the toolchain.
+- [x] No bytecode package, artifact, VM, C runtime or Go runtime remains in the
+      tree.
+- [x] The assembly runtime's error model is documented in
+      [NATIVE.md](docs/NATIVE.md) and [COMPATIBILITY.md](docs/COMPATIBILITY.md).
+
+**Evidence:** `internal/native/emit_test.go` covers deterministic LLVM IR and
+unsupported-operation rejection. Compiler tests cover native `Build` and `Run`;
+CLI and integration tests cover `check`, `build`, `compile` and `run`.
+`tests/fixtures/semantics/native_basics.py` passes the differential comparison
+against CPython 3.12, and `examples/hello.py` builds and runs natively on
+macOS/arm64. Most other fixtures are skipped by the conformance harness because
+they use floats, lists, classes, exceptions, imports or other unsupported
+features; the skip reason is the explicit backend diagnostic, not a silent pass.
+Linux and Windows runtimes are not validated yet. Phase 6 remains in progress
+because the supported subset is still small.
+
+**Known follow-ups:** the bootstrap omits floats, lists, classes, exceptions,
+allocation and most control-flow and object features; each must fail explicitly
+rather than degrade. See [NATIVE.md](docs/NATIVE.md),
+[COMPATIBILITY.md](docs/COMPATIBILITY.md) and ADR-0007.
 
 ### Dependencies
 
-Phase 4 (verified IR) and Phase 5 (runtime/bytecode execution). Phase 7 extends
-coverage.
+Phase 4 (verified IR). Phase 5's Go runtime is historical; the assembly runtime
+is new work in this phase.
 
 ### Testing requirements
 
-Bytecode golden tests, round-trip and corruption tests, end-to-end
-`compile`/`run` integration tests, and differential execution versus CPython.
+Deterministic assembly emission, unsupported-construct rejection, native
+execution and differential tests for the supported subset, CLI integration,
+toolchain failure tests, and a no-toolchain test for `check`.
 
 ---
 
 ## Phase 7 — Python Compatibility
 
-**Status:** Not started
+**Status:** Not started (blocked on native parity)
 
 **Objectives:** extend from the first executable subset to broad, real-world
 Python 3.12 compatibility, in measurable increments.
@@ -486,7 +616,7 @@ Python 3.12 compatibility, in measurable increments.
 
 ### Dependencies
 
-Phases 5 and 6.
+Phase 6 native parity with the intended Python subset.
 
 ### Testing requirements
 
@@ -497,7 +627,7 @@ bug, and a conformance report generated by CI.
 
 ## Phase 8 — Optimisation
 
-**Status:** Not started
+**Status:** Not started (blocked on native parity)
 
 **Objectives:** make compiled programs faster without changing observable
 behaviour.
@@ -512,7 +642,7 @@ behaviour.
       exceptions and big integers)
 - [ ] Dead code elimination and unreachable-block removal
 - [ ] Control-flow simplification, jump threading, loop rotation where safe
-- [ ] Local variable and temporary elimination; peephole on bytecode
+- [ ] Local variable and temporary elimination; backend/LLVM peephole where safe
 - [ ] Inline caches for attribute/subscript/global lookup with correct
       invalidation under monkey patching
 - [ ] Selective inlining of small functions where semantics allow
@@ -540,7 +670,7 @@ Pass unit tests, equivalence suites, benchmark regression thresholds in CI
 
 ## Phase 9 — Production Readiness
 
-**Status:** Not started
+**Status:** Not started (blocked on native parity)
 
 **Objectives:** make Scute dependable for real use: conformance, diagnostics,
 platforms, performance transparency and releases.
@@ -554,9 +684,9 @@ platforms, performance transparency and releases.
 - [ ] Performance benchmarks with historical tracking
 - [ ] Reproducible release builds, versioning policy, changelog
 - [ ] Packaging: prebuilt binaries, `go install` support, checksums
-- [ ] Fuzzing campaign and security review of the parser/VM/module loader
+- [ ] Fuzzing campaign and security review of the parser/native backend/runtime
 - [ ] Complete user documentation and migration notes for divergences
-- [ ] Stability policy for bytecode format and internal APIs
+- [ ] Stability policy for the native runtime ABI and internal APIs
 - [ ] Governance: issue templates, review checklist, release process
 
 ### Acceptance criteria

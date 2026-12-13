@@ -3,10 +3,12 @@
 **Scute is a Python compiler written in Go.**
 
 Scute aims to compile real-world Python programs — not a subset of examples —
-into artifacts that execute with CPython-compatible semantics. It is a
+into **native executables** that run with CPython-compatible semantics. It is a
 long-term compiler engineering project: a hand-written frontend, a verified
-intermediate representation, an optimiser and a bytecode backend, all backed by
-a Python runtime implemented in Go.
+intermediate representation, an optimiser and a native backend that emits
+textual LLVM IR and links a hand-written assembly runtime. The compiler itself
+is Go; the produced program is native machine code and does not embed an
+interpreter, a VM or a C runtime.
 
 [![CI](https://github.com/ddosian/scute/actions/workflows/ci.yml/badge.svg)](https://github.com/ddosian/scute/actions/workflows/ci.yml)
 
@@ -14,7 +16,28 @@ a Python runtime implemented in Go.
 
 ## Status
 
-**Early foundation.** Scute does not compile Python yet.
+**Phases 0–5 complete. Phase 6 is re-opened as "Native code generation" and is
+in progress.** The previous Phase 6 bytecode milestone is superseded. Scute
+builds a native backend that emits textual LLVM IR and links a per-target
+assembly runtime with `clang`. The bytecode backend, `.scbc` format, bytecode
+VM, IR reference executor and Go runtime were deleted. Bytecode is not part of
+the compiler or the product.
+
+The native backend is **implemented for a bootstrap subset** and Phase 6 remains
+in progress. It is validated on macOS/arm64 and supports a much **smaller
+subset** than the retired bytecode VM: integers, booleans, `None`, strings,
+single-argument `print`, arithmetic/comparisons, assignment, `if`/`while`,
+positional functions with `return`, and recursion. Linux/Windows runtimes are
+being added but are not validated. Floats, lists, classes, exceptions,
+generators, imports, `match`, `with`, descriptors, big integers and memory
+reclamation are unsupported and fail explicitly. Do not assume that a program
+which ran on the old VM runs natively.
+
+The earlier C prototype files were removed. Generated code is textual LLVM IR;
+the runtime is hand-written assembly with raw syscalls and no libc calls.
+macOS/arm64, macOS/amd64 (Rosetta), and Linux/arm64/amd64 are executed targets.
+The Windows runtimes are implemented and their instruction streams were behavior-
+tested through kernel32 shims; actual PE linking/execution is still pending.
 
 What exists today:
 
@@ -24,17 +47,32 @@ What exists today:
 | Source loading, encoding validation, line/column mapping | Working, tested |
 | Structured diagnostics with source spans and rendering | Working, tested |
 | Python 3.12 lexer (tokens, indentation, literals, PEP 701 f-strings) | Working, tested against CPython 3.12 `tokenize` |
-| CLI (`check`, `compile`, `run`, `version`, `help`) | Working for implemented stages |
-| Compiler driver and stage sequencing | Runs source validation and lexing, then reports the next missing stage |
+| Python 3.12 parser and AST | Working, tested with golden trees, recovery tests, fuzzing, a CPython acceptance corpus and the CPython 3.12 standard library |
+| Semantic analysis: scopes, bindings, closures, validation, C3 checks | Working, tested with golden symbol tables, CPython differentials and the 3.12 standard library |
+| Typed CFG IR, lowering, deterministic dumper and verifier | Working, tested with golden IR, verifier negative tests and the 3.12 standard library |
+| Native code generation (textual LLVM IR + `clang`) | Working bootstrap; small subset; Phase 6 in progress |
+| Assembly runtime and native ABI | macOS/arm64 validated; Linux/Windows/macOS-amd64 runtimes in progress |
+| CLI (`check`, `build`, `compile`, `run`, `version`, `help`) | Working; `build`/`compile` produce native executables, `run` builds and executes, `check` needs no toolchain |
+| Native differential subset | `native_basics.py` matches CPython 3.12; other fixtures are skipped with explicit unsupported diagnostics |
+| Multi-module compilation and imports | Not supported by the native backend |
+| Memory management | Not implemented; the bootstrap runtime does not reclaim |
+| Bytecode backend, `.scbc` format, VM, IR executor, Go runtime, C runtime | Removed with the native-target decision |
 | AST node model, Walk and deterministic dump | Working, tested |
-| Parser, semantics, IR, backend, runtime | Not started |
 
-For valid Python the CLI now reports `the parse stage is not implemented yet
-(ROADMAP.md Phase 2 - Parsing)`, and lexical errors are reported with stable
-`LEX` diagnostics. That is deliberate: Scute never pretends to compile what it
-cannot. See [ROADMAP.md](ROADMAP.md) for the current milestone and
+`scute check` validates source, lexes, parses and analyses names and scopes; it
+exits 0 for valid programs and reports `SRC`/`LEX`/`PAR`/`SEM` diagnostics
+otherwise. It never invokes `clang`. `scute build` and `scute compile`
+lower verified IR to textual LLVM IR and link a native executable; `scute run`
+builds a temporary executable and executes it. Unsupported constructs fail with
+an explicit `native: ... not supported yet` error. `examples/hello.py` builds and
+runs natively, and `tests/fixtures/semantics/native_basics.py` matches CPython
+3.12.
+
+See [ROADMAP.md](ROADMAP.md) for the current milestone,
 [docs/LANGUAGE_SUPPORT.md](docs/LANGUAGE_SUPPORT.md) for the per-feature
-compatibility matrix.
+compatibility matrix, [docs/NATIVE.md](docs/NATIVE.md) for the native ABI,
+[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) for deliberate divergences from
+CPython, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design.
 
 Scute targets the **Python 3.12 language level** initially. Newer language
 versions are planned; deliberate differences from CPython are documented, never
@@ -42,18 +80,20 @@ hidden.
 
 ### Planned capabilities
 
-None of the following exists yet; each is tracked as a milestone in
-[ROADMAP.md](ROADMAP.md).
+The frontend and verified IR exist; native code generation is the active
+milestone. The following do not yet exist and are tracked in
+[ROADMAP.md](ROADMAP.md):
 
-- A complete Python 3.12 parser building on the implemented lexer, with
-  source-accurate diagnostics.
-- Semantic analysis for Python's scoping, closures, classes and MRO metadata.
-- A verified intermediate representation, an optimiser, and a bytecode backend.
-- A Python runtime in Go: dynamic types, containers, functions, classes,
-  descriptors, exceptions, generators and imports.
-- Differential conformance against CPython, with published pass counts.
-- A stable `.scbc` artifact format and, later, standalone executable packaging.
-- Additional backends (C, LLVM, WebAssembly) behind the same IR boundary.
+- Native parity with the retired bytecode VM, including floats, lists, tuples,
+  exceptions, generators, classes, closures, comprehensions, `with`, `match` and
+  imports.
+- A memory-management strategy for the assembly runtime and documented lifetime
+  semantics.
+- Cross-platform runtimes and `clang` validation for the target matrix.
+- Differential execution conformance at scale against CPython, with published
+  pass counts for native executables.
+- An optimiser over the typed IR.
+- Standard-library coverage as a compiled subset.
 
 ---
 
@@ -67,11 +107,14 @@ None of the following exists yet; each is tracked as a milestone in
   architectural requirements, not afterthoughts.
 - **Honest compatibility**: behaviour is measured by differential tests against
   CPython 3.12+. Claims in the documentation are backed by test results.
-- **Multiple backends eventually**: the initial backend is the Scute bytecode VM;
-  the IR and backend boundary are designed so native code, C or WebAssembly can
-  follow without rewriting the frontend.
-- **Go-native**: a single pure-Go toolchain, no cgo in the default build, and
-  tooling that is easy to install and reason about.
+- **Native output**: generated programs are native executables with a
+  hand-written assembly runtime. There is no bytecode VM, C runtime or libc
+  dependency in the product path.
+- **Multiple backends eventually**: the IR and backend boundary are designed so
+  other targets can follow without rewriting the frontend.
+- **A Go compiler with an accepted toolchain**: the frontend and `scute check`
+  are pure Go; `scute build`, `scute compile` and `scute run` require `clang`.
+  The produced program has no Go runtime dependency.
 
 These are goals, not claims. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for
 the design and [docs/decisions/](docs/decisions/) for the decisions behind it.
@@ -95,22 +138,28 @@ Or install into your Go bin directory:
 make install
 ```
 
-The binary is pure Go and has no runtime dependencies. CPython is only needed
-for the conformance tests, not to run Scute.
+The compiler itself is pure Go. Producing or running a program requires a
+working `clang` and platform linker; macOS/arm64 is currently validated, and
+Linux/Windows runtimes are in progress. `scute check` does not need them.
+CPython is only needed for the conformance tests, not to use Scute.
 
 ---
 
 ## Usage
 
 ```sh
-scute check program.py      # validate and lex, then report the missing parser
-scute compile program.py    # compile to an artifact
-scute run program.py        # compile and execute
-scute version               # build metadata
-scute help [command]        # help, per command too
+scute check program.py          # validate, lex, parse and analyse scopes
+scute build program.py          # build ./program (native executable)
+scute build program.py -o app   # build ./app
+scute compile program.py -o app # alias for build; native executable
+scute run program.py            # build a temporary executable and run it
+scute version                   # build metadata
+scute help [command]            # help, per command too
 ```
 
-Use `-` as the file name to read from standard input:
+`scute compile` writes a native executable, not a bytecode module. There is no
+`.scbc` artifact and no bytecode input mode. Program arguments for `run` are not
+forwarded yet. Use `-` as the file name to read from standard input:
 
 ```sh
 echo 'print("hi")' | scute check -
@@ -121,11 +170,13 @@ Exit codes:
 | Code | Meaning |
 |------|---------|
 | 0 | success |
-| 1 | compilation failed, input unreadable, or internal error |
+| 1 | compilation failed, the program reported a runtime error, input unreadable, toolchain missing/failing, or internal error |
 | 2 | invalid command-line usage |
 
-Every command that cannot do its job yet says so explicitly and exits 1. The
-CLI is part of Scute's user-facing contract and is covered by integration tests.
+`scute run` returns the program's exit status when it executes; compiler and
+toolchain failures use status 1. Unsupported features fail with an explicit
+backend error. The CLI is part of Scute's user-facing contract and is covered by
+integration tests.
 
 ---
 
@@ -152,8 +203,10 @@ Execution fixtures live in `tests/fixtures/`; their `.out` files are CPython's
 exact stdout, with newlines normalized to LF so the harness is
 platform-independent. Lexer fixtures live in `tests/lexer/fixtures/` and are
 compared token-by-token with CPython `tokenize`; unit-level token and diagnostic
-goldens live in `internal/lexer/testdata/`. Regenerate execution goldens
-deliberately with CPython 3.12:
+goldens live in `internal/lexer/testdata/`, AST goldens in
+`internal/parser/testdata/`, semantic goldens in `internal/semantic/testdata/`,
+and IR goldens in `internal/compiler/testdata/ir/`. Regenerate execution goldens deliberately with
+CPython 3.12:
 
 ```sh
 SCUTE_PYTHON=python3.12 go test ./tests/conformance -run TestFixturesMatchCPythonGoldens -update
@@ -172,13 +225,12 @@ internal/compiler/    pipeline driver
 internal/source/      source loading, encoding validation, positions
 internal/lexer/       tokenizer, indentation, literals
 internal/ast/         syntax tree
-internal/parser/      parser                         (planned)
-internal/semantic/    symbol tables and scopes       (planned)
-internal/ir/          intermediate representation    (planned)
+internal/parser/      recursive-descent parser and AST builder
+internal/semantic/    symbol tables, scopes, bindings and validation
+internal/ir/          typed CFG IR, deterministic dump and verifier
 internal/optimizer/   IR passes                      (planned)
-internal/codegen/     bytecode backend               (planned)
-internal/bytecode/    bytecode and module format     (planned)
-internal/runtime/     object model and VM            (planned)
+internal/native/      textual LLVM IR emitter and clang link step
+internal/native/runtime/  per-target hand-written assembly runtimes (darwin_arm64.s)
 pkg/diagnostics/      structured diagnostics         (public)
 tests/                integration + conformance tests
 examples/             small Python programs
@@ -195,6 +247,8 @@ docs/                 architecture, pipeline, ADRs, language support
 - [AGENTS.md](AGENTS.md) — working rules, coding standards, ownership
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — components, boundaries, data flow
 - [docs/COMPILER_PIPELINE.md](docs/COMPILER_PIPELINE.md) — what each stage does and guarantees
+- [docs/IR.md](docs/IR.md) — typed CFG IR shape, opcodes, verifier and lowering
+- [docs/NATIVE.md](docs/NATIVE.md) — native LLVM IR/assembly-runtime ABI and target matrix
 - [docs/LANGUAGE_SUPPORT.md](docs/LANGUAGE_SUPPORT.md) — feature compatibility matrix
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — local setup, testing, CI
 - [docs/decisions/](docs/decisions/) — architecture decision records

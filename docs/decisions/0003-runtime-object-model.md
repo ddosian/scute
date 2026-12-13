@@ -1,10 +1,10 @@
 # ADR-0003: Runtime object model and memory management
 
-- Status: Accepted
+- Status: Superseded
 - Date: 2026-12-13
 - Decision owners: Architect, Runtime Engineer
 - Supersedes: —
-- Superseded by: —
+- Superseded by: ADR-0007
 
 ## Context
 

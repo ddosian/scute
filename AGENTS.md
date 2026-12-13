@@ -31,16 +31,18 @@ integrated behaviour, not by lines of code or aspirational documentation.
 - Keep every stage independently testable and every diagnostics path accurate.
 - Support additional compilation backends through a stable IR boundary.
 - Publish honest compatibility measurements against CPython 3.12+.
-- Remain a single pure-Go toolchain with no required external compiler.
+- Remain a single Go compiler toolchain; producing native programs requires
+  `clang`, while `scute check` stays toolchain-free.
 
 ### Current status
 
-The foundation and the Python 3.12 lexer exist: source loading and encoding
-validation, structured diagnostics, a complete tokenizer (indentation,
-literals, PEP 701 f-strings, lexical diagnostics), build metadata, the CLI and
-the test infrastructure. The parser and later stages are not implemented.
-Unknown constructs are reported as explicit "not implemented yet" errors; they
-are never silently accepted.
+The frontend and typed IR exist: source loading and encoding validation,
+structured diagnostics, a complete Python 3.12 tokenizer, parser and AST,
+semantic analysis, and a verified typed CFG IR. The native backend and its
+hand-written assembly runtime are implemented for a small bootstrap subset;
+Phase 6 remains in progress. Unsupported constructs are reported explicitly and
+never silently accepted. The former bytecode VM, `.scbc` format and Go runtime
+were deleted.
 
 `ROADMAP.md` is the source of truth for what is done and what is next.
 `docs/LANGUAGE_SUPPORT.md` is the source of truth for per-feature compatibility.
@@ -83,8 +85,8 @@ Python source
   -> internal/semantic    symbols, scopes, bindings
   -> internal/ir          target-independent IR, verified
   -> internal/optimizer   IR passes
-  -> internal/codegen     Scute bytecode modules    (internal/bytecode)
-  -> internal/runtime     values, execution, builtins
+  -> internal/native      textual LLVM IR              (internal/native/runtime)
+  -> clang                native executable
 ```
 
 `internal/compiler` is the driver that sequences these stages. It is the only
@@ -100,8 +102,8 @@ internal/parser  -> internal/ast, internal/lexer, internal/source, pkg/diagnosti
 internal/lexer   -> internal/source, pkg/diagnostics
 internal/ast     -> internal/source (byte ranges only)
 pkg/diagnostics  -> standard library only
-internal/runtime -> internal/bytecode, pkg/diagnostics
-internal/codegen -> internal/ir, internal/bytecode
+internal/native  -> internal/ir, pkg/diagnostics
+internal/native/runtime -> assembly only (no Go packages)
 internal/optimizer -> internal/ir
 ```
 
@@ -112,13 +114,13 @@ Rules:
   on diagnostic rendering: nodes carry byte ranges, not display positions.
 - Tokens and AST nodes carry `source.Range` byte offsets. Line/column numbers
   are computed from the file when a diagnostic is emitted (ADR-0002).
-- The runtime must never import the compiler, the parser or the AST. Executing
-  bytecode is a separate concern from compiling it.
+- The native runtime must never import the compiler, parser or AST. Emitting
+  assembly is separate from executing it.
 - No package cycles, ever. If a cycle appears, the shared types belong in a
-  lower-level package (for example `internal/bytecode`).
-- Compiler frontend, middle-end, backend and runtime stay separable. The
-  backend boundary is an interface so additional backends can be added without
-  touching the frontend.
+  lower-level package.
+- Compiler frontend, middle-end, backend and runtime stay separable. Backends
+  consume verified IR so additional targets can be added without touching the
+  frontend.
 
 Design details and trade-offs live in `docs/ARCHITECTURE.md`,
 `docs/COMPILER_PIPELINE.md` and the ADRs under `docs/decisions/`.
@@ -242,8 +244,8 @@ making it.
 | Lexer/Parser Engineer | `internal/lexer/`, `internal/parser/`, `internal/ast/`, lexer/parser tests | grammar and AST shape |
 | Semantic Analysis Engineer | `internal/semantic/`, `internal/semantic/` tests | symbol tables, scoping, closures |
 | IR Engineer | `internal/ir/`, `internal/optimizer/`, lowering code in `internal/compiler/`, IR tests | IR invariants and lowering |
-| Runtime Engineer | `internal/runtime/`, runtime tests | object model, call machinery, exceptions |
-| Codegen Engineer | `internal/codegen/`, `internal/bytecode/`, codegen tests | bytecode format, backend contract |
+| Runtime Engineer | `internal/native/runtime/`, assembly runtime tests | tagged values, syscalls, call machinery, error paths |
+| Codegen Engineer | `internal/native/`, codegen tests | LLVM IR emission, backend contract, link integration |
 | Testing/Quality Engineer | `tests/`, `scripts/`, CI test configuration | coverage, differential harness, fixtures |
 | Documentation Engineer | `README.md`, `ROADMAP.md`, `CONTRIBUTING.md`, `docs/*.md` except ADRs | accuracy of status claims |
 

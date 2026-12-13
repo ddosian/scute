@@ -1,10 +1,10 @@
 # ADR-0001: Initial compilation target: typed IR and a Go bytecode VM
 
-- Status: Accepted
+- Status: Superseded
 - Date: 2026-12-13
 - Decision owners: Architect, Code Generation Engineer
 - Supersedes: —
-- Superseded by: —
+- Superseded by: ADR-0007
 
 ## Context
 

@@ -1,10 +1,10 @@
 # ADR-0004: Package layout and dependency direction
 
-- Status: Accepted
+- Status: Superseded
 - Date: 2026-12-13
 - Decision owners: Architect
 - Supersedes: —
-- Superseded by: —
+- Superseded by: ADR-0007
 
 ## Context
 

@@ -29,11 +29,13 @@ dependencies.
 
 | ADR | Title | Status |
 |-----|-------|--------|
-| [0001](0001-compilation-target.md) | Initial compilation target: typed IR and a Go bytecode VM | Accepted |
+| [0001](0001-compilation-target.md) | Initial compilation target: typed IR and a Go bytecode VM | Superseded by ADR-0007 |
 | [0002](0002-source-spans-and-ast.md) | Source spans and AST shape | Accepted |
-| [0003](0003-runtime-object-model.md) | Runtime object model and memory management | Accepted |
-| [0004](0004-package-layout.md) | Package layout and dependency direction | Accepted |
+| [0003](0003-runtime-object-model.md) | Runtime object model and memory management | Superseded by ADR-0007 |
+| [0004](0004-package-layout.md) | Package layout and dependency direction | Superseded by ADR-0007 |
 | [0005](0005-lexer-token-ranges.md) | Lexer token ranges and CPython tokenize fidelity | Accepted |
+| [0006](0006-bytecode-v1.md) | Bytecode v1 contract and backend seam | Superseded by ADR-0007 |
+| [0007](0007-native-codegen.md) | Native code generation via textual LLVM IR and assembly runtimes | Accepted |
 
 ## Template
 

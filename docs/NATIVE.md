@@ -1,0 +1,239 @@
+# Native ABI
+
+Scute compiles Python to a native executable through textual LLVM IR and a
+hand-written assembly runtime. This document describes the implemented native
+backend contract and the per-target matrix. The bootstrap supports a small
+subset and rejects everything else explicitly; Phase 6 remains in progress.
+
+The decision is recorded in [ADR-0007](decisions/0007-native-codegen.md); the
+pipeline contract is in [COMPILER_PIPELINE.md](COMPILER_PIPELINE.md).
+
+---
+
+## 1. Pipeline
+
+```
+Python source
+  -> source, lexer, parser, semantic analysis
+  -> typed Scute IR + verifier
+  -> textual LLVM IR (.ll), 64-bit tagged i64 values
+  -> clang + hand-written assembly runtime
+  -> native executable
+```
+
+- The backend is `internal/native`; it emits textual LLVM IR, not assembly.
+- The runtime is hand-written assembly, one file per target, under
+  `internal/native/runtime/`.
+- There is no `.scbc` file, no bytecode module and no VM. Bytecode is not part of
+  the compiler or the product.
+- There is no C runtime, no generated C and no libc dependency in the produced
+  program.
+
+`clang` compiles the generated LLVM IR, assembles the target runtime and links
+the executable. On macOS, `libSystem` is linked only so the dynamic loader can
+start the process; generated code and the runtime do not call libc functions.
+
+---
+
+## 2. Target matrix and toolchain
+
+| Target | Runtime file | Status |
+|--------|--------------|--------|
+| macOS / arm64 | `darwin_arm64.s` | Implemented, linked and executed |
+| macOS / amd64 | `darwin_amd64.s` | Implemented; linked and executed under Rosetta |
+| Linux / arm64 | `linux_arm64.s` | Implemented; linked and executed in a Linux container |
+| Linux / amd64 | `linux_amd64.s` | Implemented; linked and executed in a Linux container |
+| Windows / amd64 | `windows_amd64.s` | Implemented; behavior validated via Mach-O/kernel32 shims; PE link pending |
+| Windows / arm64 | `windows_arm64.s` | Implemented; behavior validated via Mach-O/kernel32 shims; PE link pending |
+
+The backend selects the runtime by host `GOOS`/`GOARCH`. A missing runtime is an
+explicit operational error, not a silent fallback.
+
+- `clang` discovery is `SCUTE_CLANG`, then `clang` on `PATH`.
+- Link flags:
+  - macOS: `-nostdlib -Wl,-e,_start ... -lSystem`;
+  - Linux: `-nostdlib -Wl,-e,_start`;
+  - Windows: `-nostdlib -Wl,/entry:scute_start /subsystem:console ...
+    kernel32.lib`.
+- The entry point is `_start` on macOS/Linux and `scute_start` on Windows. There
+  is no C `main` and no CRT startup.
+- `scute check` does not invoke any of this and needs no toolchain.
+- Only macOS/arm64 is currently validated. Linux and Windows are cross-platform
+  work in progress and must not be treated as supported until CI proves them.
+
+A missing or failing `clang` is an operational error with captured output, not a
+Python diagnostic.
+
+---
+
+## 3. Value model
+
+Runtime values are **64-bit tagged handles** (`i64` in LLVM IR):
+
+- a value is a single 64-bit word;
+- the tag distinguishes integer, boolean, `None` and string;
+- there is no `ScuteValue*`, no boxed C struct and no C union;
+- integers are signed 64-bit values in the bootstrap;
+- strings are runtime-owned handles containing a length and bytes; they are
+  UTF-8 byte strings, not Python codepoint sequences;
+- `True`, `False` and `None` are singleton values.
+
+The exact tag layout is owned by the assembly runtime. Generated LLVM IR and the
+runtime must agree on it, but it is not a public ABI and may change while the
+backend is in progress.
+
+Allocation and reclamation are not implemented yet. Values that need storage use
+runtime-owned memory; a program that allocates strings grows for its lifetime. A
+memory strategy based on raw `mmap`/`munmap` is a follow-up.
+
+---
+
+## 4. Generated code ABI
+
+- The assembly runtime defines the entry point (`_start`/`scute_start`), calls the
+  generated module entry, and exits through the platform exit path with status 0
+  or a runtime error status.
+- Generated Python functions are LLVM functions returning `i64` and taking the
+  backend's internal argument layout. The bootstrap passes positional arguments
+  and returns a tagged value.
+- The convention is private to the emitter and runtime. It is not a C ABI and is
+  not stable for external callers.
+- Keyword arguments, defaults, `*args` and `**kwargs` are not supported; the
+  backend rejects them explicitly.
+- Recursion uses the native stack. There is no Python recursion-limit check yet.
+
+There is no Python frame object, no traceback and no source-line metadata in
+runtime errors yet.
+
+---
+
+## 5. Runtime surface
+
+Generated LLVM IR calls a small runtime interface. The bootstrap declarations
+are:
+
+```llvm
+declare void @scute_rt_print(i64)
+declare i64  @scute_rt_truth(i64)
+declare i64  @scute_rt_unary(i64, i64)
+declare i64  @scute_rt_binary(i64, i64, i64)
+declare i64  @scute_rt_compare(i64, i64, i64)
+declare void @scute_rt_error(ptr)
+```
+
+- `scute_rt_print` writes one tagged value to stdout and appends a newline.
+- `scute_rt_truth` implements truthiness for the supported value types.
+- `scute_rt_unary`, `scute_rt_binary` and `scute_rt_compare` implement the
+  supported operations.
+- `scute_rt_error` writes a runtime error message to stderr and exits non-zero.
+- The runtime is implemented in assembly per target and uses raw syscalls:
+  `write`, `exit`, and later `mmap`/`munmap`.
+- On Darwin, syscalls use the Darwin ARM64 convention (`x16` for the syscall
+  number, `svc #0x80`). Linux and Windows runtimes follow their own conventions
+  as they land.
+
+`print` has no `sep`, `end`, `file`, `flush` or multiple-argument support.
+
+---
+
+## 6. Arithmetic, comparison and strings
+
+- Integer arithmetic is 64-bit. Overflow and division by zero are runtime
+  errors, not wrapped results.
+- Comparisons return boolean tagged values.
+- String operations work on UTF-8 byte strings.
+- There is no float, complex, list, tuple, dict or set value in the bootstrap.
+- There are no user-defined operator hooks; every value is a built-in type.
+
+Unsupported operations take the runtime error path rather than returning a wrong
+answer.
+
+---
+
+## 7. Globals and assignment
+
+- Module and function names are stored in runtime-managed storage keyed by
+  generated symbols.
+- Assignment updates the current binding.
+- There are no closures, cells or `nonlocal` in the bootstrap.
+- A missing global is a runtime error. `print` is the only builtin in the
+  bootstrap subset.
+
+---
+
+## 8. Functions and calls
+
+- Functions are generated as LLVM functions with positional parameters.
+- Calls evaluate arguments left to right, then branch to the callee.
+- `return` produces a tagged value; falling off the end returns `None`.
+- Recursion works through the native stack; there is no Python recursion-limit
+  check yet.
+- There are no default arguments, keyword arguments, methods, decorators,
+  closures or generators.
+
+---
+
+## 9. Error handling
+
+There are three failure classes:
+
+| Class | Owner | Behaviour |
+|-------|-------|-----------|
+| Source, lexical, parse or semantic error | frontend | spanned diagnostic; no executable; exit 1 |
+| Unsupported construct for the native subset | `internal/native` | explicit `native: ... not supported yet` error; no executable; exit 1 |
+| Runtime error (division by zero, overflow, bad type, missing global) | assembly runtime | `scute_rt_error` writes to stderr and exits non-zero |
+
+- Runtime errors are not Python exceptions: there is no `try`/`except`, no
+  exception object and no `finally`. A fixed traceback header and the message
+  are printed, but there are no Python frames or source lines.
+- Missing or failing `clang` is an operational error with captured output;
+  invalid LLVM IR generated from verified IR is a compiler bug.
+
+---
+
+## 10. Supported subset
+
+The bootstrap native backend supports, on macOS/arm64:
+
+- module-level code;
+- integer, boolean, string and `None` values;
+- `print` (single argument);
+- integer arithmetic and comparisons;
+- assignment;
+- `if` and `while`;
+- functions with positional parameters, calls, `return` and recursion.
+
+Everything else is unsupported. In particular, the backend rejects floats,
+lists, tuples, classes and methods, descriptors, exceptions and `try`,
+generators and `yield`, closures and cells, comprehensions, `for`/`break`/
+`continue`, imports, `with`, `match`, decorators, async, keyword/default
+arguments, arbitrary-precision integers, the standard library and threads.
+
+Unsupported constructs are rejected with an explicit backend error before
+`clang` runs. There is no silent fallback and no claim of Python compatibility
+beyond this measured subset.
+
+---
+
+## 11. Memory and lifetime
+
+- The runtime owns all value storage.
+- There is no reference counting and no tracing collector yet.
+- String and other heap values are not reclaimed during the bootstrap.
+- Object identity is handle identity; interning and small-integer identity rules
+  are not yet a compatibility claim.
+- `__del__`, weak references and `id()` semantics are not implemented.
+
+A memory strategy is required before the runtime can support long-running
+programs and must not depend on libc.
+
+---
+
+## 12. Non-goals
+
+- A stable binary ABI for third-party code or CPython C extensions.
+- A C runtime, libc calls or a generated-C intermediate.
+- Bytecode or `.scbc` compatibility of any kind.
+- Treating generated LLVM IR as a portable distribution artifact.
+- Guaranteeing byte-identical executables across toolchains or platforms.
+- Implementing the full Python object model in the bootstrap.

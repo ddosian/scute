@@ -10,11 +10,15 @@ Everything needed to build, test and change Scute.
 |------|---------|--------------|
 | Go | 1.24 or newer | building, tests |
 | Git | any recent | version control |
+| macOS on arm64 | current | native `build`/`compile`/`run` (validated target) |
+| `clang` | system | compiling LLVM IR and linking native programs |
 | CPython | 3.12 or newer | conformance tests only |
 | `staticcheck` | latest (optional) | `make lint` |
 
-Scute itself is pure Go and has no runtime dependencies. CPython is a test
-oracle, not part of the product.
+Scute itself is pure Go. `scute check` needs no native toolchain. Building or
+running a program requires `clang`; macOS/arm64 is the validated target, and
+Linux/Windows runtimes are work in progress. CPython is a test oracle, not part
+of the product.
 
 ---
 
@@ -41,6 +45,13 @@ cmd/scute/          process wiring: signals, streams, exit status
 internal/cli/       command dispatch, help, exit codes (tested in-process)
 internal/compiler/  pipeline driver; the only package that sequences stages
 internal/source/    file loading, encoding validation, line index, byte ranges
+internal/lexer/     tokenizer: indentation, literals, PEP 701 f-strings
+internal/ast/       syntax tree nodes, Walk and deterministic dump
+internal/parser/    recursive-descent parser and AST builder
+internal/semantic/  scopes, symbol tables, bindings and validation
+internal/ir/        typed CFG IR, dumper and verifier
+internal/native/    textual LLVM IR emitter and clang invocation
+internal/native/runtime/  per-target hand-written assembly runtimes (darwin_arm64.s)
 pkg/diagnostics/    structured diagnostics, bags, rendering
 tests/integration/  builds the binary and exercises it as a user would
 tests/conformance/  differential harness against CPython
@@ -48,10 +59,9 @@ tests/fixtures/     Python programs + exact CPython stdout goldens
 docs/               architecture, pipeline, language support, ADRs, research
 ```
 
-Planned packages (`lexer`, `ast`, `parser`, `semantic`, `ir`, `optimizer`,
-`codegen`, `bytecode`, `runtime`) are described in
-[docs/COMPILER_PIPELINE.md](COMPILER_PIPELINE.md). They are created when their
-phase starts; empty placeholders are intentionally absent.
+The optimizer is still a planned package; it is described in
+[docs/COMPILER_PIPELINE.md](COMPILER_PIPELINE.md) and is created when Phase 8
+starts. The native backend is documented in [docs/NATIVE.md](NATIVE.md).
 
 ---
 
@@ -95,11 +105,14 @@ go test ./pkg/diagnostics -run TestRender -v
 ### Golden tests
 
 Stable textual output (diagnostic rendering, token dumps, AST/IR dumps,
-disassembly) is compared after normalizing newlines to LF. Goldens live next to
-the tests or in `testdata/`. Update them deliberately:
+generated LLVM IR) is compared after normalizing newlines to LF. Goldens live
+next to the tests or in `testdata/`. Update them deliberately:
 
 ```sh
-go test ./internal/lexer -update     # only where the package implements -update
+go test ./internal/lexer -update     # token and diagnostic goldens
+go test ./internal/parser -update    # AST goldens
+go test ./internal/semantic -update  # symbol-table goldens
+go test ./internal/compiler -update  # IR goldens
 ```
 
 Review the diff. A golden change is a behaviour change.
@@ -129,8 +142,12 @@ Without CPython 3.12+ the tests skip with a clear reason. If `SCUTE_PYTHON` is
 set but unusable, they fail instead: an explicitly configured oracle must not be
 silently ignored. The tokenizer differential suite
 (`lexer_differential_test.go`) is already active against `tests/lexer/fixtures/`
-and in-memory layout cases; the execution differential activates automatically
-when `scute run` lands.
+and in-memory layout cases; the parser and semantic acceptance corpora
+(`parser_differential_test.go`, `semantic_differential_test.go`) compare Scute
+with CPython, and the 3.12 standard library is parsed, analysed, lowered and
+verified as a broad accept-only corpus. The execution differential runs
+`tests/fixtures/semantics/native_basics.py` against CPython 3.12; other fixtures
+are skipped with their explicit unsupported backend diagnostic.
 
 Regenerate goldens only when you intend to change the reference output:
 
@@ -148,10 +165,12 @@ Rules for fixtures:
 
 ### Fuzzing
 
-The lexer has a fuzz target; add one for the parser when it exists:
+The lexer, parser and semantic analyser have fuzz targets:
 
 ```sh
 go test ./internal/lexer -run=^$ -fuzz=FuzzLex -fuzztime=60s
+go test ./internal/parser -run=^$ -fuzz=FuzzParse -fuzztime=60s
+go test ./internal/semantic -run=^$ -fuzz=FuzzAnalyze -fuzztime=60s
 ```
 
 Fuzz targets must assert no panic, no unbounded loop, and forward progress.
@@ -200,10 +219,11 @@ Codes are stable. Renaming one is a user-facing change.
 dispatch:
 
 - **test** job on Ubuntu, macOS and Windows: gofmt check, `go vet`,
-  `go test -count=1 ./...`, `go build ./...`;
-- **conformance** job on Ubuntu with CPython 3.12: differential tests. It is
-  informational while the runtime is missing, and becomes blocking when the
-  first executable milestone lands.
+  `go test -count=1 ./...`, `go build ./...`; native execution tests run only
+  where a matching runtime and `clang` are available (macOS/arm64);
+- **conformance** job on macOS/arm64 with CPython 3.12 for native execution, plus
+  parser/lexer/semantic differentials that can run anywhere. It is informational
+  while the native subset is small.
 
 CI must stay green on `main`. If a job is flaky, fix or remove the flake; do
 not retry until green.
@@ -260,5 +280,7 @@ ADRs are immutable. Supersede rather than edit.
 | `gofmt needed on:` from `make check` | unformatted file | `make fmt` |
 | Conformance tests skip | no CPython 3.12+ | install one or set `SCUTE_PYTHON` |
 | Integration test cannot build the binary | repository moved or Go missing | run `go build ./cmd/scute` at the repo root |
-| `the parse stage is not implemented yet` | expected: parser not built | see ROADMAP Phase 2; this is not a bug |
+| `clang: command not found` | no compiler/linker on `PATH` | install the Xcode command-line tools or set `SCUTE_CLANG` |
+| `native: ... not supported yet` | the program uses a construct outside the bootstrap subset | port the feature or restrict the fixture; this is not a codegen bug |
+| `native: no assembly runtime for GOOS/GOARCH` | the host target runtime file is missing | use macOS/arm64 (validated) or add the target runtime |
 | `unknown command` from CI | CLI change without help/test update | update `internal/cli` and its tests |
