@@ -1,0 +1,197 @@
+Module R=0:245
+  Body:
+    Assign R=0:14
+      Targets:
+        Name R=0:5
+          ID: "plain"
+          Context: Store
+      Value:
+        JoinedStr R=8:14
+          Values:
+            Constant R=10:13
+              Kind: Str
+              Value: <nil>
+              Text: "abc"
+    Assign R=15:26
+      Targets:
+        Name R=15:20
+          ID: "empty"
+          Context: Store
+      Value:
+        JoinedStr R=23:26
+          Values: <nil>
+    Assign R=27:47
+      Targets:
+        Name R=27:32
+          ID: "field"
+          Context: Store
+      Value:
+        JoinedStr R=35:47
+          Values:
+            Constant R=37:38
+              Kind: Str
+              Value: <nil>
+              Text: "a"
+            FormattedValue R=38:45
+              Value:
+                Name R=39:44
+                  ID: "value"
+                  Context: Load
+              Conversion: None
+              FormatSpec: <nil>
+            Constant R=45:46
+              Kind: Str
+              Value: <nil>
+              Text: "c"
+    Assign R=48:78
+      Targets:
+        Name R=48:59
+          ID: "tuple_field"
+          Context: Store
+      Value:
+        JoinedStr R=62:78
+          Values:
+            FormattedValue R=64:77
+              Value:
+                Tuple R=65:76
+                  Elts:
+                    Name R=65:69
+                      ID: "left"
+                      Context: Load
+                    Name R=71:76
+                      ID: "right"
+                      Context: Load
+                  Context: Load
+              Conversion: None
+              FormatSpec: <nil>
+    Assign R=79:112
+      Targets:
+        Name R=79:88
+          ID: "formatted"
+          Context: Store
+      Value:
+        JoinedStr R=91:112
+          Values:
+            FormattedValue R=93:111
+              Value:
+                Name R=94:99
+                  ID: "value"
+                  Context: Load
+              Conversion: Repr
+              FormatSpec:
+                JoinedStr R=102:110
+                  Values:
+                    Constant R=102:103
+                      Kind: Str
+                      Value: <nil>
+                      Text: ">"
+                    FormattedValue R=103:110
+                      Value:
+                        Name R=104:109
+                          ID: "width"
+                          Context: Load
+                      Conversion: None
+                      FormatSpec: <nil>
+                    Constant R=110:110
+                      Kind: Str
+                      Value: <nil>
+                      Text: ""
+    Assign R=113:132
+      Targets:
+        Name R=113:118
+          ID: "debug"
+          Context: Store
+      Value:
+        JoinedStr R=121:132
+          Values:
+            Constant R=124:130
+              Kind: Str
+              Value: <nil>
+              Text: "value="
+            FormattedValue R=123:131
+              Value:
+                Name R=124:129
+                  ID: "value"
+                  Context: Load
+              Conversion: Repr
+              FormatSpec: <nil>
+    Assign R=133:161
+      Targets:
+        Name R=133:145
+          ID: "debug_spaced"
+          Context: Store
+      Value:
+        JoinedStr R=148:161
+          Values:
+            Constant R=151:159
+              Kind: Str
+              Value: <nil>
+              Text: "value = "
+            FormattedValue R=150:160
+              Value:
+                Name R=151:156
+                  ID: "value"
+                  Context: Load
+              Conversion: Repr
+              FormatSpec: <nil>
+    Assign R=162:186
+      Targets:
+        Name R=162:168
+          ID: "nested"
+          Context: Store
+      Value:
+        JoinedStr R=171:186
+          Values:
+            FormattedValue R=173:185
+              Value:
+                JoinedStr R=174:184
+                  Values:
+                    FormattedValue R=176:183
+                      Value:
+                        Name R=177:182
+                          ID: "inner"
+                          Context: Load
+                      Conversion: None
+                      FormatSpec: <nil>
+              Conversion: None
+              FormatSpec: <nil>
+    Assign R=187:213
+      Targets:
+        Name R=187:194
+          ID: "escaped"
+          Context: Store
+      Value:
+        JoinedStr R=197:213
+          Values:
+            Constant R=199:205
+              Kind: Str
+              Value: <nil>
+              Text: "left{"
+            Constant R=205:212
+              Kind: Str
+              Value: <nil>
+              Text: "right}"
+    Assign R=214:244
+      Targets:
+        Name R=214:220
+          ID: "triple"
+          Context: Store
+      Value:
+        JoinedStr R=223:244
+          Values:
+            Constant R=227:233
+              Kind: Str
+              Value: <nil>
+              Text: "\nline "
+            FormattedValue R=233:240
+              Value:
+                Name R=234:239
+                  ID: "value"
+                  Context: Load
+              Conversion: None
+              FormatSpec: <nil>
+            Constant R=240:241
+              Kind: Str
+              Value: <nil>
+              Text: "\n"
+  TypeIgnores: <nil>

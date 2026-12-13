@@ -9,10 +9,13 @@ type MatchValue struct {
 func (*MatchValue) node()        {}
 func (*MatchValue) patternNode() {}
 
-// MatchSingleton matches True, False or None.
+// MatchSingleton matches True, False or None. Kind names the matched
+// singleton and Value holds it: a bool for True/False, nil for None. The value
+// is needed because Kind alone cannot distinguish True from False.
 type MatchSingleton struct {
 	Base
-	Kind ConstantKind
+	Kind  ConstantKind
+	Value any
 }
 
 func (*MatchSingleton) node()        {}

@@ -12,8 +12,10 @@ func (*Name) exprNode() {}
 
 // Constant is a literal. Kind names the Python type; Value holds the decoded
 // value once literal decoding exists. Value is nil for None and Ellipsis, and
-// also nil for every kind until the decoder lands. Text is always the verbatim
-// source spelling and is not a substitute for Value.
+// also nil for every kind until the decoder lands. Text is the verbatim source
+// spelling for ordinary literals; for a literal chunk inside an f-string it is
+// the chunk text as the lexer reports it (doubled braces collapsed). Text is
+// not a substitute for a decoded Value.
 type Constant struct {
 	Base
 	Kind  ConstantKind

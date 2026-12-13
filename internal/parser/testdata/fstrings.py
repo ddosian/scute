@@ -1,0 +1,12 @@
+plain = f"abc"
+empty = f""
+field = f"a{value}c"
+tuple_field = f"{left, right}"
+formatted = f"{value!r:>{width}}"
+debug = f"{value=}"
+debug_spaced = f"{value = }"
+nested = f"{f'{inner}'}"
+escaped = f"left{{right}}"
+triple = f"""
+line {value}
+"""

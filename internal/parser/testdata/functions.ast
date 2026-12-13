@@ -1,0 +1,339 @@
+Module R=0:576
+  Body:
+    FunctionDef R=0:102
+      Name: "simple"
+      TypeParams: <nil>
+      Args:
+        Arguments R=41:80
+          PosOnlyArgs:
+            Arg R=41:42
+              Name: "a"
+              Annotation: <nil>
+            Arg R=44:45
+              Name: "b"
+              Annotation: <nil>
+          Args:
+            Arg R=52:53
+              Name: "c"
+              Annotation: <nil>
+          VarArg:
+            Arg R=58:62
+              Name: "args"
+              Annotation: <nil>
+          KwOnlyArgs:
+            Arg R=64:65
+              Name: "d"
+              Annotation: <nil>
+            Arg R=67:68
+              Name: "e"
+              Annotation: <nil>
+          KwDefaults:
+            <nil>
+            Constant R=69:70
+              Kind: Int
+              Value: <nil>
+              Text: "3"
+          KwArg:
+            Arg R=74:80
+              Name: "kwargs"
+              Annotation: <nil>
+          Defaults:
+            Constant R=46:47
+              Kind: Int
+              Value: <nil>
+              Text: "1"
+            Constant R=54:55
+              Kind: Int
+              Value: <nil>
+              Text: "2"
+      Returns:
+        Name R=85:88
+          ID: "int"
+          Context: Load
+      Body:
+        Return R=94:102
+          Value:
+            Name R=101:102
+              ID: "a"
+              Context: Load
+      Decorators:
+        Name R=1:10
+          ID: "decorator"
+          Context: Load
+        Call R=12:29
+          Func:
+            Name R=12:19
+              ID: "factory"
+              Context: Load
+          Args:
+            Name R=20:28
+              ID: "argument"
+              Context: Load
+          Keywords: <nil>
+      Async: false
+    FunctionDef R=105:191
+      Name: "annotated"
+      TypeParams: <nil>
+      Args:
+        Arguments R=119:167
+          PosOnlyArgs: <nil>
+          Args:
+            Arg R=119:125
+              Name: "x"
+              Annotation:
+                Name R=122:125
+                  ID: "int"
+                  Context: Load
+          VarArg:
+            Arg R=128:137
+              Name: "args"
+              Annotation:
+                Name R=134:137
+                  ID: "str"
+                  Context: Load
+          KwOnlyArgs:
+            Arg R=139:147
+              Name: "y"
+              Annotation:
+                Name R=142:147
+                  ID: "float"
+                  Context: Load
+          KwDefaults:
+            Constant R=150:153
+              Kind: Float
+              Value: <nil>
+              Text: "1.0"
+          KwArg:
+            Arg R=157:167
+              Name: "kw"
+              Annotation:
+                Name R=161:167
+                  ID: "object"
+                  Context: Load
+          Defaults: <nil>
+      Returns:
+        Subscript R=172:181
+          Value:
+            Name R=172:176
+              ID: "list"
+              Context: Load
+          Slice:
+            Name R=177:180
+              ID: "int"
+              Context: Load
+          Context: Load
+      Body:
+        Pass R=187:191
+      Decorators: <nil>
+      Async: false
+    FunctionDef R=194:326
+      Name: "asynchronous"
+      TypeParams: <nil>
+      Args:
+        Arguments R=217:217
+          PosOnlyArgs: <nil>
+          Args: <nil>
+          VarArg: <nil>
+          KwOnlyArgs: <nil>
+          KwDefaults: <nil>
+          KwArg: <nil>
+          Defaults: <nil>
+      Returns:
+        Constant R=222:226
+          Kind: None
+          Value: <nil>
+          Text: "None"
+      Body:
+        ExprStmt R=232:249
+          Value:
+            Await R=232:249
+              Value:
+                Call R=238:249
+                  Func:
+                    Name R=238:247
+                      ID: "operation"
+                      Context: Load
+                  Args: <nil>
+                  Keywords: <nil>
+        With R=254:283
+          Items:
+            WithItem R=265:269
+              Context:
+                Name R=265:269
+                  ID: "lock"
+                  Context: Load
+              OptionalVars: <nil>
+          Body:
+            Pass R=279:283
+          Async: true
+        For R=288:326
+          Target:
+            Name R=298:302
+              ID: "item"
+              Context: Store
+          Iter:
+            Name R=306:312
+              ID: "stream"
+              Context: Load
+          Body:
+            Pass R=322:326
+          Else: <nil>
+          Async: true
+      Decorators: <nil>
+      Async: true
+    FunctionDef R=329:387
+      Name: "generics"
+      TypeParams:
+        TypeParam R=342:343
+          Kind: TypeVar
+          Name: "T"
+          Bound: <nil>
+        TypeParam R=345:348
+          Kind: TypeVarTuple
+          Name: "Ts"
+          Bound: <nil>
+        TypeParam R=350:353
+          Kind: ParamSpec
+          Name: "P"
+          Bound: <nil>
+      Args:
+        Arguments R=355:363
+          PosOnlyArgs: <nil>
+          Args:
+            Arg R=355:363
+              Name: "value"
+              Annotation:
+                Name R=362:363
+                  ID: "T"
+                  Context: Load
+          VarArg: <nil>
+          KwOnlyArgs: <nil>
+          KwDefaults: <nil>
+          KwArg: <nil>
+          Defaults: <nil>
+      Returns:
+        Name R=368:369
+          ID: "T"
+          Context: Load
+      Body:
+        Return R=375:387
+          Value:
+            Name R=382:387
+              ID: "value"
+              Context: Load
+      Decorators: <nil>
+      Async: false
+    ClassDef R=390:410
+      Name: "Base"
+      TypeParams: <nil>
+      Bases: <nil>
+      Keywords: <nil>
+      Body:
+        Pass R=406:410
+      Decorators: <nil>
+    ClassDef R=413:542
+      Name: "Child"
+      TypeParams: <nil>
+      Bases:
+        Name R=435:439
+          ID: "Base"
+          Context: Load
+      Keywords:
+        Keyword R=441:455
+          Arg: "metaclass"
+          Value:
+            Name R=451:455
+              ID: "Meta"
+              Context: Load
+        Keyword R=457:466
+          Arg: ""
+          Value:
+            Name R=459:466
+              ID: "options"
+              Context: Load
+      Body:
+        AnnAssign R=473:487
+          Target:
+            Name R=473:478
+              ID: "field"
+              Context: Store
+          Annotation:
+            Name R=480:483
+              ID: "int"
+              Context: Load
+          Value:
+            Constant R=486:487
+              Kind: Int
+              Value: <nil>
+              Text: "1"
+          Simple: true
+        FunctionDef R=493:542
+          Name: "method"
+          TypeParams: <nil>
+          Args:
+            Arguments R=504:508
+              PosOnlyArgs: <nil>
+              Args:
+                Arg R=504:508
+                  Name: "self"
+                  Annotation: <nil>
+              VarArg: <nil>
+              KwOnlyArgs: <nil>
+              KwDefaults: <nil>
+              KwArg: <nil>
+              Defaults: <nil>
+          Returns: <nil>
+          Body:
+            Return R=519:542
+              Value:
+                Call R=526:542
+                  Func:
+                    Attribute R=526:540
+                      Value:
+                        Call R=526:533
+                          Func:
+                            Name R=526:531
+                              ID: "super"
+                              Context: Load
+                          Args: <nil>
+                          Keywords: <nil>
+                      Attr: "method"
+                      Context: Load
+                  Args: <nil>
+                  Keywords: <nil>
+          Decorators: <nil>
+          Async: false
+      Decorators:
+        Name R=414:422
+          ID: "register"
+          Context: Load
+    TypeAlias R=545:575
+      Name:
+        Name R=550:555
+          ID: "Alias"
+          Context: Store
+      TypeParams:
+        TypeParam R=556:557
+          Kind: TypeVar
+          Name: "T"
+          Bound: <nil>
+      Value:
+        BinOp R=561:575
+          Left:
+            Subscript R=561:568
+              Value:
+                Name R=561:565
+                  ID: "list"
+                  Context: Load
+              Slice:
+                Name R=566:567
+                  ID: "T"
+                  Context: Load
+              Context: Load
+          Op: BitOr
+          Right:
+            Constant R=571:575
+              Kind: None
+              Value: <nil>
+              Text: "None"
+  TypeIgnores: <nil>

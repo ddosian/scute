@@ -580,6 +580,7 @@ func (p *printer) node(n Node) {
 		p.header(n, "MatchSingleton")
 		p.depth++
 		p.line("Kind: %s", n.Kind)
+		p.line("Value: %s", constantValue(n.Value))
 		p.depth--
 	case *MatchSequence:
 		p.header(n, "MatchSequence")

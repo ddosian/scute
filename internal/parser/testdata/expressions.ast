@@ -1,0 +1,830 @@
+Module R=0:866
+  Body:
+    Assign R=0:56
+      Targets:
+        Name R=0:1
+          ID: "x"
+          Context: Store
+      Value:
+        BinOp R=4:56
+          Left:
+            BinOp R=4:50
+              Left:
+                BinOp R=4:46
+                  Left:
+                    BinOp R=4:42
+                      Left:
+                        BinOp R=4:37
+                          Left:
+                            BinOp R=4:32
+                              Left:
+                                Name R=4:5
+                                  ID: "a"
+                                  Context: Load
+                              Op: Add
+                              Right:
+                                BinOp R=8:32
+                                  Left:
+                                    BinOp R=8:28
+                                      Left:
+                                        BinOp R=8:24
+                                          Left:
+                                            BinOp R=8:19
+                                              Left:
+                                                Name R=8:9
+                                                  ID: "b"
+                                                  Context: Load
+                                              Op: Mult
+                                              Right:
+                                                BinOp R=12:19
+                                                  Left:
+                                                    Name R=12:13
+                                                      ID: "c"
+                                                      Context: Load
+                                                  Op: Pow
+                                                  Right:
+                                                    UnaryOp R=17:19
+                                                      Op: USub
+                                                      Operand:
+                                                        Name R=18:19
+                                                          ID: "d"
+                                                          Context: Load
+                                          Op: FloorDiv
+                                          Right:
+                                            Name R=23:24
+                                              ID: "e"
+                                              Context: Load
+                                      Op: Mod
+                                      Right:
+                                        Name R=27:28
+                                          ID: "f"
+                                          Context: Load
+                                  Op: MatMult
+                                  Right:
+                                    Name R=31:32
+                                      ID: "g"
+                                      Context: Load
+                          Op: LShift
+                          Right:
+                            Name R=36:37
+                              ID: "h"
+                              Context: Load
+                      Op: RShift
+                      Right:
+                        Name R=41:42
+                          ID: "i"
+                          Context: Load
+                  Op: BitAnd
+                  Right:
+                    Name R=45:46
+                      ID: "j"
+                      Context: Load
+              Op: BitXor
+              Right:
+                Name R=49:50
+                  ID: "k"
+                  Context: Load
+          Op: BitOr
+          Right:
+            Name R=53:56
+              ID: "bit"
+              Context: Load
+    Assign R=57:118
+      Targets:
+        Name R=57:58
+          ID: "y"
+          Context: Store
+      Value:
+        Compare R=61:118
+          Left:
+            Name R=61:62
+              ID: "a"
+              Context: Load
+          Ops:
+            Lt
+            LtE
+            Eq
+            NotEq
+            Gt
+            GtE
+            Is
+            IsNot
+            In
+            NotIn
+          Comparators:
+            Name R=65:66
+              ID: "b"
+              Context: Load
+            Name R=70:71
+              ID: "c"
+              Context: Load
+            Name R=75:76
+              ID: "d"
+              Context: Load
+            Name R=80:81
+              ID: "e"
+              Context: Load
+            Name R=84:85
+              ID: "f"
+              Context: Load
+            Name R=89:90
+              ID: "g"
+              Context: Load
+            Name R=94:95
+              ID: "h"
+              Context: Load
+            Name R=103:104
+              ID: "i"
+              Context: Load
+            Name R=108:109
+              ID: "j"
+              Context: Load
+            Name R=117:118
+              ID: "k"
+              Context: Load
+    Assign R=119:150
+      Targets:
+        Name R=119:120
+          ID: "z"
+          Context: Store
+      Value:
+        BoolOp R=123:150
+          Op: Or
+          Values:
+            BoolOp R=123:136
+              Op: And
+              Values:
+                Name R=123:124
+                  ID: "a"
+                  Context: Load
+                Name R=129:130
+                  ID: "b"
+                  Context: Load
+                Name R=135:136
+                  ID: "c"
+                  Context: Load
+            Name R=140:141
+              ID: "d"
+              Context: Load
+            UnaryOp R=145:150
+              Op: Not
+              Operand:
+                Name R=149:150
+                  ID: "e"
+                  Context: Load
+    Assign R=151:180
+      Targets:
+        Name R=151:152
+          ID: "w"
+          Context: Store
+      Value:
+        IfExp R=155:180
+          Test:
+            Name R=160:161
+              ID: "b"
+              Context: Load
+          Body:
+            Name R=155:156
+              ID: "a"
+              Context: Load
+          OrElse:
+            IfExp R=167:180
+              Test:
+                Name R=172:173
+                  ID: "d"
+                  Context: Load
+              Body:
+                Name R=167:168
+                  ID: "c"
+                  Context: Load
+              OrElse:
+                Name R=179:180
+                  ID: "e"
+                  Context: Load
+    Assign R=181:221
+      Targets:
+        Name R=181:182
+          ID: "n"
+          Context: Store
+      Value:
+        Lambda R=185:221
+          Args:
+            Arguments R=192:214
+              PosOnlyArgs: <nil>
+              Args:
+                Arg R=192:193
+                  Name: "x"
+                  Annotation: <nil>
+                Arg R=195:196
+                  Name: "y"
+                  Annotation: <nil>
+              VarArg:
+                Arg R=201:205
+                  Name: "args"
+                  Annotation: <nil>
+              KwOnlyArgs:
+                Arg R=207:208
+                  Name: "z"
+                  Annotation: <nil>
+              KwDefaults:
+                <nil>
+              KwArg:
+                Arg R=212:214
+                  Name: "kw"
+                  Annotation: <nil>
+              Defaults:
+                Constant R=197:198
+                  Kind: Int
+                  Value: <nil>
+                  Text: "1"
+          Body:
+            BinOp R=216:221
+              Left:
+                Name R=216:217
+                  ID: "x"
+                  Context: Load
+              Op: Add
+              Right:
+                Name R=220:221
+                  ID: "y"
+                  Context: Load
+    Assign R=222:264
+      Targets:
+        Name R=222:226
+          ID: "call"
+          Context: Store
+      Value:
+        Call R=229:264
+          Func:
+            Name R=229:230
+              ID: "f"
+              Context: Load
+          Args:
+            Constant R=231:232
+              Kind: Int
+              Value: <nil>
+              Text: "1"
+            Name R=234:235
+              ID: "x"
+              Context: Load
+            Starred R=237:242
+              Value:
+                Name R=238:242
+                  ID: "args"
+                  Context: Load
+              Context: Load
+          Keywords:
+            Keyword R=244:253
+              Arg: "key"
+              Value:
+                Name R=248:253
+                  ID: "value"
+                  Context: Load
+            Keyword R=255:263
+              Arg: ""
+              Value:
+                Name R=257:263
+                  ID: "kwargs"
+                  Context: Load
+    Assign R=265:293
+      Targets:
+        Name R=265:274
+          ID: "generator"
+          Context: Store
+      Value:
+        Call R=277:293
+          Func:
+            Name R=277:278
+              ID: "g"
+              Context: Load
+          Args:
+            GeneratorExp R=279:292
+              Elt:
+                Name R=279:280
+                  ID: "x"
+                  Context: Load
+              Generators:
+                Comprehension R=281:292
+                  Target:
+                    Name R=285:286
+                      ID: "x"
+                      Context: Store
+                  Iter:
+                    Name R=290:292
+                      ID: "xs"
+                      Context: Load
+                  Ifs: <nil>
+                  Async: false
+          Keywords: <nil>
+    Assign R=294:325
+      Targets:
+        Name R=294:302
+          ID: "filtered"
+          Context: Store
+      Value:
+        GeneratorExp R=305:325
+          Elt:
+            Name R=306:307
+              ID: "y"
+              Context: Load
+          Generators:
+            Comprehension R=308:324
+              Target:
+                Name R=312:313
+                  ID: "y"
+                  Context: Store
+              Iter:
+                Name R=317:319
+                  ID: "ys"
+                  Context: Load
+              Ifs:
+                Name R=323:324
+                  ID: "y"
+                  Context: Load
+              Async: false
+    Assign R=327:351
+      Targets:
+        Name R=327:337
+          ID: "list_value"
+          Context: Store
+      Value:
+        List R=340:351
+          Elts:
+            Constant R=341:342
+              Kind: Int
+              Value: <nil>
+              Text: "1"
+            Starred R=344:347
+              Value:
+                Name R=345:347
+                  ID: "xs"
+                  Context: Load
+              Context: Load
+            Constant R=349:350
+              Kind: Int
+              Value: <nil>
+              Text: "3"
+          Context: Load
+    Assign R=352:375
+      Targets:
+        Name R=352:361
+          ID: "set_value"
+          Context: Store
+      Value:
+        Set R=364:375
+          Elts:
+            Constant R=365:366
+              Kind: Int
+              Value: <nil>
+              Text: "1"
+            Starred R=368:371
+              Value:
+                Name R=369:371
+                  ID: "xs"
+                  Context: Load
+              Context: Load
+            Constant R=373:374
+              Kind: Int
+              Value: <nil>
+              Text: "3"
+    Assign R=376:408
+      Targets:
+        Name R=376:386
+          ID: "dict_value"
+          Context: Store
+      Value:
+        Dict R=389:408
+          Keys:
+            Constant R=390:393
+              Kind: Str
+              Value: <nil>
+              Text: "\"a\""
+            <nil>
+          Values:
+            Constant R=395:396
+              Kind: Int
+              Value: <nil>
+              Text: "1"
+            Name R=400:407
+              ID: "mapping"
+              Context: Load
+    Assign R=409:424
+      Targets:
+        Name R=409:419
+          ID: "empty_dict"
+          Context: Store
+      Value:
+        Dict R=422:424
+          Keys: <nil>
+          Values: <nil>
+    Assign R=425:440
+      Targets:
+        Name R=425:435
+          ID: "empty_list"
+          Context: Store
+      Value:
+        List R=438:440
+          Elts: <nil>
+          Context: Load
+    Assign R=441:457
+      Targets:
+        Name R=441:452
+          ID: "empty_tuple"
+          Context: Store
+      Value:
+        Tuple R=455:457
+          Elts: <nil>
+          Context: Load
+    Assign R=458:474
+      Targets:
+        Name R=458:467
+          ID: "one_tuple"
+          Context: Store
+      Value:
+        Tuple R=470:474
+          Elts:
+            Constant R=471:472
+              Kind: Int
+              Value: <nil>
+              Text: "1"
+          Context: Load
+    Assign R=475:495
+      Targets:
+        Name R=475:481
+          ID: "nested"
+          Context: Store
+      Value:
+        Tuple R=484:495
+          Elts:
+            Name R=485:486
+              ID: "a"
+              Context: Load
+            Tuple R=488:494
+              Elts:
+                Name R=489:490
+                  ID: "b"
+                  Context: Load
+                Name R=492:493
+                  ID: "c"
+                  Context: Load
+              Context: Load
+          Context: Load
+    Assign R=497:508
+      Targets:
+        Name R=497:501
+          ID: "item"
+          Context: Store
+      Value:
+        Subscript R=504:508
+          Value:
+            Name R=504:505
+              ID: "a"
+              Context: Load
+          Slice:
+            Constant R=506:507
+              Kind: Int
+              Value: <nil>
+              Text: "1"
+          Context: Load
+    Assign R=509:522
+      Targets:
+        Name R=509:513
+          ID: "part"
+          Context: Store
+      Value:
+        Subscript R=516:522
+          Value:
+            Name R=516:517
+              ID: "a"
+              Context: Load
+          Slice:
+            Slice R=518:521
+              Lower:
+                Constant R=518:519
+                  Kind: Int
+                  Value: <nil>
+                  Text: "1"
+              Upper:
+                Constant R=520:521
+                  Kind: Int
+                  Value: <nil>
+                  Text: "2"
+              Step: <nil>
+          Context: Load
+    Assign R=523:540
+      Targets:
+        Name R=523:530
+          ID: "stepped"
+          Context: Store
+      Value:
+        Subscript R=533:540
+          Value:
+            Name R=533:534
+              ID: "a"
+              Context: Load
+          Slice:
+            Slice R=535:539
+              Lower: <nil>
+              Upper:
+                Constant R=536:537
+                  Kind: Int
+                  Value: <nil>
+                  Text: "2"
+              Step:
+                Constant R=538:539
+                  Kind: Int
+                  Value: <nil>
+                  Text: "3"
+          Context: Load
+    Assign R=541:559
+      Targets:
+        Name R=541:551
+          ID: "full_slice"
+          Context: Store
+      Value:
+        Subscript R=554:559
+          Value:
+            Name R=554:555
+              ID: "a"
+              Context: Load
+          Slice:
+            Slice R=556:558
+              Lower: <nil>
+              Upper: <nil>
+              Step: <nil>
+          Context: Load
+    Assign R=560:575
+      Targets:
+        Name R=560:565
+          ID: "multi"
+          Context: Store
+      Value:
+        Subscript R=568:575
+          Value:
+            Name R=568:569
+              ID: "a"
+              Context: Load
+          Slice:
+            Tuple R=570:574
+              Elts:
+                Constant R=570:571
+                  Kind: Int
+                  Value: <nil>
+                  Text: "1"
+                Constant R=573:574
+                  Kind: Int
+                  Value: <nil>
+                  Text: "2"
+              Context: Load
+          Context: Load
+    Assign R=576:592
+      Targets:
+        Name R=576:583
+          ID: "starred"
+          Context: Store
+      Value:
+        Subscript R=586:592
+          Value:
+            Name R=586:587
+              ID: "a"
+              Context: Load
+          Slice:
+            Starred R=588:591
+              Value:
+                Name R=589:591
+                  ID: "xs"
+                  Context: Load
+              Context: Load
+          Context: Load
+    Assign R=593:609
+      Targets:
+        Name R=593:601
+          ID: "trailing"
+          Context: Store
+      Value:
+        Subscript R=604:609
+          Value:
+            Name R=604:605
+              ID: "a"
+              Context: Load
+          Slice:
+            Tuple R=606:607
+              Elts:
+                Constant R=606:607
+                  Kind: Int
+                  Value: <nil>
+                  Text: "1"
+              Context: Load
+          Context: Load
+    Assign R=611:651
+      Targets:
+        Name R=611:620
+          ID: "list_comp"
+          Context: Store
+      Value:
+        ListComp R=623:651
+          Elt:
+            BinOp R=624:629
+              Left:
+                Name R=624:625
+                  ID: "x"
+                  Context: Load
+              Op: Mult
+              Right:
+                Constant R=628:629
+                  Kind: Int
+                  Value: <nil>
+                  Text: "2"
+          Generators:
+            Comprehension R=630:650
+              Target:
+                Name R=634:635
+                  ID: "x"
+                  Context: Store
+              Iter:
+                Name R=639:641
+                  ID: "xs"
+                  Context: Load
+              Ifs:
+                Compare R=645:650
+                  Left:
+                    Name R=645:646
+                      ID: "x"
+                      Context: Load
+                  Ops:
+                    Gt
+                  Comparators:
+                    Constant R=649:650
+                      Kind: Int
+                      Value: <nil>
+                      Text: "0"
+              Async: false
+    Assign R=652:678
+      Targets:
+        Name R=652:660
+          ID: "set_comp"
+          Context: Store
+      Value:
+        SetComp R=663:678
+          Elt:
+            Name R=664:665
+              ID: "x"
+              Context: Load
+          Generators:
+            Comprehension R=666:677
+              Target:
+                Name R=670:671
+                  ID: "x"
+                  Context: Store
+              Iter:
+                Name R=675:677
+                  ID: "xs"
+                  Context: Load
+              Ifs: <nil>
+              Async: false
+    Assign R=679:720
+      Targets:
+        Name R=679:688
+          ID: "dict_comp"
+          Context: Store
+      Value:
+        DictComp R=691:720
+          Key:
+            Name R=692:693
+              ID: "k"
+              Context: Load
+          Value:
+            Name R=695:696
+              ID: "v"
+              Context: Load
+          Generators:
+            Comprehension R=697:719
+              Target:
+                Tuple R=701:705
+                  Elts:
+                    Name R=701:702
+                      ID: "k"
+                      Context: Store
+                    Name R=704:705
+                      ID: "v"
+                      Context: Store
+                  Context: Store
+              Iter:
+                Name R=709:714
+                  ID: "items"
+                  Context: Load
+              Ifs:
+                Name R=718:719
+                  ID: "k"
+                  Context: Load
+              Async: false
+    Assign R=721:755
+      Targets:
+        Name R=721:731
+          ID: "async_comp"
+          Context: Store
+      Value:
+        ListComp R=734:755
+          Elt:
+            Name R=735:736
+              ID: "x"
+              Context: Load
+          Generators:
+            Comprehension R=737:754
+              Target:
+                Name R=747:748
+                  ID: "x"
+                  Context: Store
+              Iter:
+                Name R=752:754
+                  ID: "xs"
+                  Context: Load
+              Ifs: <nil>
+              Async: true
+    If R=757:800
+      Test:
+        Compare R=761:782
+          Left:
+            NamedExpr R=761:777
+              Target:
+                Name R=761:766
+                  ID: "count"
+                  Context: Store
+              Value:
+                Call R=770:777
+                  Func:
+                    Name R=770:773
+                      ID: "len"
+                      Context: Load
+                  Args:
+                    Name R=774:776
+                      ID: "xs"
+                      Context: Load
+                  Keywords: <nil>
+          Ops:
+            Gt
+          Comparators:
+            Constant R=781:782
+              Kind: Int
+              Value: <nil>
+              Text: "0"
+      Body:
+        ExprStmt R=788:800
+          Value:
+            Call R=788:800
+              Func:
+                Name R=788:793
+                  ID: "print"
+                  Context: Load
+              Args:
+                Name R=794:799
+                  ID: "count"
+                  Context: Load
+              Keywords: <nil>
+      Else: <nil>
+    While R=801:840
+      Test:
+        NamedExpr R=808:822
+          Target:
+            Name R=808:812
+              ID: "line"
+              Context: Store
+          Value:
+            Call R=816:822
+              Func:
+                Name R=816:820
+                  ID: "read"
+                  Context: Load
+              Args: <nil>
+              Keywords: <nil>
+      Body:
+        ExprStmt R=829:840
+          Value:
+            Call R=829:840
+              Func:
+                Name R=829:834
+                  ID: "print"
+                  Context: Load
+              Args:
+                Name R=835:839
+                  ID: "line"
+                  Context: Load
+              Keywords: <nil>
+      Else: <nil>
+    Assign R=841:864
+      Targets:
+        Name R=841:853
+          ID: "paren_walrus"
+          Context: Store
+      Value:
+        NamedExpr R=857:864
+          Target:
+            Name R=857:858
+              ID: "n"
+              Context: Store
+          Value:
+            Constant R=862:864
+              Kind: Int
+              Value: <nil>
+              Text: "10"
+  TypeIgnores: <nil>

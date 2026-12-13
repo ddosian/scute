@@ -1,0 +1,296 @@
+Module R=0:552
+  Body:
+    Match R=0:551
+      Subject:
+        Name R=6:11
+          ID: "value"
+          Context: Load
+      Cases:
+        MatchCase R=17:53
+          Pattern:
+            MatchOr R=22:31
+              Patterns:
+                MatchValue R=22:23
+                  Value:
+                    Constant R=22:23
+                      Kind: Int
+                      Value: <nil>
+                      Text: "1"
+                MatchValue R=26:27
+                  Value:
+                    Constant R=26:27
+                      Kind: Int
+                      Value: <nil>
+                      Text: "2"
+                MatchValue R=30:31
+                  Value:
+                    Constant R=30:31
+                      Kind: Int
+                      Value: <nil>
+                      Text: "3"
+          Guard: <nil>
+          Body:
+            Assign R=41:53
+              Targets:
+                Name R=41:46
+                  ID: "small"
+                  Context: Store
+              Value:
+                Constant R=49:53
+                  Kind: Bool
+                  Value: <nil>
+                  Text: "True"
+        MatchCase R=58:90
+          Pattern:
+            MatchValue R=63:65
+              Value:
+                UnaryOp R=63:65
+                  Op: USub
+                  Operand:
+                    Constant R=64:65
+                      Kind: Int
+                      Value: <nil>
+                      Text: "1"
+          Guard: <nil>
+          Body:
+            Assign R=75:90
+              Targets:
+                Name R=75:83
+                  ID: "negative"
+                  Context: Store
+              Value:
+                Constant R=86:90
+                  Kind: Bool
+                  Value: <nil>
+                  Text: "True"
+        MatchCase R=95:138
+          Pattern:
+            MatchValue R=100:115
+              Value:
+                Constant R=100:115
+                  Kind: Str
+                  Value: <nil>
+                  Text: "\"text\" \"joined\""
+          Guard: <nil>
+          Body:
+            Assign R=125:138
+              Targets:
+                Name R=125:131
+                  ID: "string"
+                  Context: Store
+              Value:
+                Constant R=134:138
+                  Kind: Bool
+                  Value: <nil>
+                  Text: "True"
+        MatchCase R=143:176
+          Pattern:
+            MatchSingleton R=148:152
+              Kind: None
+              Value: <nil>
+          Guard: <nil>
+          Body:
+            Assign R=162:176
+              Targets:
+                Name R=162:169
+                  ID: "nothing"
+                  Context: Store
+              Value:
+                Constant R=172:176
+                  Kind: Bool
+                  Value: <nil>
+                  Text: "True"
+        MatchCase R=181:210
+          Pattern:
+            MatchSingleton R=186:190
+              Kind: Bool
+              Value: true
+          Guard: <nil>
+          Body:
+            Assign R=200:210
+              Targets:
+                Name R=200:203
+                  ID: "yes"
+                  Context: Store
+              Value:
+                Constant R=206:210
+                  Kind: Bool
+                  Value: <nil>
+                  Text: "True"
+        MatchCase R=215:259
+          Pattern:
+            MatchSequence R=220:234
+              Patterns:
+                MatchAs R=221:226
+                  Pattern: <nil>
+                  Name: "first"
+                MatchStar R=228:233
+                  Name: "rest"
+          Guard: <nil>
+          Body:
+            Assign R=244:259
+              Targets:
+                Name R=244:252
+                  ID: "sequence"
+                  Context: Store
+              Value:
+                Constant R=255:259
+                  Kind: Bool
+                  Value: <nil>
+                  Text: "True"
+        MatchCase R=264:296
+          Pattern:
+            MatchSequence R=269:275
+              Patterns:
+                MatchAs R=270:271
+                  Pattern: <nil>
+                  Name: "a"
+                MatchAs R=273:274
+                  Pattern: <nil>
+                  Name: "b"
+          Guard: <nil>
+          Body:
+            Assign R=285:296
+              Targets:
+                Name R=285:289
+                  ID: "pair"
+                  Context: Store
+              Value:
+                Constant R=292:296
+                  Kind: Bool
+                  Value: <nil>
+                  Text: "True"
+        MatchCase R=301:360
+          Pattern:
+            MatchMapping R=306:336
+              Keys:
+                Constant R=307:312
+                  Kind: Str
+                  Value: <nil>
+                  Text: "\"key\""
+              Patterns:
+                MatchAs R=314:322
+                  Pattern: <nil>
+                  Name: "captured"
+              Rest: "remaining"
+          Guard: <nil>
+          Body:
+            Assign R=346:360
+              Targets:
+                Name R=346:353
+                  ID: "mapping"
+                  Context: Store
+              Value:
+                Constant R=356:360
+                  Kind: Bool
+                  Value: <nil>
+                  Text: "True"
+        MatchCase R=365:408
+          Pattern:
+            MatchClass R=370:385
+              Class:
+                Name R=370:375
+                  ID: "Point"
+                  Context: Load
+              Patterns: <nil>
+              KwdAttrs:
+                "x"
+                "y"
+              KwdPatterns:
+                MatchValue R=378:379
+                  Value:
+                    Constant R=378:379
+                      Kind: Int
+                      Value: <nil>
+                      Text: "0"
+                MatchValue R=383:384
+                  Value:
+                    Constant R=383:384
+                      Kind: Int
+                      Value: <nil>
+                      Text: "0"
+          Guard: <nil>
+          Body:
+            Assign R=395:408
+              Targets:
+                Name R=395:401
+                  ID: "origin"
+                  Context: Store
+              Value:
+                Constant R=404:408
+                  Kind: Bool
+                  Value: <nil>
+                  Text: "True"
+        MatchCase R=413:457
+          Pattern:
+            MatchValue R=418:431
+              Value:
+                Attribute R=418:431
+                  Value:
+                    Attribute R=418:425
+                      Value:
+                        Name R=418:422
+                          ID: "path"
+                          Context: Load
+                      Attr: "to"
+                      Context: Load
+                  Attr: "Value"
+                  Context: Load
+          Guard: <nil>
+          Body:
+            Assign R=441:457
+              Targets:
+                Name R=441:450
+                  ID: "qualified"
+                  Context: Store
+              Value:
+                Constant R=453:457
+                  Kind: Bool
+                  Value: <nil>
+                  Text: "True"
+        MatchCase R=462:515
+          Pattern:
+            MatchAs R=467:480
+              Pattern:
+                MatchClass R=467:472
+                  Class:
+                    Name R=467:470
+                      ID: "str"
+                      Context: Load
+                  Patterns: <nil>
+                  KwdAttrs: <nil>
+                  KwdPatterns: <nil>
+              Name: "text"
+          Guard:
+            Name R=484:488
+              ID: "text"
+              Context: Load
+          Body:
+            Assign R=498:515
+              Targets:
+                Name R=498:508
+                  ID: "text_value"
+                  Context: Store
+              Value:
+                Constant R=511:515
+                  Kind: Bool
+                  Value: <nil>
+                  Text: "True"
+        MatchCase R=520:551
+          Pattern:
+            MatchAs R=525:526
+              Pattern: <nil>
+              Name: ""
+          Guard: <nil>
+          Body:
+            Assign R=536:551
+              Targets:
+                Name R=536:544
+                  ID: "wildcard"
+                  Context: Store
+              Value:
+                Constant R=547:551
+                  Kind: Bool
+                  Value: <nil>
+                  Text: "True"
+  TypeIgnores: <nil>
