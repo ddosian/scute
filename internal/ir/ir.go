@@ -337,6 +337,9 @@ type Instruction struct {
 	Pattern *Pattern
 
 	// Defaults, KwDefaults and Annotations carry function-definition values.
+	// Defaults holds the trailing positional defaults. KwDefaults is parallel
+	// to the keyword-only parameters; a nil entry marks a parameter that has
+	// no default and keeps the remaining entries aligned.
 	Defaults    []*Value
 	KwDefaults  []*Value
 	Annotations []*Value

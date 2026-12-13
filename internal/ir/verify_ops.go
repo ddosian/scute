@@ -45,7 +45,9 @@ func verifyInstruction(fn *Function, program *Program, functions map[*Function]b
 	}
 	for _, value := range instr.KwDefaults {
 		if value == nil {
-			return bad("nil keyword default")
+			// KwDefaults is parallel to the keyword-only parameters, so a nil
+			// entry is the placeholder for a parameter without a default.
+			continue
 		}
 		if _, ok := values[value]; !ok {
 			return bad("keyword default operand is not defined")

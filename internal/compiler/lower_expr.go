@@ -351,10 +351,14 @@ func (l *lowerer) lowerDefaultValues(ctx *lowerContext, args *ast.Arguments) ([]
 	for _, def := range args.Defaults {
 		defaults = append(defaults, l.lowerExpr(ctx, def))
 	}
+	// Keep KwDefaults parallel to the keyword-only parameters: a nil entry
+	// marks a parameter without a default instead of shifting later ones.
 	for _, def := range args.KwDefaults {
-		if def != nil {
-			kwDefaults = append(kwDefaults, l.lowerExpr(ctx, def))
+		if def == nil {
+			kwDefaults = append(kwDefaults, nil)
+			continue
 		}
+		kwDefaults = append(kwDefaults, l.lowerExpr(ctx, def))
 	}
 	return defaults, kwDefaults
 }

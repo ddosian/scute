@@ -32,8 +32,10 @@ type emitter struct {
 	globals     map[string]string
 	globalList  []string
 	nextTemp    int
+	nextLabel   int
 	valueFunc   map[int]*ir.Function
 	globalFunc  map[string]*ir.Function
+	defaults    map[*ir.Function]*functionDefaults
 	builtin     map[int]string
 	shadowed    map[string]bool
 	appendCells map[int]string
@@ -51,6 +53,7 @@ func emit(program *ir.Program) (string, error) {
 		globals:     make(map[string]string),
 		valueFunc:   make(map[int]*ir.Function),
 		globalFunc:  make(map[string]*ir.Function),
+		defaults:    make(map[*ir.Function]*functionDefaults),
 		builtin:     make(map[int]string),
 		shadowed:    make(map[string]bool),
 		appendCells: make(map[int]string),
@@ -79,6 +82,7 @@ func (e *emitter) scan() {
 		for _, block := range fn.Blocks {
 			for _, instr := range block.Instructions {
 				if instr.Op == ir.OpMakeFunction && instr.Func != nil {
+					e.recordDefaults(instr)
 					for _, result := range instr.Results {
 						if result != nil {
 							e.valueFunc[result.ID] = instr.Func
@@ -136,17 +140,8 @@ func (e *emitter) function(index int, fn *ir.Function) error {
 		e.line("  %%slot%d = alloca i64", i)
 		e.line("  store i64 %d, ptr %%slot%d", tagNone, i)
 	}
-	for i, param := range fn.Params {
-		if param.Param != ir.PositionalParam && param.Param != ir.PositionalOnlyParam {
-			return fmt.Errorf("native: parameter kind %s is not supported yet", param.Param)
-		}
-		slot, ok := slotIndex(fn, param)
-		if !ok {
-			return fmt.Errorf("native: parameter %q has no slot", param.Name)
-		}
-		e.line("  %%p%d = getelementptr i64, ptr %%argv, i32 %d", i, i)
-		e.line("  %%pv%d = load i64, ptr %%p%d", i, i)
-		e.line("  store i64 %%pv%d, ptr %%slot%d", i, slot)
+	if err := e.bindParameters(fn); err != nil {
+		return err
 	}
 	e.prepareAppendCells(fn)
 	e.line("  br label %%b%d", fn.Entry.ID)
@@ -282,6 +277,9 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 		if instr.Func == nil {
 			return fmt.Errorf("native: MAKE_FUNCTION has no function")
 		}
+		if err := e.storeFunctionDefaults(instr); err != nil {
+			return err
+		}
 		if len(instr.Results) > 0 && instr.Results[0] != nil {
 			e.valueFunc[instr.Results[0].ID] = instr.Func
 		}
@@ -373,27 +371,7 @@ func (e *emitter) call(instr *ir.Instruction) error {
 		return fmt.Errorf("native: CALL has no callee")
 	}
 	if fn, ok := e.valueFunc[callee.ID]; ok {
-		argBytes := len(instr.Call) * 8
-		if argBytes == 0 {
-			e.assign(instr, fmt.Sprintf("call i64 @scute_fn_%d(i32 0, ptr null)", e.functionIndex(fn)))
-			return nil
-		}
-		array := e.temp()
-		e.line("  %s = alloca i64, i32 %d", array, len(instr.Call))
-		for i, arg := range instr.Call {
-			if arg.Kind != ir.PositionalArg {
-				return fmt.Errorf("native: only positional arguments are supported yet")
-			}
-			value, err := e.value(arg.Value)
-			if err != nil {
-				return err
-			}
-			slot := e.temp()
-			e.line("  %s = getelementptr i64, ptr %s, i32 %d", slot, array, i)
-			e.line("  store i64 %s, ptr %s", value, slot)
-		}
-		e.assign(instr, fmt.Sprintf("call i64 @scute_fn_%d(i32 %d, ptr %s)", e.functionIndex(fn), len(instr.Call), array))
-		return nil
+		return e.directCall(instr, fn)
 	}
 	if name, ok := e.builtin[callee.ID]; ok {
 		switch name {
