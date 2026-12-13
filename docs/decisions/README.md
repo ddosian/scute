@@ -37,6 +37,7 @@ dependencies.
 | [0006](0006-bytecode-v1.md) | Bytecode v1 contract and backend seam | Superseded by ADR-0007 |
 | [0007](0007-native-codegen.md) | Native code generation via textual LLVM IR and assembly runtimes | Accepted |
 | [0008](0008-native-containers.md) | Native container object model and fixed-arena allocation | Accepted |
+| [0009](0009-list-superseded-header.md) | List growth uses a negative-length superseded header | Accepted |
 
 ## Template
 

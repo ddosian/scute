@@ -80,7 +80,10 @@ Runtime values are **64-bit tagged handles** (`i64` in LLVM IR):
 - strings are runtime-owned handles containing a length and bytes; they are
   UTF-8 byte strings, not Python codepoint sequences;
 - lists, tuples, dicts and sets are runtime-owned arrays of tagged values;
-  lists, dicts and sets grow by allocating a larger object and copying;
+  lists, dicts and sets grow by allocating a larger object and copying. Dict
+  and set growth leaves a kind-13 superseded record; list growth leaves a
+  negative-length header pointing at the replacement, so aliases resolve to the
+  live object (ADR-0008, ADR-0009);
 - `True`, `False` and `None` are singleton values.
 
 The exact tag layout is owned by the assembly runtime and the emitted container
@@ -180,8 +183,14 @@ supported.
 - Dictionaries preserve insertion order and support literals, repr, get/set,
   key deletion, membership, equality, iteration over keys and `len`. Sets
   support literals, membership, equality, `|`/`&`/`-`/`^`, iteration, repr and
-  `len`; they iterate in insertion order rather than CPython hash order. Neither
-  exposes methods yet.
+  `len`; they iterate in insertion order rather than CPython hash order.
+- Built-in methods are bound at a direct `obj.method(...)` call: lists support
+  `append`/`extend`/`insert`/`pop`/`remove`/`index`/`count`/`reverse`/`clear`/
+  `copy`, dicts support `get`/`keys`/`values`/`items`/`pop`/`update`/`clear`/
+  `copy`, sets support `add`/`discard`/`remove`/`clear`/`copy`, and strings
+  support `upper`/`lower` (ASCII), `strip`, `split`, `join`, `startswith`/
+  `endswith`, `replace`, `find` and `count`. Dict views are eager lists; escaped
+  method values are refused.
 - `range` supports one to three integer arguments, negative steps, iteration,
   membership, `len` and repr. Slicing a `range` is rejected explicitly.
 - There are no user-defined operator hooks; every value is a built-in type.
@@ -266,15 +275,17 @@ The bootstrap native backend supports, on macOS/arm64:
 - `for` over list, tuple, dict, set, `range` and `str`, with `break`, `continue`
   and loop `else`;
 - list, dict and set comprehensions, including filtered and nested forms;
+- direct built-in methods on lists, dicts, sets and strings;
 - functions with positional, keyword, default, keyword-only, `*args` and
   `**kwargs` parameters, `return` and recursion.
 
 Everything else is unsupported. In particular, the backend rejects classes and
-methods, descriptors, exceptions and `try`, generators and `yield`, closures and
-cells, container methods, container ordering, dict union, slice assignment,
-tuple/string item deletion, `range` slicing, star-expanded call arguments,
-calls through aliases, imports, `with`, `match`, decorators, async,
-arbitrary-precision integers, the standard library and threads.
+user-defined methods, descriptors, exceptions and `try`, generators and `yield`,
+closures and cells, container ordering, unsupported built-in methods, dict
+union, slice assignment, tuple/string item deletion, `range` slicing,
+star-expanded call arguments, calls through aliases, imports, `with`, `match`,
+decorators, async, arbitrary-precision integers, the standard library and
+threads.
 
 Unsupported constructs are rejected with an explicit backend error before
 `clang` runs. There is no silent fallback and no claim of Python compatibility
@@ -290,8 +301,8 @@ beyond this measured subset.
   tuples, dicts and sets use a fixed 32 MiB bump arena and floats use a fixed
   65,536-cell pool; exhausting either is an explicit `MemoryError`. Growing a
   list, dict or set allocates a replacement and leaves the old shape
-  unreachable; dict/set aliases follow a superseded-object chain to the
-  replacement.
+  unreachable; aliases follow a superseded header (kind 13 for boxed objects, a
+  negative length for lists) to the replacement.
 - Object identity is handle identity; interning and small-integer identity rules
   are not yet a compatibility claim.
 - `__del__`, weak references and `id()` semantics are not implemented.

@@ -106,9 +106,9 @@ It implements the Phase 7 native subset: module code, integers, floats, booleans
 `None`, strings, lists, tuples, dicts, sets, `range`, `for` loops, unpacking,
 slicing, comprehensions, f-strings, string operations, conversion builtins,
 core builtins (`sorted`, `sum`, `min`, `max`, `enumerate`, `zip`, ...),
-keyword/default arguments, `len`, membership, multiple-argument `print`,
-arithmetic/comparisons, assignment, `if`/`while`, positional functions with
-`return`, and recursion. macOS/arm64,
+built-in list/dict/set/string methods, keyword/default arguments, `len`,
+membership, multiple-argument `print`, arithmetic/comparisons, assignment,
+`if`/`while`, positional functions with `return`, and recursion. macOS/arm64,
 macOS/amd64 (Rosetta) and Linux/arm64/amd64 are executed targets; Windows PE
 execution is pending CI. `docs/NATIVE.md` documents the contract. Unsupported
 constructs fail explicitly and language breadth remains Phase 7 work.
@@ -289,8 +289,8 @@ options.
   builtins, `len`, membership, multiple-argument `print`,
   arithmetic/comparisons, assignment, `if`/`while`, positional functions with
   keyword/default arguments, `return`, and recursion. Classes, exceptions,
-  generators, imports, `match`, `with`, descriptors, container methods,
-  container ordering and big integers are unsupported and fail explicitly.
+  generators, imports, `match`, `with`, descriptors, container ordering and big
+  integers are unsupported and fail explicitly.
 
 The backend is a concrete package (`internal/native`) so future backends
 (WebAssembly, another native target) can consume the same verified IR without

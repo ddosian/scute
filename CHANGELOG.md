@@ -11,6 +11,14 @@ All notable changes to Scute are recorded here. The format follows
 
 ### Added
 
+- Built-in methods on lists (`append`, `extend`, `insert`, `pop`, `remove`,
+  `index`, `count`, `reverse`, `clear`, `copy`), dicts (`get`, `keys`, `values`,
+  `items`, `pop`, `update`, `clear`, `copy`), sets (`add`, `discard`, `remove`,
+  `clear`, `copy`) and strings (`upper`, `lower`, `strip`, `split`, `join`,
+  `startswith`, `endswith`, `replace`, `find`, `count`), bound statically for
+  direct calls. List growth now leaves a superseded header so aliases see the
+  same logical list (ADR-0009). Dict views are eager lists and case mapping is
+  ASCII-only.
 - Native `list`, `tuple`, `sorted`, `sum`, `min`, `max`, `enumerate`, `zip`,
   `reversed`, `abs`, `all` and `any` builtins. `enumerate`, `zip` and `reversed`
   return eager lists rather than CPython iterator/view objects; `sorted` is

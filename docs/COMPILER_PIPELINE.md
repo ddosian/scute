@@ -386,6 +386,7 @@ The bootstrap native backend supports, on macOS/arm64:
 - `str`/`repr`/`bool`/`int`/`float` conversions;
 - `list`/`tuple`/`sorted`/`sum`/`min`/`max`/`enumerate`/`zip`/`reversed`/
   `abs`/`all`/`any` builtins;
+- direct built-in methods on lists, dicts, sets and strings;
 - arithmetic and comparisons, including container equality, membership and set
   operators;
 - `len` for `str`, `list`, `tuple`, `dict`, `set` and `range`;
@@ -398,7 +399,8 @@ The bootstrap native backend supports, on macOS/arm64:
   `*args` and `**kwargs` parameters, `return` and recursion.
 
 Everything else — classes, methods and descriptors, exceptions and `try`,
-generators and `yield`, closures and cells, container methods and ordering, dict
+generators and `yield`, closures and cells, container ordering, unsupported
+built-in methods, dict
 union, slice assignment, `range` slicing, star-expanded call arguments, calls
 through aliases, imports, `with`, `match`, decorators, async,
 arbitrary-precision integers and the standard library

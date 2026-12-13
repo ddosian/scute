@@ -32,15 +32,15 @@ Phase 6 is complete as the native code-generation milestone. The backend
 supports a bootstrap subset: integers, floats, booleans, `None`, strings, lists,
 tuples, dicts, sets, `range`, `for` loops, unpacking, slicing, comprehensions,
 f-strings, string operations, conversion builtins, core builtins (`sorted`,
-`sum`, `min`, `max`, `enumerate`, `zip`, ...), keyword/default arguments, `len`,
-membership, multiple-argument `print`, arithmetic/comparisons, assignment,
-`if`/`while`, functions with `return`, and recursion. macOS/arm64,
-macOS/amd64 (Rosetta) and Linux/arm64/amd64 are executed targets; Windows
-runtimes are implemented and behavior-tested through kernel32 shims, with PE
-execution pending CI. Classes, exceptions, generators, imports, `match`, `with`,
-descriptors, container methods and ordering, f-string format specs, `%`
-formatting and big integers are Phase 7 work and fail explicitly today. Do not
-assume that a
+`sum`, `min`, `max`, `enumerate`, `zip`, ...), built-in list/dict/set/string
+methods, keyword/default arguments, `len`, membership, multiple-argument
+`print`, arithmetic/comparisons, assignment, `if`/`while`, functions with
+`return`, and recursion. macOS/arm64, macOS/amd64 (Rosetta) and Linux/arm64/amd64
+are executed targets; Windows runtimes are implemented and behavior-tested
+through kernel32 shims, with PE execution pending CI. Classes, exceptions,
+generators, imports, `match`, `with`, descriptors, container ordering, f-string
+format specs, `%` formatting and big integers are Phase 7 work and fail
+explicitly today. Do not assume that a
 program which ran on the old VM runs natively.
 
 The earlier C prototype files were removed. Generated code is textual LLVM IR;

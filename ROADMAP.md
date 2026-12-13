@@ -580,10 +580,10 @@ Python 3.12 compatibility, in measurable increments.
 **Progress (partial, task stays open):** lists, tuples, dicts, sets, `range`,
 sequence unpacking, string indexing, slicing, string operations, f-strings,
 conversion builtins, core builtins (`sorted`, `sum`, `min`, `max`, `enumerate`,
-`zip`, `reversed`, `abs`, `all`, `any`), keyword/default arguments
-(`*args`/`**kwargs` included), `for`/`break`/`continue`, list/dict/set
-comprehensions, `len`, membership, multiple-argument `print` and set operators
-are implemented natively and pass the differential fixtures
+`zip`, `reversed`, `abs`, `all`, `any`), built-in list/dict/set/string methods,
+keyword/default arguments (`*args`/`**kwargs` included), `for`/`break`/`continue`,
+list/dict/set comprehensions, `len`, membership, multiple-argument `print` and
+set operators are implemented natively and pass the differential fixtures
 `native_lists`, `native_tuples`, `native_dicts`, `native_sets`,
 `native_iteration`, `native_ranges`, `native_comprehensions`,
 `native_dict_comprehensions`, `native_container_repr`, `native_unpacking`,
