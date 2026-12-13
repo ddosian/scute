@@ -16,11 +16,17 @@ interpreter, a VM or a C runtime.
 
 ## Status
 
-**Phases 0–6 complete. Phase 7 (Python compatibility) is in progress.** Scute
-builds a native backend that emits textual LLVM IR and links a per-target
-assembly runtime with `clang`. The bytecode backend, `.scbc` format, bytecode
-VM, IR reference executor and Go runtime were deleted. Bytecode is not part of
-the compiler or the product.
+**Phases 0–6 complete. Phase 7 (Python compatibility) is in progress. Phase 8
+has not started. Phase 9 is in progress only as scaffolding.** Scute builds a
+native backend that emits textual LLVM IR and links a per-target assembly
+runtime with `clang`. The bytecode backend, `.scbc` format, bytecode VM, IR
+reference executor and Go runtime were deleted. Bytecode is not part of the
+compiler or the product.
+
+Production-readiness scaffolding exists: reproducible conformance reports, a
+tag-driven release procedure, issue templates and performance-report tooling.
+None of the Phase 9 acceptance criteria are met, and there are no tagged
+releases yet.
 
 Phase 6 is complete as the native code-generation milestone. The backend
 supports a bootstrap subset: integers, booleans, `None`, strings,
@@ -123,7 +129,9 @@ the design and [docs/decisions/](docs/decisions/) for the decisions behind it.
 
 ## Installation
 
-Scute is not released yet. Build from source with Go 1.24 or newer:
+Scute is not released yet. The reproducible release workflow and platform
+matrix are documented in [docs/RELEASES.md](docs/RELEASES.md), but no tag has
+been published. Until then, build from source with Go 1.24 or newer:
 
 ```sh
 git clone https://github.com/ddosian/scute.git
@@ -199,6 +207,18 @@ is an error). To run them explicitly:
 SCUTE_PYTHON=python3.12 go test ./tests/conformance/...
 ```
 
+To produce the same deterministic, per-fixture report CI publishes:
+
+```sh
+SCUTE_PYTHON=python3.12 scripts/conformance-report.sh -out conformance-report.md
+```
+
+The report records pass/fail/skip status for every fixture and lists the
+diagnostic for each skip. A skip is not a pass and no compatibility percentage
+is computed. CI uploads the report as the `conformance-report` artifact on the
+[CI workflow](https://github.com/ddosian/scute/actions/workflows/ci.yml); see
+[docs/CONFORMANCE.md](docs/CONFORMANCE.md) for what it does and does not prove.
+
 Execution fixtures live in `tests/fixtures/`; their `.out` files are CPython's
 exact stdout, with newlines normalized to LF so the harness is
 platform-independent. Lexer fixtures live in `tests/lexer/fixtures/` and are
@@ -234,6 +254,8 @@ internal/native/runtime/  per-target hand-written assembly runtimes (darwin_arm6
 pkg/diagnostics/      structured diagnostics         (public)
 tests/                integration + conformance tests
 examples/             small Python programs
+scripts/              conformance, benchmark and release tooling
+.github/              CI, release workflow, issue and PR templates
 docs/                 architecture, pipeline, ADRs, language support
 ```
 
@@ -250,7 +272,11 @@ docs/                 architecture, pipeline, ADRs, language support
 - [docs/IR.md](docs/IR.md) — typed CFG IR shape, opcodes, verifier and lowering
 - [docs/NATIVE.md](docs/NATIVE.md) — native LLVM IR/assembly-runtime ABI and target matrix
 - [docs/LANGUAGE_SUPPORT.md](docs/LANGUAGE_SUPPORT.md) — feature compatibility matrix
+- [docs/CONFORMANCE.md](docs/CONFORMANCE.md) — what the differential harness measures and how to reproduce a report
+- [docs/RELEASES.md](docs/RELEASES.md) — versioning, platform matrix, release procedure and checksum verification
+- [docs/PERFORMANCE_TRACKING.md](docs/PERFORMANCE_TRACKING.md) — benchmark-report scaffolding and measurement policy
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — local setup, testing, CI
+- [CHANGELOG.md](CHANGELOG.md) — unreleased changes and known limitations
 - [docs/decisions/](docs/decisions/) — architecture decision records
 - [docs/research/](docs/research/) — background research informing the design
 

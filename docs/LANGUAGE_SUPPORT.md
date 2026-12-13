@@ -49,20 +49,22 @@ progress and are not tested claims.
 | Linux/arm64, Linux/amd64, Windows/amd64, Windows/arm64 | In progress | Runtime files being added; not validated until CI |
 | Module-level code | Tested | Generated as the native module entry |
 | `int` | Tested (limited) | 64-bit signed; overflow and big integers are runtime errors |
+| `float` | Tested (limited) | Arithmetic, mixed int/float, comparisons, special values and repr; fixed 65,536-cell runtime pool |
 | `bool`, `None` | Tested | Tagged singleton values |
 | `str` | Tested (limited) | Runtime-owned UTF-8 byte strings |
 | `print` | Tested (limited) | One argument plus newline; no `sep`/`end`/`file` or multiple arguments |
 | Assignment | Tested | Name assignment in module and function scope |
 | `if` / `while` | Tested | Branching and loop control |
 | Functions with positional parameters | Tested (limited) | Calls, `return` and recursion; no keyword/default/`*args`/`**kwargs` |
-| Arithmetic and comparisons | Tested (limited) | Integer arithmetic and comparisons |
+| Arithmetic and comparisons | Tested (limited) | Integer and float arithmetic/comparisons; exact integer range is 61-bit |
 | Unsupported constructs | Explicit error | `native: ... not supported yet`; no fallback |
 
-Unsupported in the native backend: floats, lists, tuples, dictionaries, sets,
-classes and methods, descriptors, exceptions and `try`, generators, closures and
-cells, comprehensions, `for`, `break`/`continue`, imports, `with`, `match`,
-decorators, async, keyword/default arguments, arbitrary-precision integers, the
-standard library and threads.
+Unsupported in the native backend: lists, tuples, dictionaries, sets, classes
+and methods, descriptors, exceptions and `try`, generators, closures and cells,
+comprehensions, `for`, `break`/`continue`, imports, `with`, `match`, decorators,
+async, keyword/default arguments, arbitrary-precision integers, the standard
+library and threads. Floats use a fixed runtime pool and never free cells; the
+pool can be exhausted with an explicit `MemoryError`.
 
 F-strings and other string-building features are not part of the bootstrap
 subset and are rejected explicitly.

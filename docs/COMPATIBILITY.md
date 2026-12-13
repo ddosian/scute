@@ -17,7 +17,9 @@ the differential harness in `tests/conformance/`.
 |------------|-----------|--------------------|
 | 64-bit integers | Integers are signed 64-bit values. Values outside the range overflow or produce a runtime error; big integers are not implemented. | Bootstrap value model. Arithmetic-heavy programs can fail where CPython would succeed. |
 | UTF-8 byte strings | Strings are runtime-owned byte sequences. Length, indexing and comparison are byte-oriented until Unicode codepoint semantics land. | Minimal tagged value model. Non-ASCII and embedded-NUL cases are follow-ups. |
-| No float, list, tuple, dict or set | These values do not exist in the bootstrap. Programs using them fail with an explicit backend error. | Deliberately narrow first subset; no silent misbehaviour. |
+| Floats use a fixed pool | Floats are 8-byte cells from a fixed 65,536-cell runtime pool. Cells are never freed; exhaustion raises an explicit `MemoryError`. | No general allocator yet; float-heavy loops can hit the limit. |
+| `float ** int` and mixed exactness | Float power uses repeated squaring, so rare one-ulp differences are possible; overflow produces `inf` instead of `OverflowError`. Mixed int/float comparisons and int/int true division are exact only to 2^53. | Keeps the runtime libc-free. |
+| No list, tuple, dict or set | These containers do not exist in the bootstrap. Programs using them fail with an explicit backend error. | Deliberately narrow first subset; no silent misbehaviour. |
 | `print` takes one argument | Multiple arguments, `sep`, `end`, `file` and `flush` are unsupported. | Minimal assembly print path; formatting is a follow-up. |
 | No reference counting or GC | The runtime owns storage and does not reclaim it yet. Long-running programs grow for the life of the process. | Allocation and collection are follow-ups; libc `malloc` is not used. |
 | Identity is handle identity | `is` and `id()` are not yet a compatibility claim. Small-integer and string interning rules are not implemented. | Value identity follows the tagged representation. |
@@ -38,7 +40,7 @@ the differential harness in `tests/conformance/`.
 
 | Divergence | Behaviour | Rationale / impact |
 |------------|-----------|--------------------|
-| macOS/arm64 only validated | The target matrix includes Linux/arm64, Linux/amd64, Windows/amd64 and Windows/arm64, but those runtimes and link flags are not validated yet. | macOS/arm64 is the first supported target; cross-platform CI is follow-up. |
+| Uneven platform validation | macOS/arm64, macOS/amd64 (Rosetta) and Linux/arm64/amd64 are executed. Windows/amd64 and Windows/arm64 runtimes are behavior shim-tested; PE link/execution is pending CI. | Platform runtimes are hand-written assembly; Windows PE validation is a follow-up. |
 | `libSystem` linked only for the loader | Generated code and the runtime do not call libc. On macOS the runtime uses raw BSD syscalls; other targets use their own syscall layer. | Minimal dependency and full control of runtime semantics. |
 | External compiler/linker required | `scute build`, `scute compile` and `scute run` need `clang`. | Accepted toolchain dependency; `scute check` does not need it. |
 | No bytecode artifact | There is no `.scbc` format, VM or bytecode input mode. | The bytecode path was removed with ADR-0007. |
