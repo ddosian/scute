@@ -1,0 +1,10 @@
+# Keep every text file LF in the repository and in working trees. The Windows
+# CI job runs gofmt and compares against LF fixture goldens, so a CRLF checkout
+# would fail even though the repository content is correct.
+* text=auto eol=lf
+
+# Binary assets are never normalised.
+*.png binary
+*.jpg binary
+*.gif binary
+*.pdf binary

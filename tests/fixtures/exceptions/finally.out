@@ -1,0 +1,8 @@
+finally runs even on return
+try
+RuntimeError outer
+ValueError inner
+cleanup runs before unwinding
+caught 'k'
+after return
+handled

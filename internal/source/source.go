@@ -1,0 +1,280 @@
+// Package source loads Python source text and translates byte offsets into
+// diagnostics positions.
+//
+// A [File] owns the immutable source bytes and a line index. Compiler stages
+// work with byte offsets internally and convert to [diagnostics.Position] only
+// when reporting a problem, which keeps the hot paths free of line bookkeeping
+// while preserving accurate user-facing locations.
+package source
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"sort"
+	"unicode/utf8"
+
+	"github.com/ddosian/scute/pkg/diagnostics"
+)
+
+// Diagnostic codes produced by this package.
+const (
+	// CodeInvalidUTF8 reports source bytes that are not valid UTF-8.
+	CodeInvalidUTF8 diagnostics.Code = "SRC001"
+	// CodeNULByte reports a NUL byte in the source, which CPython rejects.
+	CodeNULByte diagnostics.Code = "SRC002"
+)
+
+// utf8BOM is the byte order mark CPython accepts at the start of a UTF-8
+// source file. It is stripped from the text Scute compiles so that offsets
+// refer to real source characters.
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
+// File is a loaded Python source file.
+//
+// The zero value is not usable; use [Load] or [FromBytes].
+type File struct {
+	name   string
+	path   string
+	text   []byte
+	lines  []int // byte offset of the start of each line
+	hadBOM bool
+}
+
+// Range is a half-open range of byte offsets into a File's text: [Start, End).
+//
+// Tokens and AST nodes carry Ranges rather than line/column positions. Byte
+// offsets are compact, copy cheaply, and avoid duplicating line bookkeeping in
+// every node. Line and column numbers are derived with [File.Span] when a
+// diagnostic is rendered. See ADR-0002.
+type Range struct {
+	Start int
+	End   int
+}
+
+// IsEmpty reports whether the range covers no bytes.
+func (r Range) IsEmpty() bool { return r.Start == r.End }
+
+// Len returns the number of bytes covered by the range. Malformed reversed
+// ranges report zero.
+func (r Range) Len() int {
+	if r.End < r.Start {
+		return 0
+	}
+	return r.End - r.Start
+}
+
+// String formats the range as "start:end" byte offsets.
+func (r Range) String() string { return fmt.Sprintf("%d:%d", r.Start, r.End) }
+
+// Load reads the file at path. The path is used as the display name.
+//
+// Load performs I/O, BOM handling and line indexing. Encoding validation is
+// separate so callers can choose whether to compile or merely display the
+// file: call [File.Validate] for source diagnostics.
+//
+// The returned error is a plain I/O error and is meant to be reported by the
+// caller as an operational failure, not as a compiler diagnostic.
+func Load(path string) (*File, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read %s: %w", path, err)
+	}
+	f := FromBytes(path, data)
+	f.path = path
+	return f, nil
+}
+
+// FromBytes builds a File from in-memory source. The slice is copied, so the
+// caller may reuse it afterwards.
+func FromBytes(name string, src []byte) *File {
+	text := make([]byte, len(src))
+	copy(text, src)
+	f := &File{name: name, text: text}
+	if bytes.HasPrefix(text, utf8BOM) {
+		f.text = text[len(utf8BOM):]
+		f.hadBOM = true
+	}
+	f.lines = buildLineIndex(f.text)
+	return f
+}
+
+// Name returns the display name passed to Load or FromBytes.
+func (f *File) Name() string { return f.name }
+
+// Path returns the filesystem path, or an empty string for in-memory sources.
+func (f *File) Path() string { return f.path }
+
+// Text returns the source text with any UTF-8 BOM removed. The returned slice
+// must not be modified.
+func (f *File) Text() []byte { return f.text }
+
+// Len returns the length of the source text in bytes.
+func (f *File) Len() int { return len(f.text) }
+
+// HadBOM reports whether the source started with a UTF-8 byte order mark.
+func (f *File) HadBOM() bool { return f.hadBOM }
+
+// NumLines returns the number of lines in the source, including a final empty
+// line when the text ends with a newline.
+func (f *File) NumLines() int { return len(f.lines) }
+
+// Position converts a byte offset into a source position. Offsets outside the
+// file are clamped to the nearest valid position, which keeps diagnostics
+// rendering safe for buggy offsets.
+func (f *File) Position(offset int) diagnostics.Position {
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > len(f.text) {
+		offset = len(f.text)
+	}
+	line := sort.Search(len(f.lines), func(i int) bool {
+		return f.lines[i] > offset
+	})
+	// line is the number of line starts <= offset, so it is one-based.
+	start := f.lines[line-1]
+	column := runeCount(f.text[start:offset]) + 1
+	return diagnostics.Position{Offset: offset, Line: line, Column: column}
+}
+
+// runeCount counts Unicode code points without allocating. utf8.RuneCount
+// allocates for non-ASCII input on the slow path, which matters because
+// Position is called while reporting invalid source full of arbitrary bytes.
+func runeCount(b []byte) int {
+	n := 0
+	for len(b) > 0 {
+		_, size := utf8.DecodeRune(b)
+		b = b[size:]
+		n++
+	}
+	return n
+}
+
+// Span converts a half-open byte range into a span.
+func (f *File) Span(start, end int) diagnostics.Span {
+	if end < start {
+		start, end = end, start
+	}
+	return diagnostics.Span{Start: f.Position(start), End: f.Position(end)}
+}
+
+// DiagnosticSpan converts a token or AST range into a diagnostic span.
+func (f *File) DiagnosticSpan(r Range) diagnostics.Span { return f.Span(r.Start, r.End) }
+
+// LineBounds returns the byte range of line n (one-based), excluding the line
+// terminator.
+func (f *File) LineBounds(n int) (start, end int, ok bool) {
+	if n < 1 || n > len(f.lines) {
+		return 0, 0, false
+	}
+	start = f.lines[n-1]
+	end = len(f.text)
+	if n < len(f.lines) {
+		end = f.lines[n] - 1
+	}
+	if end > start && f.text[end-1] == '\n' {
+		end--
+	}
+	if end > start && f.text[end-1] == '\r' {
+		end--
+	}
+	return start, end, true
+}
+
+// Validate checks the source for encoding problems that every consumer would
+// otherwise have to handle. It returns at most diagnostics.DefaultLimit error
+// diagnostics in source order, followed by a truncation note when more were
+// found. Bounding the result is necessary: arbitrary binary input can contain
+// a diagnostic-worthy byte at every offset.
+func (f *File) Validate() []diagnostics.Diagnostic {
+	return f.ValidateLimit(diagnostics.DefaultLimit)
+}
+
+// ValidateLimit is [File.Validate] with an explicit error limit. A limit <= 0
+// uses diagnostics.DefaultLimit. Positions are tracked incrementally so
+// validation is linear even for a single very long line.
+func (f *File) ValidateLimit(limit int) []diagnostics.Diagnostic {
+	if limit <= 0 {
+		limit = diagnostics.DefaultLimit
+	}
+
+	var ds []diagnostics.Diagnostic
+	truncated := false
+	line, col := 1, 1
+
+	add := func(offset int, code diagnostics.Code, message, note string) {
+		if len(ds) >= limit {
+			truncated = true
+			return
+		}
+		ds = append(ds, diagnostics.Diagnostic{
+			Filename: f.name,
+			Severity: diagnostics.SeverityError,
+			Code:     code,
+			Message:  message,
+			Span: diagnostics.Span{
+				Start: diagnostics.Position{Offset: offset, Line: line, Column: col},
+				End:   diagnostics.Position{Offset: offset + 1, Line: line, Column: col + 1},
+			},
+			Notes: []diagnostics.Note{{Message: note}},
+		})
+	}
+
+	for i := 0; i < len(f.text) && !truncated; {
+		b := f.text[i]
+		switch {
+		case b == 0:
+			add(i, CodeNULByte,
+				"source code cannot contain null bytes",
+				"CPython rejects source files containing NUL characters")
+			i++
+			col++
+		case b == '\n':
+			i++
+			line++
+			col = 1
+		default:
+			r, size := utf8.DecodeRune(f.text[i:])
+			if r == utf8.RuneError && size == 1 {
+				add(i, CodeInvalidUTF8,
+					fmt.Sprintf("invalid UTF-8 byte 0x%02X", b),
+					"Python source must be valid UTF-8 unless a PEP 263 encoding declaration is used (not yet supported)")
+				i++
+				col++
+				continue
+			}
+			i += size
+			col++
+		}
+	}
+
+	if truncated {
+		span := diagnostics.Span{}
+		if len(ds) > 0 {
+			span = ds[len(ds)-1].Span
+		}
+		ds = append(ds, diagnostics.Diagnostic{
+			Filename: f.name,
+			Severity: diagnostics.SeverityNote,
+			Code:     "limit",
+			Message:  fmt.Sprintf("too many diagnostics; reporting at most %d", limit),
+			Span:     span,
+		})
+	}
+	return ds
+}
+
+// buildLineIndex records the start offset of every line, treating "\n" as the
+// line terminator. A trailing newline starts a final empty line. This makes an
+// offset at end-of-file map to the line after the last content line, which is
+// where the tokenizer's ENDMARKER sits.
+func buildLineIndex(text []byte) []int {
+	lines := []int{0}
+	for i, b := range text {
+		if b == '\n' {
+			lines = append(lines, i+1)
+		}
+	}
+	return lines
+}

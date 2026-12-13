@@ -1,0 +1,32 @@
+# Build artifacts
+/bin/
+/dist/
+/scute
+*.exe
+*.test
+coverage.out
+coverage.txt
+coverage.html
+
+# Go workspace files (local developer setup only)
+go.work
+go.work.sum
+
+# Editor and OS files
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# Python bytecode created while probing fixtures manually
+__pycache__/
+*.pyc
+
+# Test and fixture scratch space
+/tests/tmp/
+/testdata/tmp/
+
+# Local compiler artifacts
+*.scbc
+*.scmod

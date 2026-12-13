@@ -1,0 +1,173 @@
+package integration_test
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// scuteBin is the binary under test, built once by TestMain.
+var (
+	scuteBin string
+	repoRoot string
+)
+
+func TestMain(m *testing.M) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cannot resolve repository root: %v\n", err)
+		os.Exit(1)
+	}
+	repoRoot = root
+
+	dir, err := os.MkdirTemp("", "scute-integration-")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cannot create temp dir: %v\n", err)
+		os.Exit(1)
+	}
+	bin := filepath.Join(dir, "scute")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+
+	build := exec.Command("go", "build", "-o", bin, "./cmd/scute")
+	build.Dir = root
+	if out, err := build.CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "building scute failed: %v\n%s", err, out)
+		os.RemoveAll(dir)
+		os.Exit(1)
+	}
+
+	scuteBin = bin
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+func runCLI(t *testing.T, stdin string, args ...string) (stdout, stderr string, exit int) {
+	t.Helper()
+	cmd := exec.Command(scuteBin, args...)
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
+	var out, errOut bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &errOut
+	err := cmd.Run()
+	if err != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			t.Fatalf("running scute %v: %v", args, err)
+		}
+		return out.String(), errOut.String(), exitErr.ExitCode()
+	}
+	return out.String(), errOut.String(), 0
+}
+
+func TestBinaryVersion(t *testing.T) {
+	stdout, stderr, exit := runCLI(t, "", "version")
+	if exit != 0 {
+		t.Fatalf("exit = %d, stderr = %s", exit, stderr)
+	}
+	if !strings.Contains(stdout, "scute 0.0.0-dev") {
+		t.Errorf("stdout = %q", stdout)
+	}
+}
+
+func TestBinaryHelp(t *testing.T) {
+	for _, args := range [][]string{{}, {"help"}, {"--help"}} {
+		stdout, stderr, exit := runCLI(t, "", args...)
+		if exit != 0 {
+			t.Errorf("scute %v: exit = %d, stderr = %s", args, exit, stderr)
+		}
+		if !strings.Contains(stdout, "Scute is a Python compiler written in Go.") {
+			t.Errorf("scute %v: stdout missing tagline:\n%s", args, stdout)
+		}
+	}
+}
+
+func TestBinaryUnknownCommand(t *testing.T) {
+	_, stderr, exit := runCLI(t, "", "explode")
+	if exit != 2 {
+		t.Errorf("exit = %d, want 2", exit)
+	}
+	if !strings.Contains(stderr, "unknown command") {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestBinaryCheckExample(t *testing.T) {
+	example := filepath.Join(repoRoot, "examples", "hello.py")
+	_, stderr, exit := runCLI(t, "", "check", example)
+	if exit != 1 {
+		t.Errorf("exit = %d, want 1", exit)
+	}
+	if !strings.Contains(stderr, "not implemented yet") {
+		t.Errorf("stderr = %q, want an explicit not-implemented message", stderr)
+	}
+}
+
+func TestBinaryCompileAndRunAreExplicitlyUnimplemented(t *testing.T) {
+	example := filepath.Join(repoRoot, "examples", "hello.py")
+	for _, cmd := range []string{"compile", "run"} {
+		cmd := cmd
+		t.Run(cmd, func(t *testing.T) {
+			stdout, stderr, exit := runCLI(t, "", cmd, example)
+			if exit != 1 {
+				t.Errorf("exit = %d, want 1", exit)
+			}
+			if stdout != "" {
+				t.Errorf("stdout = %q, want empty", stdout)
+			}
+			if !strings.Contains(stderr, "not implemented yet") {
+				t.Errorf("stderr = %q", stderr)
+			}
+			if !strings.Contains(stderr, "Phase 1") {
+				t.Errorf("stderr = %q, want the roadmap milestone", stderr)
+			}
+		})
+	}
+}
+
+func TestBinaryCheckMissingFile(t *testing.T) {
+	_, stderr, exit := runCLI(t, "", "check", filepath.Join(repoRoot, "does-not-exist.py"))
+	if exit != 1 {
+		t.Errorf("exit = %d, want 1", exit)
+	}
+	if !strings.Contains(stderr, "cannot read") {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestBinaryCheckStdin(t *testing.T) {
+	_, stderr, exit := runCLI(t, "print('hi')\n", "check", "-")
+	if exit != 1 {
+		t.Errorf("exit = %d, want 1", exit)
+	}
+	if !strings.Contains(stderr, "not implemented yet") {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestBinaryReportsEncodingDiagnostics(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bad.py")
+	if err := os.WriteFile(path, []byte("x = \xff\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, exit := runCLI(t, "", "check", path)
+	if exit != 1 {
+		t.Errorf("exit = %d, want 1", exit)
+	}
+	for _, want := range []string{"error[SRC001]", "invalid UTF-8", "bad.py:1:5"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr missing %q:\n%s", want, stderr)
+		}
+	}
+}
