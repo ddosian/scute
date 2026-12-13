@@ -11,6 +11,10 @@ All notable changes to Scute are recorded here. The format follows
 
 ### Added
 
+- Native string operations (concatenation, repetition, comparison, substring
+  membership), f-strings with interpolation, PEP 701 nesting and
+  `!s`/`!r`/`!a` conversions, and `str`/`repr`/`bool`/`int`/`float` conversion
+  builtins. Non-empty format specs are refused explicitly.
 - Native dictionaries and sets: insertion-ordered dicts with get/set/delete,
   key membership, iteration, equality, comprehensions and `dict()`; sets with
   membership, equality, `|`/`&`/`-`/`^`, iteration, comprehensions and `set()`.

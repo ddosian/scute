@@ -578,18 +578,20 @@ Python 3.12 compatibility, in measurable increments.
 - [ ] Keyword/default arguments, `with`, `match`, decorators and async
 
 **Progress (partial, task stays open):** lists, tuples, dicts, sets, `range`,
-sequence unpacking, string indexing, slicing, `for`/`break`/`continue`, list/
-dict/set comprehensions, `len`, membership, multiple-argument `print` and set
-operators are implemented natively and pass the differential fixtures
+sequence unpacking, string indexing, slicing, string operations, f-strings,
+conversion builtins, `for`/`break`/`continue`, list/dict/set comprehensions,
+`len`, membership, multiple-argument `print` and set operators are implemented
+natively and pass the differential fixtures
 `native_lists`, `native_tuples`, `native_dicts`, `native_sets`,
 `native_iteration`, `native_ranges`, `native_comprehensions`,
 `native_dict_comprehensions`, `native_container_repr`, `native_unpacking`,
 `native_string_indexing` and `native_slicing`. The four container types exist,
 but storage still uses a fixed 32 MiB bump arena rather than general allocation,
 so the task stays open. Container methods and ordering, dict union, slice
-assignment, mutation-during-iteration checks, classes, exceptions, generators,
-imports and the remaining tasks are still open. Sets iterate in insertion order
-rather than CPython hash order (`docs/COMPATIBILITY.md`).
+assignment, mutation-during-iteration checks, non-empty f-string format specs,
+`%` formatting, classes, exceptions, generators, imports and the remaining
+tasks are still open. Sets iterate in insertion order rather than CPython hash
+order (`docs/COMPATIBILITY.md`).
 
 - [ ] Import system: packages, relative imports, `sys.path`, caching,
       circular imports, namespace packages

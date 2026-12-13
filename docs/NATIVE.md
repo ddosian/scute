@@ -163,7 +163,14 @@ supported.
   errors, not wrapped results.
 - Comparisons return boolean tagged values.
 - String operations work on UTF-8 byte strings. `len()`, indexing, slicing and
-  iteration use Unicode code points; string methods are not implemented.
+  iteration use Unicode code points; `+` concatenates, `*` repeats, and
+  `==`/`<`/... and substring `in` are supported. f-strings support interpolation,
+  expressions, nesting and `!s`/`!r`/`!a`; non-empty format specs are refused
+  explicitly. String methods and `%` formatting are not implemented.
+- Conversion builtins `str`, `repr`, `bool`, `int` and `float` operate on the
+  supported scalar and container values. `int(str)` is ASCII decimal with a
+  61-bit magnitude; `float(str)` accepts at most 15 significant digits and
+  exponents in [-22, 22].
 - Lists and tuples support literals, repr, truthiness, indexing with negative
   indices, slicing, membership, equality, unpacking, iteration and `len`. Lists
   additionally support item assignment and deletion, concatenation and
@@ -190,8 +197,9 @@ answer.
 - Assignment updates the current binding.
 - There are no closures, cells or `nonlocal` in the bootstrap.
 - A missing global is a runtime error. The statically recognised builtins in the
-  bootstrap subset are `print`, `len`, `range`, `dict` (zero arguments) and
-  `set` (zero or one iterable argument).
+  bootstrap subset are `print`, `len`, `range`, `dict` (zero arguments), `set`
+  (zero or one iterable argument), and `str`/`repr`/`bool`/`int`/`float`
+  (zero or one positional argument).
 
 ---
 
@@ -233,6 +241,10 @@ The bootstrap native backend supports, on macOS/arm64:
 - integer, float, boolean, string, `None`, list, tuple, dict, set and `range`
   values;
 - `print` with one or more positional arguments;
+- f-strings with interpolation, expressions, nesting and `!s`/`!r`/`!a`;
+  non-empty format specs are refused;
+- string concatenation, repetition, comparison and substring membership;
+- `str`/`repr`/`bool`/`int`/`float` conversions for supported values;
 - arithmetic and comparisons, including container equality, membership and set
   operators;
 - `len` for `str`, `list`, `tuple`, `dict`, `set` and `range`;

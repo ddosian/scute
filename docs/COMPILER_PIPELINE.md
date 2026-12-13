@@ -381,6 +381,9 @@ The bootstrap native backend supports, on macOS/arm64:
 - integer, float, boolean, string, `None`, list, tuple, dict, set and `range`
   values;
 - `print` with positional arguments;
+- f-strings, string concatenation/repetition, comparison and substring
+  membership;
+- `str`/`repr`/`bool`/`int`/`float` conversions;
 - arithmetic and comparisons, including container equality, membership and set
   operators;
 - `len` for `str`, `list`, `tuple`, `dict`, `set` and `range`;
