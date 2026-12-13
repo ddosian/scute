@@ -384,6 +384,8 @@ The bootstrap native backend supports, on macOS/arm64:
 - f-strings, string concatenation/repetition, comparison and substring
   membership;
 - `str`/`repr`/`bool`/`int`/`float` conversions;
+- `list`/`tuple`/`sorted`/`sum`/`min`/`max`/`enumerate`/`zip`/`reversed`/
+  `abs`/`all`/`any` builtins;
 - arithmetic and comparisons, including container equality, membership and set
   operators;
 - `len` for `str`, `list`, `tuple`, `dict`, `set` and `range`;

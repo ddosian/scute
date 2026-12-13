@@ -11,6 +11,10 @@ All notable changes to Scute are recorded here. The format follows
 
 ### Added
 
+- Native `list`, `tuple`, `sorted`, `sum`, `min`, `max`, `enumerate`, `zip`,
+  `reversed`, `abs`, `all` and `any` builtins. `enumerate`, `zip` and `reversed`
+  return eager lists rather than CPython iterator/view objects; `sorted` is
+  stable but has no `key`/`reverse` yet.
 - Native keyword/default argument binding for direct calls: keyword calls,
   positional and keyword-only defaults, `*args` tuples, `**kwargs` dicts and the
   combined parameter layout. Defaults are evaluated once at definition time and

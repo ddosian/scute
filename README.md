@@ -31,9 +31,10 @@ releases yet.
 Phase 6 is complete as the native code-generation milestone. The backend
 supports a bootstrap subset: integers, floats, booleans, `None`, strings, lists,
 tuples, dicts, sets, `range`, `for` loops, unpacking, slicing, comprehensions,
-f-strings, string operations, conversion builtins, keyword/default arguments,
-`len`, membership, multiple-argument `print`, arithmetic/comparisons,
-assignment, `if`/`while`, functions with `return`, and recursion. macOS/arm64,
+f-strings, string operations, conversion builtins, core builtins (`sorted`,
+`sum`, `min`, `max`, `enumerate`, `zip`, ...), keyword/default arguments, `len`,
+membership, multiple-argument `print`, arithmetic/comparisons, assignment,
+`if`/`while`, functions with `return`, and recursion. macOS/arm64,
 macOS/amd64 (Rosetta) and Linux/arm64/amd64 are executed targets; Windows
 runtimes are implemented and behavior-tested through kernel32 shims, with PE
 execution pending CI. Classes, exceptions, generators, imports, `match`, `with`,

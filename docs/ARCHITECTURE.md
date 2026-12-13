@@ -105,6 +105,7 @@ The native backend emits textual LLVM IR and links a per-target assembly runtime
 It implements the Phase 7 native subset: module code, integers, floats, booleans,
 `None`, strings, lists, tuples, dicts, sets, `range`, `for` loops, unpacking,
 slicing, comprehensions, f-strings, string operations, conversion builtins,
+core builtins (`sorted`, `sum`, `min`, `max`, `enumerate`, `zip`, ...),
 keyword/default arguments, `len`, membership, multiple-argument `print`,
 arithmetic/comparisons, assignment, `if`/`while`, positional functions with
 `return`, and recursion. macOS/arm64,

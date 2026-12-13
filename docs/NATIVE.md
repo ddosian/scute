@@ -199,8 +199,11 @@ answer.
 - There are no closures, cells or `nonlocal` in the bootstrap.
 - A missing global is a runtime error. The statically recognised builtins in the
   bootstrap subset are `print`, `len`, `range`, `dict` (zero arguments), `set`
-  (zero or one iterable argument), and `str`/`repr`/`bool`/`int`/`float`
-  (zero or one positional argument).
+  (zero or one iterable argument), `str`/`repr`/`bool`/`int`/`float` (zero or one
+  positional argument), and `list`/`tuple`/`sorted`/`sum`/`min`/`max`/
+  `enumerate`/`zip`/`reversed`/`abs`/`all`/`any` with their documented arities.
+  `enumerate`, `zip` and `reversed` return eager lists rather than iterator/view
+  objects.
 
 ---
 
@@ -251,6 +254,9 @@ The bootstrap native backend supports, on macOS/arm64:
   non-empty format specs are refused;
 - string concatenation, repetition, comparison and substring membership;
 - `str`/`repr`/`bool`/`int`/`float` conversions for supported values;
+- `list`/`tuple`/`sorted`/`sum`/`min`/`max`/`enumerate`/`zip`/`reversed`/
+  `abs`/`all`/`any` builtins (positional only; `enumerate`/`zip`/`reversed`
+  return eager lists);
 - arithmetic and comparisons, including container equality, membership and set
   operators;
 - `len` for `str`, `list`, `tuple`, `dict`, `set` and `range`;

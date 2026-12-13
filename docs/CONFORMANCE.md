@@ -135,10 +135,11 @@ tree would go stale and would be mistaken for a current measurement.
   `semantics/native_basics.py`, `semantics/native_floats.py` and the
   `semantics/native_*` container fixtures: integers, floats, booleans, `None`,
   strings, lists, tuples, dicts, sets, `range`, `for` loops, unpacking, slicing,
-  comprehensions, f-strings, string operations, conversion builtins, `len`,
-  membership, multiple-argument `print`, keyword/default/`*args`/`**kwargs`
-  binding for direct calls, arithmetic and comparisons, assignment,
-  `if`/`while`, and functions with `return`.
+  comprehensions, f-strings, string operations, conversion builtins,
+  `list`/`tuple`/`sorted`/`sum`/`min`/`max`/`enumerate`/`zip`/`reversed`/`abs`/
+  `all`/`any`, `len`, membership, multiple-argument `print`, keyword/default/
+  `*args`/`**kwargs` binding for direct calls, arithmetic and comparisons,
+  assignment, `if`/`while`, and functions with `return`.
 - Classes, exceptions, generators, imports, `match`, `with`, descriptors,
   container methods and ordering, dict union, slice assignment, `range` slicing,
   non-empty f-string format specs, `%` formatting, star-expanded call arguments,

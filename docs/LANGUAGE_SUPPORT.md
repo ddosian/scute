@@ -40,12 +40,12 @@ the 3.12 feature set is measured.
 ## Native backend status
 
 This is the current execution matrix. It describes the implemented bootstrap
-native backend, not the retired VM. Twenty differential fixtures pass against
-CPython 3.12 on macOS/arm64 (`native_basics`, `native_floats`, and the
-`native_*` container, dict, set, string, f-string, conversion, call-argument,
-unpacking and slicing fixtures); the remaining fixtures are skipped because they
-use unsupported features. Linux and Windows runtimes are work in progress and
-are not tested claims.
+native backend, not the retired VM. Twenty-three differential fixtures pass
+against CPython 3.12 on macOS/arm64 (`native_basics`, `native_floats`, and the
+`native_*` container, dict, set, string, f-string, conversion, builtin,
+call-argument, unpacking and slicing fixtures); the remaining fixtures are
+skipped because they use unsupported features. Linux and Windows runtimes are
+work in progress and are not tested claims.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
@@ -69,6 +69,7 @@ are not tested claims.
 | `range` | Tested | 1–3 positional arguments, negative steps, `len`, membership, iteration and repr; slicing is an explicit `TypeError` |
 | Comprehensions | Tested | List, dict and set comprehensions, filtered, multiple `for`/`if` clauses and nested forms |
 | `len()` | Tested | `str`, `list`, `tuple`, `dict`, `set` and `range` |
+| Builtins | Tested (limited) | `list`, `tuple`, `sorted`, `sum`, `min`, `max`, `enumerate`, `zip`, `reversed`, `abs`, `all`, `any`; `sorted` has no `key`/`reverse`; `enumerate`/`zip`/`reversed` return eager lists |
 | Conversions | Tested (limited) | `str`, `repr`, `bool`, `int` and `float` for supported scalar/container values; `int(str)` decimal and `float(str)` for at most 15 significant digits/exponents in [-22, 22] |
 | Functions | Tested (limited) | Direct calls with positional, keyword, default, keyword-only, `*args` and `**kwargs` parameters; `return` and recursion; no calls through aliases or star-expanded call arguments |
 | Keyword/default arguments | Tested | Keyword calls, positional and keyword-only defaults, `*args` tuples and `**kwargs` dicts; defaults are evaluated once at definition time and keep identity |
