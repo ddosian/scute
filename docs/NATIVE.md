@@ -72,20 +72,25 @@ Python diagnostic.
 Runtime values are **64-bit tagged handles** (`i64` in LLVM IR):
 
 - a value is a single 64-bit word;
-- the tag distinguishes integer, boolean, `None` and string;
+- the tag distinguishes integer, boolean, `None`, string, float, list and tuple;
+- iterators and ranges are boxed objects with a dedicated kind word, because the
+  three tag bits can only encode tags 0–7;
 - there is no `ScuteValue*`, no boxed C struct and no C union;
 - integers are signed 64-bit values in the bootstrap;
 - strings are runtime-owned handles containing a length and bytes; they are
   UTF-8 byte strings, not Python codepoint sequences;
+- lists and tuples are runtime-owned arrays of tagged values; a list grows by
+  allocating a larger array and copying;
 - `True`, `False` and `None` are singleton values.
 
-The exact tag layout is owned by the assembly runtime. Generated LLVM IR and the
-runtime must agree on it, but it is not a public ABI and may change while
-language coverage grows.
+The exact tag layout is owned by the assembly runtime and the emitted container
+helpers. Generated LLVM IR and the runtime must agree on it, but it is not a
+public ABI and may change while language coverage grows.
 
-Allocation and reclamation are not implemented yet. Values that need storage use
-runtime-owned memory; a program that allocates strings grows for its lifetime. A
-memory strategy based on raw `mmap`/`munmap` is a follow-up.
+Container storage is allocated from a fixed 32 MiB zero-initialised arena by a
+bump allocator emitted as target-independent LLVM IR. Nothing is reclaimed;
+exhaustion is an explicit `MemoryError`. Float cells keep their separate fixed
+pool. A reclaiming allocator is still future work and must not depend on libc.
 
 ---
 
@@ -120,12 +125,18 @@ declare i64  @scute_rt_unary(i64, i64)
 declare i64  @scute_rt_binary(i64, i64, i64)
 declare i64  @scute_rt_compare(i64, i64, i64)
 declare void @scute_rt_error(ptr)
+declare ptr  @scute_rt_str(i64)
+declare void @scute_rt_write_raw(ptr)
 ```
 
-- `scute_rt_print` writes one tagged value to stdout and appends a newline.
-- `scute_rt_truth` implements truthiness for the supported value types.
+- `scute_rt_print` writes one primitive tagged value to stdout and appends a
+  newline.
+- `scute_rt_truth` implements truthiness for the primitive value types.
 - `scute_rt_unary`, `scute_rt_binary` and `scute_rt_compare` implement the
-  supported operations.
+  supported primitive operations.
+- `scute_rt_str` formats a primitive value into static or scratch storage.
+- `scute_rt_write_raw` writes a NUL-terminated byte string to stdout without a
+  newline; the emitted container helpers use it for repr output.
 - `scute_rt_error` writes a runtime error message to stderr and exits non-zero.
 - The runtime is implemented in assembly per target and uses raw syscalls:
   `write`, `exit`, and later `mmap`/`munmap`.
@@ -133,7 +144,14 @@ declare void @scute_rt_error(ptr)
   number, `svc #0x80`). Linux and Windows runtimes follow their own conventions
   as they land.
 
-`print` has no `sep`, `end`, `file`, `flush` or multiple-argument support.
+Lists, tuples, `range`, iterators, container repr, membership and `len` are
+implemented as target-independent LLVM IR helpers (`scute_c_*`) emitted by
+`internal/native`; the assembly runtimes keep only tag dispatch, primitives and
+the raw write path.
+
+`print` accepts one or more positional arguments separated by single spaces and
+appends a newline. `sep`, `end`, `file`, `flush` and keyword arguments are not
+supported.
 
 ---
 
@@ -142,8 +160,14 @@ declare void @scute_rt_error(ptr)
 - Integer arithmetic is 64-bit. Overflow and division by zero are runtime
   errors, not wrapped results.
 - Comparisons return boolean tagged values.
-- String operations work on UTF-8 byte strings.
-- There is no float, complex, list, tuple, dict or set value in the bootstrap.
+- String operations work on UTF-8 byte strings. `len()`, indexing, slicing and
+  iteration use Unicode code points; string methods are not implemented.
+- Lists and tuples support literals, repr, truthiness, indexing with negative
+  indices, slicing, membership, equality, unpacking, iteration and `len`. Lists
+  additionally support item assignment, concatenation and repetition. Container
+  ordering, slice assignment and item deletion are rejected explicitly.
+- `range` supports one to three integer arguments, negative steps, iteration,
+  membership, `len` and repr. Slicing a `range` is rejected explicitly.
 - There are no user-defined operator hooks; every value is a built-in type.
 
 Unsupported operations take the runtime error path rather than returning a wrong
@@ -157,8 +181,8 @@ answer.
   generated symbols.
 - Assignment updates the current binding.
 - There are no closures, cells or `nonlocal` in the bootstrap.
-- A missing global is a runtime error. `print` is the only builtin in the
-  bootstrap subset.
+- A missing global is a runtime error. The statically recognised builtins in the
+  bootstrap subset are `print`, `len` and `range`.
 
 ---
 
@@ -182,7 +206,7 @@ There are three failure classes:
 |-------|-------|-----------|
 | Source, lexical, parse or semantic error | frontend | spanned diagnostic; no executable; exit 1 |
 | Unsupported construct for the native subset | `internal/native` | explicit `native: ... not supported yet` error; no executable; exit 1 |
-| Runtime error (division by zero, overflow, bad type, missing global) | assembly runtime | `scute_rt_error` writes to stderr and exits non-zero |
+| Runtime error (division by zero, overflow, bad type, missing global, bad index) | assembly runtime and emitted container helpers | `scute_rt_error` writes to stderr and exits non-zero |
 
 - Runtime errors are not Python exceptions: there is no `try`/`except`, no
   exception object and no `finally`. A fixed traceback header and the message
@@ -197,18 +221,24 @@ There are three failure classes:
 The bootstrap native backend supports, on macOS/arm64:
 
 - module-level code;
-- integer, boolean, string and `None` values;
-- `print` (single argument);
-- integer arithmetic and comparisons;
-- assignment;
+- integer, float, boolean, string, `None`, list, tuple and `range` values;
+- `print` with one or more positional arguments;
+- arithmetic and comparisons, including list concatenation/repetition and
+  container equality/membership;
+- `len` for `str`, `list`, `tuple` and `range`;
+- assignment, including list item assignment and sequence unpacking;
 - `if` and `while`;
+- `for` over list, tuple, `range` and `str`, with `break`, `continue` and loop
+  `else`;
+- list comprehensions, including filtered and nested forms;
 - functions with positional parameters, calls, `return` and recursion.
 
-Everything else is unsupported. In particular, the backend rejects floats,
-lists, tuples, classes and methods, descriptors, exceptions and `try`,
-generators and `yield`, closures and cells, comprehensions, `for`/`break`/
-`continue`, imports, `with`, `match`, decorators, async, keyword/default
-arguments, arbitrary-precision integers, the standard library and threads.
+Everything else is unsupported. In particular, the backend rejects dictionaries,
+sets, classes and methods, descriptors, exceptions and `try`, generators and
+`yield`, closures and cells, set/dict comprehensions, container ordering, slice
+assignment, item deletion, `range` slicing, imports, `with`, `match`,
+decorators, async, keyword/default arguments, arbitrary-precision integers, the
+standard library and threads.
 
 Unsupported constructs are rejected with an explicit backend error before
 `clang` runs. There is no silent fallback and no claim of Python compatibility
@@ -220,7 +250,9 @@ beyond this measured subset.
 
 - The runtime owns all value storage.
 - There is no reference counting and no tracing collector yet.
-- String and other heap values are not reclaimed during the bootstrap.
+- String and container storage is never reclaimed during the bootstrap. Lists and
+  tuples use a fixed 32 MiB bump arena and floats use a fixed 65,536-cell pool;
+  exhausting either is an explicit `MemoryError`.
 - Object identity is handle identity; interning and small-integer identity rules
   are not yet a compatibility claim.
 - `__del__`, weak references and `id()` semantics are not implemented.

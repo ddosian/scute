@@ -102,13 +102,14 @@ invokes the toolchain. The CLI contract is:
 | `scute run FILE` | build + execute | program stdout/stderr, exit status |
 
 The native backend emits textual LLVM IR and links a per-target assembly runtime.
-It implements the Phase 6 bootstrap subset: module code, integers, booleans,
-`None`, strings, single-argument `print`, arithmetic/comparisons, assignment,
-`if`/`while`, positional functions with `return`, and recursion. macOS/arm64,
+It implements the Phase 7 native subset: module code, integers, floats, booleans,
+`None`, strings, lists, tuples, `range`, `for` loops, unpacking, slicing, list
+comprehensions, `len`, membership, multiple-argument `print`,
+arithmetic/comparisons, assignment, `if`/`while`, positional functions with
+`return`, and recursion. macOS/arm64,
 macOS/amd64 (Rosetta) and Linux/arm64/amd64 are executed targets; Windows PE
-execution is pending CI. `docs/NATIVE.md` documents the contract. Phase 6 is
-complete as the code-generation milestone; unsupported constructs fail
-explicitly and language breadth is Phase 7.
+execution is pending CI. `docs/NATIVE.md` documents the contract. Unsupported
+constructs fail explicitly and language breadth remains Phase 7 work.
 
 `scute check` runs the implemented frontend (source, lexer, parser, semantic
 analysis) and succeeds on valid programs. A missing toolchain is only an error
@@ -280,11 +281,13 @@ options.
   without LLVM bindings or cgo.
 - Verifier failures and invalid generated LLVM IR are compiler bugs, not user
   errors. `clang` failures are operational errors carrying captured output.
-- The implemented subset is intentionally small: module code, integers,
-  booleans, `None`, strings, single-argument `print`, arithmetic/comparisons,
-  assignment, `if`/`while`, positional functions with `return`, and recursion.
-  Floats, lists, classes, exceptions, generators, imports, `match`, `with`,
-  descriptors and big integers are unsupported and fail explicitly.
+- The implemented subset is intentionally small: module code, integers, floats,
+  booleans, `None`, strings, lists, tuples, `range`, `for` loops, unpacking,
+  slicing, list comprehensions, `len`, membership, multiple-argument `print`,
+  arithmetic/comparisons, assignment, `if`/`while`, positional functions with
+  `return`, and recursion. Dictionaries, sets, classes, exceptions, generators,
+  imports, `match`, `with`, descriptors, container ordering and big integers are
+  unsupported and fail explicitly.
 
 The backend is a concrete package (`internal/native`) so future backends
 (WebAssembly, another native target) can consume the same verified IR without
@@ -306,26 +309,30 @@ has no compatibility promise and is not accepted as input.
 A native executable contains a hand-written assembly runtime for its target that
 provides the bootstrap value model.
 
-- Values are 64-bit tagged words distinguishing integer, boolean, `None` and
-  string. There is no `ScuteValue*`, C struct or C ABI.
+- Values are 64-bit tagged words distinguishing integer, boolean, `None`,
+  string, float, list and tuple. Iterators and ranges are boxed objects with a
+  kind word. There is no `ScuteValue*`, C struct or C ABI.
 - The runtime owns value storage, tags, globals, calls, printing and error
   reporting. Its contract is documented in [NATIVE.md](NATIVE.md).
 - The runtime defines the entry point (`_start` on macOS/Linux, `scute_start` on
   Windows), runs the generated module, and exits through the platform exit path.
-  `print` takes one argument and uses the platform's write syscall on stdout;
-  error messages use the stderr equivalent.
+  `print` accepts positional arguments and uses the platform's write syscall on
+  stdout; error messages use the stderr equivalent.
 - Runtime errors (division by zero, overflow, unsupported type, missing global)
   are not Python exceptions. The runtime calls `scute_rt_error`, which writes a
   fixed traceback header plus message and exits with a non-zero status. There is
   no `try`/`except`, Python frame or source-line information yet.
 - macOS/arm64 is the validated target. Linux/arm64, Linux/amd64, Windows/amd64
   and Windows/arm64 runtimes are being added and are not supported claims.
-- The bootstrap runs module code, integers, booleans, `None`, strings,
-  single-argument `print`, arithmetic/comparisons, assignment, `if`/`while`,
-  functions with positional parameters, `return` and recursion. Floats, lists,
-  tuples, classes, exceptions, generators, closures, comprehensions, imports,
-  `with`, `match`, decorators, async and big integers are unsupported and
-  produce explicit errors.
+- The bootstrap runs module code, integers, floats, booleans, `None`, strings,
+  lists, tuples, `range`, `for` loops, unpacking, slicing, list comprehensions,
+  `len`, membership, multiple-argument `print`, arithmetic/comparisons,
+  assignment, `if`/`while`, functions with positional parameters, `return` and
+  recursion. Dictionaries, sets, classes, exceptions, generators, closures,
+  imports, `with`, `match`, decorators, async, container ordering and big
+  integers are unsupported and produce explicit errors.
+- Container storage uses a fixed 32 MiB bump arena emitted as target-independent
+  LLVM IR; float cells use a separate fixed pool. Neither reclaims memory.
 - No Go runtime, bytecode VM or C runtime is linked into the executable.
 - Threads and the GIL: Scute does not implement a GIL. Concurrency is explicitly
   unsupported until documented.

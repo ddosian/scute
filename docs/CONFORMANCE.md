@@ -132,12 +132,15 @@ tree would go stale and would be mistaken for a current measurement.
   exercises the minimal native subset and records explicit refusals for the
   rest. Phase 7 and Phase 9 extend it.
 - The native backend currently supports the constructs in
-  `semantics/native_basics.py` and `examples/hello.py`: integers, booleans,
-  `None`, strings, `print` with one argument, arithmetic and comparisons,
-  assignment, `if`/`while`, and positional functions with `return`.
-- Floats, lists, classes, exceptions, generators, imports, `match`, `with`,
-  descriptors, big integers and memory reclamation are unsupported and fail
-  explicitly. The report lists the diagnostic for each skipped fixture.
+  `semantics/native_basics.py`, `semantics/native_floats.py` and the
+  `semantics/native_*` container fixtures: integers, floats, booleans, `None`,
+  strings, lists, tuples, `range`, `for` loops, unpacking, slicing, list
+  comprehensions, `len`, membership, multiple-argument `print`, arithmetic and
+  comparisons, assignment, `if`/`while`, and positional functions with `return`.
+- Dictionaries, sets, classes, exceptions, generators, imports, `match`, `with`,
+  descriptors, container ordering, slice assignment, `range` slicing and big
+  integers are unsupported and fail explicitly. The report lists the diagnostic
+  for each skipped fixture.
 - Platform coverage is uneven: macOS/arm64 is the validated target,
   macOS/amd64 runs under Rosetta, Linux runtimes are executed in containers, and
   Windows PE execution is **not** validated. A conformance report from one

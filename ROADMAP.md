@@ -577,6 +577,17 @@ Python 3.12 compatibility, in measurable increments.
 - [ ] Generators, `yield`, `for`/`break`/`continue` and comprehensions
 - [ ] Keyword/default arguments, `with`, `match`, decorators and async
 
+**Progress (partial, task stays open):** lists, tuples, `range`, sequence
+unpacking, string indexing, slicing, `for`/`break`/`continue`, list
+comprehensions, `len`, membership and multiple-argument `print` are implemented
+natively and pass the differential fixtures `native_lists`, `native_tuples`,
+`native_iteration`, `native_ranges`, `native_comprehensions`,
+`native_container_repr`, `native_unpacking`, `native_string_indexing` and
+`native_slicing`. Storage uses a fixed 32 MiB bump arena, not a general
+allocator. Dictionaries and sets, container ordering, slice assignment, item
+deletion, classes, exceptions, generators, imports and the remaining tasks are
+still open.
+
 - [ ] Import system: packages, relative imports, `sys.path`, caching,
       circular imports, namespace packages
 - [ ] Pure-Python standard library strategy: compile a pinned subset; document

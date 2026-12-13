@@ -15,12 +15,13 @@ the differential harness in `tests/conformance/`.
 
 | Divergence | Behaviour | Rationale / impact |
 |------------|-----------|--------------------|
-| 64-bit integers | Integers are signed 64-bit values. Values outside the range overflow or produce a runtime error; big integers are not implemented. | Bootstrap value model. Arithmetic-heavy programs can fail where CPython would succeed. |
-| UTF-8 byte strings | Strings are runtime-owned byte sequences. Length, indexing and comparison are byte-oriented until Unicode codepoint semantics land. | Minimal tagged value model. Non-ASCII and embedded-NUL cases are follow-ups. |
+| 64-bit integers | Integers are signed 64-bit values with a 61-bit tagged payload. Values outside the range overflow or produce a runtime error; big integers are not implemented. `range` arguments, sequence repetition counts and container lengths are bounded by that payload. | Bootstrap value model. Arithmetic-heavy programs can fail where CPython would succeed. |
+| UTF-8 byte strings | Strings are runtime-owned byte sequences. `len()`, indexing, slicing and iteration use Unicode code points. Comparison is byte-oriented. | Minimal tagged value model. String methods and embedded-NUL cases are follow-ups. |
 | Floats use a fixed pool | Floats are 8-byte cells from a fixed 65,536-cell runtime pool. Cells are never freed; exhaustion raises an explicit `MemoryError`. | No general allocator yet; float-heavy loops can hit the limit. |
+| Containers use a fixed arena | Lists and tuples are allocated from a fixed 32 MiB bump arena. Storage is never freed or reused; exhaustion raises an explicit `MemoryError`. | No reclaiming allocator yet; allocation-heavy loops can hit the limit. |
 | `float ** int` and mixed exactness | Float power uses repeated squaring, so rare one-ulp differences are possible; overflow produces `inf` instead of `OverflowError`. Mixed int/float comparisons and int/int true division are exact only to 2^53. | Keeps the runtime libc-free. |
-| No list, tuple, dict or set | These containers do not exist in the bootstrap. Programs using them fail with an explicit backend error. | Deliberately narrow first subset; no silent misbehaviour. |
-| `print` takes one argument | Multiple arguments, `sep`, `end`, `file` and `flush` are unsupported. | Minimal assembly print path; formatting is a follow-up. |
+| Lists and tuples only | Lists and tuples exist; dictionaries and sets do not. Container ordering (`<`, `<=`, `>`, `>=`), slice assignment, item deletion and `range` slicing are rejected explicitly. | Incremental object model; no silent wrong answers. |
+| `print` is positional only | One or more positional arguments are separated by single spaces. `sep`, `end`, `file`, `flush` and keyword arguments are unsupported. | Minimal print path; formatting options are a follow-up. |
 | No reference counting or GC | The runtime owns storage and does not reclaim it yet. Long-running programs grow for the life of the process. | Allocation and collection are follow-ups; libc `malloc` is not used. |
 | Identity is handle identity | `is` and `id()` are not yet a compatibility claim. Small-integer and string interning rules are not implemented. | Value identity follows the tagged representation. |
 
@@ -30,7 +31,7 @@ the differential harness in `tests/conformance/`.
 |------------|-----------|--------------------|
 | Runtime errors terminate the process | Division by zero, overflow and bad operand types write a short message to stderr and exit non-zero. There are no exception objects. | The assembly runtime has a single error path. `try`/`except`/`finally` are unsupported. |
 | No tracebacks | Errors do not include Python file/line frames or source excerpts. | Source-location plumbing is a follow-up. |
-| No `for`, `break` or `continue` | Only `if` and `while` exist in the bootstrap. | Deliberately small control-flow subset. |
+| No `for`, `break` or `continue` over arbitrary iterables | `for`, `break`, `continue` and loop `else` work over lists, tuples, `range` and strings. User-defined iterables, iterators, generators and the iterator protocol are unsupported. | Deliberately small control-flow subset. |
 | No closures, cells or `nonlocal` | Functions have positional parameters and access module/function names only. | Frame and closure models are future work. |
 | Recursion uses the native stack | There is no Python recursion-limit check. Deep recursion can exhaust the process stack. | Limit handling is a follow-up. |
 | No keyword/default arguments | Calls accept positional arguments only; other forms are rejected by the backend. | Simple calling convention first. |

@@ -11,6 +11,13 @@ All notable changes to Scute are recorded here. The format follows
 
 ### Added
 
+- Native list and tuple values, `range`, `for`/`break`/`continue` with loop
+  `else`, sequence unpacking (exact and starred), string indexing by code point,
+  list/tuple/string slicing, list comprehensions, `len`, container
+  membership/equality, container concatenation/repetition and multiple-argument
+  `print`. Container storage is a fixed 32 MiB bump arena emitted as
+  target-independent LLVM IR; CPython-verified differential fixtures cover the
+  milestone.
 - Deterministic conformance report tool (`scripts/conformance-report.sh` and
   `scripts/conformance-report`) that runs the CPython differential fixture
   harness, records per-fixture pass/fail/skip status, and refuses to count skips

@@ -29,15 +29,16 @@ None of the Phase 9 acceptance criteria are met, and there are no tagged
 releases yet.
 
 Phase 6 is complete as the native code-generation milestone. The backend
-supports a bootstrap subset: integers, booleans, `None`, strings,
-single-argument `print`, arithmetic/comparisons, assignment, `if`/`while`,
-positional functions with `return`, and recursion. macOS/arm64, macOS/amd64
-(Rosetta) and Linux/arm64/amd64 are executed targets; Windows runtimes are
-implemented and behavior-tested through kernel32 shims, with PE execution
-pending CI. Floats, lists, classes, exceptions, generators, imports, `match`,
-`with`, descriptors, big integers and memory reclamation are Phase 7 work and
-fail explicitly today. Do not assume that a program which ran on the old VM runs
-natively.
+supports a bootstrap subset: integers, floats, booleans, `None`, strings, lists,
+tuples, `range`, `for` loops, unpacking, slicing, list comprehensions, `len`,
+membership, multiple-argument `print`, arithmetic/comparisons, assignment,
+`if`/`while`, positional functions with `return`, and recursion. macOS/arm64,
+macOS/amd64 (Rosetta) and Linux/arm64/amd64 are executed targets; Windows
+runtimes are implemented and behavior-tested through kernel32 shims, with PE
+execution pending CI. Dictionaries, sets, classes, exceptions, generators,
+imports, `match`, `with`, descriptors, container ordering and big integers are
+Phase 7 work and fail explicitly today. Do not assume that a
+program which ran on the old VM runs natively.
 
 The earlier C prototype files were removed. Generated code is textual LLVM IR;
 the runtime is hand-written assembly with raw syscalls and no libc calls.
@@ -90,9 +91,9 @@ The frontend and verified IR exist; native code generation is the active
 milestone. The following do not yet exist and are tracked in
 [ROADMAP.md](ROADMAP.md):
 
-- Native parity with the retired bytecode VM, including floats, lists, tuples,
-  exceptions, generators, classes, closures, comprehensions, `with`, `match` and
-  imports.
+- Native parity with the retired bytecode VM, including dictionaries, sets,
+  exceptions, generators, classes, closures, `with`, `match`, imports and the
+  standard library.
 - A memory-management strategy for the assembly runtime and documented lifetime
   semantics.
 - Cross-platform runtimes and `clang` validation for the target matrix.

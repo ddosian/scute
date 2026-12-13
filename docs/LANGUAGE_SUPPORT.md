@@ -13,11 +13,12 @@ succeeds on valid programs without invoking `clang`.
 Execution is handled by the native backend (`internal/native`) and a
 hand-written assembly runtime. The backend emits textual LLVM IR and links a
 native executable with `clang`. The implemented bootstrap supports: module-level
-code, integers, booleans, `None`, strings, single-argument `print`,
-arithmetic/comparisons, assignment, `if`/`while`, and positional functions with
-`return` and recursion. Floats, lists, classes, exceptions, generators, imports,
-`match`, `with`, descriptors, big integers, allocation and tracebacks are
-unsupported and produce explicit errors.
+code, integers, floats, booleans, `None`, strings, lists, tuples, `range`, `for`
+loops, unpacking, slicing, list comprehensions, `len`, membership,
+multiple-argument `print`, arithmetic/comparisons, assignment, `if`/`while`, and
+positional functions with `return` and recursion. Dictionaries, sets, classes,
+exceptions, generators, imports, `match`, `with`, descriptors, big integers and
+tracebacks are unsupported and produce explicit errors.
 
 The target matrix is macOS/arm64, Linux/arm64, Linux/amd64, Windows/amd64 and
 Windows/arm64; only macOS/arm64 is currently validated. Linux and Windows
@@ -38,10 +39,11 @@ the 3.12 feature set is measured.
 ## Native backend status
 
 This is the current execution matrix. It describes the implemented bootstrap
-native backend, not the retired VM. `native_basics.py` passes the differential
-comparison against CPython 3.12 on macOS/arm64; most other fixtures are skipped
-because they use unsupported features. Linux and Windows runtimes are work in
-progress and are not tested claims.
+native backend, not the retired VM. Eleven differential fixtures pass against
+CPython 3.12 on macOS/arm64 (`native_basics`, `native_floats`, and the
+`native_*` container/unpacking/slicing fixtures); the remaining fixtures are
+skipped because they use unsupported features. Linux and Windows runtimes are
+work in progress and are not tested claims.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
@@ -51,20 +53,28 @@ progress and are not tested claims.
 | `int` | Tested (limited) | 64-bit signed; overflow and big integers are runtime errors |
 | `float` | Tested (limited) | Arithmetic, mixed int/float, comparisons, special values and repr; fixed 65,536-cell runtime pool |
 | `bool`, `None` | Tested | Tagged singleton values |
-| `str` | Tested (limited) | Runtime-owned UTF-8 byte strings |
-| `print` | Tested (limited) | One argument plus newline; no `sep`/`end`/`file` or multiple arguments |
-| Assignment | Tested | Name assignment in module and function scope |
+| `str` | Tested (limited) | Runtime-owned UTF-8 byte strings; `len()`, indexing and iteration use Unicode code points; slicing supported; no string methods or `format` |
+| `print` | Tested (limited) | One or more positional arguments separated by single spaces; no `sep`/`end`/`file`/`flush` or keyword arguments |
+| Assignment | Tested | Name assignment, chained and unpacking assignment, list item assignment |
 | `if` / `while` | Tested | Branching and loop control |
+| `for` / `break` / `continue` | Tested (limited) | Over list, tuple, `range` and `str`, with loop `else`; the general iterator protocol is not exposed |
+| `list` | Tested (limited) | Literals, repr, truthiness, indexing and negative indexing, item assignment, slicing, `len`, `in`, `==`, `+`, `*`; no ordering, deletion or methods |
+| `tuple` | Tested (limited) | Literals, repr, truthiness, indexing, slicing, `len`, `in`, `==`; immutable; no ordering or methods |
+| Unpacking | Tested | Exact and starred unpacking of list, tuple, `range` and `str`, nested targets and `for a, b in ...` |
+| `range` | Tested | 1–3 positional arguments, negative steps, `len`, membership, iteration and repr; slicing is an explicit `TypeError` |
+| List comprehensions | Tested | Simple, filtered, multiple `for`/`if` clauses and nested comprehensions |
+| `len()` | Tested | `str`, `list`, `tuple` and `range` |
 | Functions with positional parameters | Tested (limited) | Calls, `return` and recursion; no keyword/default/`*args`/`**kwargs` |
-| Arithmetic and comparisons | Tested (limited) | Integer and float arithmetic/comparisons; exact integer range is 61-bit |
+| Arithmetic and comparisons | Tested (limited) | Integer and float arithmetic/comparisons; exact integer range is 61-bit; container equality and membership |
 | Unsupported constructs | Explicit error | `native: ... not supported yet`; no fallback |
 
-Unsupported in the native backend: lists, tuples, dictionaries, sets, classes
-and methods, descriptors, exceptions and `try`, generators, closures and cells,
-comprehensions, `for`, `break`/`continue`, imports, `with`, `match`, decorators,
-async, keyword/default arguments, arbitrary-precision integers, the standard
-library and threads. Floats use a fixed runtime pool and never free cells; the
-pool can be exhausted with an explicit `MemoryError`.
+Unsupported in the native backend: dictionaries, sets, classes and methods,
+descriptors, exceptions and `try`, generators, closures and cells, set/dict
+comprehensions, container ordering, slice assignment, item deletion, range
+slicing, imports, `with`, `match`, decorators, async, keyword/default
+arguments, arbitrary-precision integers, the standard library and threads.
+Floats use a fixed runtime pool and lists/tuples use a fixed 32 MiB bump arena;
+neither frees storage, and exhaustion is an explicit `MemoryError`.
 
 F-strings and other string-building features are not part of the bootstrap
 subset and are rejected explicitly.
