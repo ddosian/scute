@@ -1,0 +1,39 @@
+{}
+0
+{}
+empty dict is falsy
+{'apples': 3, 'pears': 5}
+3
+5
+2
+{'apples': 3, 'pears': 5, 'plums': 7}
+{'apples': 4, 'pears': 5, 'plums': 7}
+4
+True
+False
+True
+False
+non-empty dict is truthy
+{'apples': 4, 'plums': 7}
+2
+apples
+plums
+apples 4
+plums 7
+{'z': 1, 'a': 2, 'm': 3}
+True
+False
+True
+{1: 'int', 'one': 'str', None: 'none'}
+int
+str
+none
+{True: 'yes', False: 'no'}
+yes
+True
+{42: 'answer'}
+1
+{'outer': {'inner': [1, 2]}, 'items': [{'x': 1}, {}]}
+[1, 2]
+2
+{'outer': {'inner': [3]}, 'items': [{'x': 1}, {}]}
