@@ -444,7 +444,7 @@ frontend.
 | source | `internal/source` | Implemented, tested |
 | diagnostics | `pkg/diagnostics` | Implemented, tested |
 | lexer | `internal/lexer` | Implemented, tested (unit, golden, CPython differential, fuzz) |
-| AST | `internal/ast` | Not started |
+| AST | `internal/ast` | Implemented, tested (node model, Walk, Print) |
 | parser | `internal/parser` | Not started |
 | semantic | `internal/semantic` | Not started |
 | IR + verifier | `internal/ir` | Not started |
@@ -452,5 +452,5 @@ frontend.
 | codegen | `internal/codegen` | Not started |
 | bytecode format | `internal/bytecode` | Not started |
 | runtime | `internal/runtime` | Not started |
-| driver | `internal/compiler` | Skeleton: source validation, explicit missing-stage errors |
+| driver | `internal/compiler` | Source validation and lexing; reports the missing parser |
 | CLI | `internal/cli` | Implemented, tested |

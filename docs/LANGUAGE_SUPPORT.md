@@ -4,11 +4,12 @@ This matrix records, feature by feature, what Scute actually does. It is
 deliberately conservative: a row moves forward only when tests prove the
 behaviour, and parsing support is never presented as execution support.
 
-**Current state:** Scute can load, validate and lex Python source. It cannot
-parse or execute Python yet: `scute check` reports the missing parser stage
-after a clean tokenization. Lexical behaviour is tested against CPython 3.12's
-`tokenize` module and by golden tests. The first executable subset is planned
-for Phases 5–6 (see [ROADMAP.md](../ROADMAP.md)).
+**Current state:** Scute can load, validate and lex Python source, and the
+Python 3.12 AST data model exists, but no parser builds it yet. `scute check`
+reports the missing parser stage after a clean tokenization. Lexical behaviour
+is tested against CPython 3.12's `tokenize` module and by golden tests. The
+first executable subset is planned for Phases 5–6 (see
+[ROADMAP.md](../ROADMAP.md)).
 
 Target language level: **Python 3.12**. Later versions are out of scope until
 the 3.12 feature set is measured.

@@ -17,7 +17,7 @@ and testable.
 |-------|------|--------|
 | 0 | Foundation | **Complete** (foundation commit) |
 | 1 | Lexical analysis | **Complete** (lexer milestone) |
-| 2 | Parsing | Not started |
+| 2 | Parsing | **In progress** (AST defined) |
 | 3 | Semantic analysis | Not started |
 | 4 | Intermediate representation | Not started |
 | 5 | Runtime | Not started |
@@ -154,7 +154,7 @@ time.
 
 ## Phase 2 — Parsing
 
-**Status:** Not started
+**Status:** In progress (AST foundation landed; parser not started)
 
 **Objectives:** build a complete Python 3.12 AST with source spans, using a
 hand-written recursive-descent parser plus precedence climbing for expressions,
@@ -162,9 +162,9 @@ with useful error recovery.
 
 ### Tasks
 
-- [ ] AST package: node interfaces, base span, statements, expressions,
+- [x] AST package: node interfaces, base span, statements, expressions,
       patterns, type parameters, arguments, comprehensions, f-string parts
-- [ ] AST printer/dump for golden tests and debugging (stable format)
+- [x] AST printer/dump for golden tests and debugging (stable format)
 - [ ] Recursive-descent statement parser: assignments and targets, annotated
       assignments, augmented assignment, `del`, `pass`, `break`, `continue`,
       `return`, `raise`, `assert`, `global`, `nonlocal`, `import`/`from`,

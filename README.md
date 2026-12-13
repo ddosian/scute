@@ -26,7 +26,8 @@ What exists today:
 | Python 3.12 lexer (tokens, indentation, literals, PEP 701 f-strings) | Working, tested against CPython 3.12 `tokenize` |
 | CLI (`check`, `compile`, `run`, `version`, `help`) | Working for implemented stages |
 | Compiler driver and stage sequencing | Runs source validation and lexing, then reports the next missing stage |
-| Parser, AST, semantics, IR, backend, runtime | Not started |
+| AST node model, Walk and deterministic dump | Working, tested |
+| Parser, semantics, IR, backend, runtime | Not started |
 
 For valid Python the CLI now reports `the parse stage is not implemented yet
 (ROADMAP.md Phase 2 - Parsing)`, and lexical errors are reported with stable
@@ -170,7 +171,7 @@ internal/cli/         command parsing, help, exit codes
 internal/compiler/    pipeline driver
 internal/source/      source loading, encoding validation, positions
 internal/lexer/       tokenizer, indentation, literals
-internal/ast/         syntax tree                    (planned)
+internal/ast/         syntax tree
 internal/parser/      parser                         (planned)
 internal/semantic/    symbol tables and scopes       (planned)
 internal/ir/          intermediate representation    (planned)
