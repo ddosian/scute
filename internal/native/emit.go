@@ -25,21 +25,20 @@ const (
 )
 
 type emitter struct {
-	program      *ir.Program
-	out          strings.Builder
-	strings      map[string]string
-	stringList   []string
-	globals      map[string]string
-	globalList   []string
-	nextTemp     int
-	valueFunc    map[int]*ir.Function
-	globalFunc   map[string]*ir.Function
-	builtin      map[int]string
-	shadowed     map[string]bool
-	appendCells  map[int]string
-	builtinNames map[string]bool
-	unpackNames  map[unpackShape]string
-	unpackList   []unpackShape
+	program     *ir.Program
+	out         strings.Builder
+	strings     map[string]string
+	stringList  []string
+	globals     map[string]string
+	globalList  []string
+	nextTemp    int
+	valueFunc   map[int]*ir.Function
+	globalFunc  map[string]*ir.Function
+	builtin     map[int]string
+	shadowed    map[string]bool
+	appendCells map[int]string
+	unpackNames map[unpackShape]string
+	unpackList  []unpackShape
 }
 
 func emit(program *ir.Program) (string, error) {
@@ -47,16 +46,15 @@ func emit(program *ir.Program) (string, error) {
 		return "", fmt.Errorf("native: program has no module")
 	}
 	e := &emitter{
-		program:      program,
-		strings:      make(map[string]string),
-		globals:      make(map[string]string),
-		valueFunc:    make(map[int]*ir.Function),
-		globalFunc:   make(map[string]*ir.Function),
-		builtin:      make(map[int]string),
-		shadowed:     make(map[string]bool),
-		appendCells:  make(map[int]string),
-		builtinNames: map[string]bool{"print": true, "len": true, "range": true, "dict": true, "set": true},
-		unpackNames:  make(map[unpackShape]string),
+		program:     program,
+		strings:     make(map[string]string),
+		globals:     make(map[string]string),
+		valueFunc:   make(map[int]*ir.Function),
+		globalFunc:  make(map[string]*ir.Function),
+		builtin:     make(map[int]string),
+		shadowed:    make(map[string]bool),
+		appendCells: make(map[int]string),
+		unpackNames: make(map[unpackShape]string),
 	}
 	e.scan()
 	for index, fn := range program.Functions {
@@ -87,7 +85,7 @@ func (e *emitter) scan() {
 						}
 					}
 				}
-				if (instr.Op == ir.OpStoreGlobal || instr.Op == ir.OpStoreName) && e.builtinNames[instr.Name] {
+				if (instr.Op == ir.OpStoreGlobal || instr.Op == ir.OpStoreName) && nativeBuiltin(instr.Name) {
 					e.shadowed[instr.Name] = true
 				}
 			}
@@ -214,14 +212,7 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 			e.assign(instr, "i64 0")
 			return nil
 		}
-		if instr.Name == "print" && !e.shadowed["print"] {
-			if len(instr.Results) > 0 && instr.Results[0] != nil {
-				e.builtin[instr.Results[0].ID] = "print"
-			}
-			e.assign(instr, "i64 0")
-			return nil
-		}
-		if (instr.Name == "len" || instr.Name == "range" || instr.Name == "dict" || instr.Name == "set") && !e.shadowed[instr.Name] {
+		if nativeBuiltin(instr.Name) && !e.shadowed[instr.Name] {
 			if len(instr.Results) > 0 && instr.Results[0] != nil {
 				e.builtin[instr.Results[0].ID] = instr.Name
 			}
@@ -263,6 +254,10 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 		return e.buildMap(instr)
 	case ir.OpBuildSlice:
 		return e.buildSlice(instr)
+	case ir.OpBuildString:
+		return e.buildString(instr)
+	case ir.OpFormattedValue:
+		return e.formattedValue(instr)
 	case ir.OpUnpack:
 		return e.unpack(instr)
 	case ir.OpListAppend:
@@ -412,6 +407,16 @@ func (e *emitter) call(instr *ir.Instruction) error {
 			return e.emitDict(instr)
 		case "set":
 			return e.emitSet(instr)
+		case "str":
+			return e.emitStrBuiltin(instr)
+		case "repr":
+			return e.emitReprBuiltin(instr)
+		case "bool":
+			return e.emitBoolBuiltin(instr)
+		case "int":
+			return e.emitIntBuiltin(instr)
+		case "float":
+			return e.emitFloatBuiltin(instr)
 		}
 	}
 	return fmt.Errorf("native: dynamic calls are not supported by the native backend yet")

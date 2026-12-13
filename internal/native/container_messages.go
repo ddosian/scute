@@ -66,6 +66,15 @@ type containerMessages struct {
 	deleteGeneric   string
 	sliceDelete     string
 	listDelete      string
+
+	formatSpec    string
+	intArgument   string
+	floatArgument string
+	intLiteral    string
+	floatLiteral  string
+	floatLimited  string
+	intNaN        string
+	intInfinity   string
 }
 
 func (e *emitter) containerMessages() containerMessages {
@@ -132,5 +141,14 @@ func (e *emitter) containerMessages() containerMessages {
 		deleteGeneric:   e.str("TypeError: object doesn't support item deletion"),
 		sliceDelete:     e.str("TypeError: slice deletion is not supported yet"),
 		listDelete:      e.str("IndexError: list assignment index out of range"),
+
+		formatSpec:    e.str("NotImplementedError: format specifications are not supported yet"),
+		intArgument:   e.str("TypeError: int() argument must be a string or a real number"),
+		floatArgument: e.str("TypeError: float() argument must be a string or a real number"),
+		intLiteral:    e.str("ValueError: invalid literal for int() with base 10"),
+		floatLiteral:  e.str("ValueError: could not convert string to float"),
+		floatLimited:  e.str("ValueError: float() string parsing supports at most 15 significant digits and exponents in [-22, 22]"),
+		intNaN:        e.str("ValueError: cannot convert float NaN to integer"),
+		intInfinity:   e.str("OverflowError: cannot convert float infinity to integer"),
 	}
 }
