@@ -1,0 +1,68 @@
+HELLO, WORLD!
+hello, world!
+scute
+SCUTE
+MIX3D 42!
+mix3d 42!
+
+
+already lower
+padded
+tabbed
+lined
+no padding
+
+[x y]
+['alpha', 'beta', 'gamma']
+[]
+['single']
+['a', 'b', 'c']
+['leading']
+['trailing']
+['a', 'b', 'c']
+['a', '', 'b']
+['', 'lead']
+['trail', '']
+['']
+['a', 'b', 'c']
+['abc']
+a-b-c
+a,,b,
+alpha beta
+x|y|z
+abc
+left, right
+solo
+
+8
+True
+False
+True
+True
+True
+False
+True
+True
+False
+False
+bonono
+baNANA
+banana
+ba
+hello there
+
+1
+2
+-1
+0
+0
+3
+2
+0
+1
+7
+['left', 'middle', 'right']
+3
+middle
+left+middle+right
+left-middle-right

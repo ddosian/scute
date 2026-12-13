@@ -1,0 +1,87 @@
+"""Built-in set methods called directly on set objects.
+
+Sets iterate in hash order under CPython, so this fixture never prints a set
+with more than one element and never depends on iteration order. Membership and
+len() are checked instead; empty sets are printable because they have one form.
+"""
+
+numbers = set()
+print(len(numbers))
+numbers.add(1)
+print(len(numbers))
+print(1 in numbers)
+print(2 in numbers)
+numbers.add(1)
+print(len(numbers))
+print(1 in numbers)
+numbers.add(2)
+print(len(numbers))
+print(2 in numbers)
+numbers.discard(2)
+print(len(numbers))
+print(2 in numbers)
+numbers.discard(99)
+print(len(numbers))
+print(1 in numbers)
+numbers.discard(1)
+print(numbers)
+print(len(numbers))
+
+words = {"solo"}
+words.add("duo")
+print(len(words))
+print("solo" in words)
+print("duo" in words)
+print("tri" in words)
+words.discard("solo")
+print(len(words))
+print("solo" in words)
+print("duo" in words)
+words.add("duo")
+print(len(words))
+print("duo" in words)
+
+removing = {1, 2, 3}
+removing.remove(2)
+print(len(removing))
+print(2 in removing)
+print(1 in removing)
+print(3 in removing)
+removing.remove(1)
+print(len(removing))
+removing.remove(3)
+print(removing)
+print(len(removing))
+
+cleared = {1, 2, 3}
+cleared.clear()
+print(cleared)
+print(len(cleared))
+print(1 in cleared)
+
+original = {1, 2}
+clone = original.copy()
+clone.add(3)
+clone.discard(1)
+print(len(original))
+print(len(clone))
+print(1 in original)
+print(2 in original)
+print(1 in clone)
+print(2 in clone)
+print(3 in clone)
+original.add(4)
+original.discard(2)
+print(len(original))
+print(len(clone))
+print(2 in original)
+print(4 in original)
+print(2 in clone)
+print(3 in clone)
+
+copy_of_empty = set().copy()
+print(copy_of_empty)
+print(len(copy_of_empty))
+copy_of_empty.add(7)
+print(len(copy_of_empty))
+print(7 in copy_of_empty)
