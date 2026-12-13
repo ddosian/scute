@@ -95,6 +95,9 @@ func (e *emitter) containerHelpers() {
 	e.emitBinarySupport(m)
 	e.emitStringSupport(m)
 	e.emitConversionSupport(m)
+	e.emitBuiltinIterSupport(m)
+	e.emitBuiltinOrderSupport()
+	e.emitBuiltinScalarSupport(m)
 	e.emitPrintSupport()
 }
 

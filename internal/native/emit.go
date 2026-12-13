@@ -41,6 +41,8 @@ type emitter struct {
 	appendCells map[int]string
 	unpackNames map[unpackShape]string
 	unpackList  []unpackShape
+	zipNames    map[int]string
+	zipList     []int
 }
 
 func emit(program *ir.Program) (string, error) {
@@ -58,6 +60,7 @@ func emit(program *ir.Program) (string, error) {
 		shadowed:    make(map[string]bool),
 		appendCells: make(map[int]string),
 		unpackNames: make(map[unpackShape]string),
+		zipNames:    make(map[int]string),
 	}
 	e.scan()
 	for index, fn := range program.Functions {
@@ -395,6 +398,30 @@ func (e *emitter) call(instr *ir.Instruction) error {
 			return e.emitIntBuiltin(instr)
 		case "float":
 			return e.emitFloatBuiltin(instr)
+		case "list":
+			return e.emitListBuiltin(instr)
+		case "tuple":
+			return e.emitTupleBuiltin(instr)
+		case "sorted":
+			return e.emitSortedBuiltin(instr)
+		case "sum":
+			return e.emitSumBuiltin(instr)
+		case "min":
+			return e.emitMinMaxBuiltin(instr, "min", 0, e.str(minEmptyMessage))
+		case "max":
+			return e.emitMinMaxBuiltin(instr, "max", 1, e.str(maxEmptyMessage))
+		case "enumerate":
+			return e.emitEnumerateBuiltin(instr)
+		case "zip":
+			return e.emitZipBuiltin(instr)
+		case "reversed":
+			return e.emitReversedBuiltin(instr)
+		case "abs":
+			return e.emitAbsBuiltin(instr)
+		case "all":
+			return e.emitAllAnyBuiltin(instr, "all", 1)
+		case "any":
+			return e.emitAllAnyBuiltin(instr, "any", 0)
 		}
 	}
 	return fmt.Errorf("native: dynamic calls are not supported by the native backend yet")

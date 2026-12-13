@@ -3,6 +3,11 @@ package native
 // containerMessages holds the interned error strings used by the emitted
 // container helpers. Every message is registered in one fixed order so the
 // generated module is deterministic.
+const (
+	minEmptyMessage = "ValueError: min() arg is an empty sequence"
+	maxEmptyMessage = "ValueError: max() arg is an empty sequence"
+)
+
 type containerMessages struct {
 	arena          string
 	reprFull       string
@@ -75,6 +80,12 @@ type containerMessages struct {
 	floatLimited  string
 	intNaN        string
 	intInfinity   string
+
+	minEmpty       string
+	maxEmpty       string
+	absType        string
+	reversedType   string
+	enumerateStart string
 }
 
 func (e *emitter) containerMessages() containerMessages {
@@ -150,5 +161,11 @@ func (e *emitter) containerMessages() containerMessages {
 		floatLimited:  e.str("ValueError: float() string parsing supports at most 15 significant digits and exponents in [-22, 22]"),
 		intNaN:        e.str("ValueError: cannot convert float NaN to integer"),
 		intInfinity:   e.str("OverflowError: cannot convert float infinity to integer"),
+
+		minEmpty:       e.str(minEmptyMessage),
+		maxEmpty:       e.str(maxEmptyMessage),
+		absType:        e.str("TypeError: bad operand type for abs()"),
+		reversedType:   e.str("TypeError: argument to reversed() must be a sequence"),
+		enumerateStart: e.str("TypeError: enumerate() start must be an integer"),
 	}
 }
