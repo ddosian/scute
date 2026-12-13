@@ -21,7 +21,7 @@ unsupported and produce explicit errors.
 
 The target matrix is macOS/arm64, Linux/arm64, Linux/amd64, Windows/amd64 and
 Windows/arm64; only macOS/arm64 is currently validated. Linux and Windows
-runtimes are work in progress.
+runtimes are behavior shim-tested; Windows PE execution is pending CI.
 
 The former bytecode VM, `.scbc` artifacts, IR reference executor, Go runtime and
 C prototype are not part of the design. The bytecode packages and Go runtime
@@ -330,7 +330,7 @@ observable impact, is [COMPATIBILITY.md](COMPATIBILITY.md).
 | No memory reclamation | The assembly runtime allocates and does not free; long-running programs grow | `mmap`-based allocation is a follow-up |
 | No exception objects or tracebacks | Runtime errors write a short message and exit non-zero; `try`/`except` and `finally` are unsupported | Bootstrap error path |
 | No C runtime or libc | Program output uses raw `write` syscalls; `printf`, `malloc` and `errno` are unavailable | Keep the produced program minimal and under project control |
-| macOS/arm64 only validated | Other target runtimes and link flags are not supported claims yet | First validated target; Linux/Windows runtimes are in progress |
+| Platform coverage | macOS/arm64, macOS/amd64 and Linux/arm64/amd64 are executed; Windows PE execution is pending CI | Platform runtimes are hand-written assembly; Windows behavior is shim-tested |
 | No GIL or threads | Concurrency is unsupported | No concurrency model designed |
 | No C-extension ABI | Packages with native extensions cannot run | Out of scope; no CPython ABI |
 | No bytecode artifact | There is no `.scbc` format or VM | Native-only product direction |

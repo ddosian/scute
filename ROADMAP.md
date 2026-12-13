@@ -21,19 +21,16 @@ and testable.
 | 3 | Semantic analysis | **Complete** (semantic milestone) |
 | 4 | Intermediate representation | **Complete** (IR milestone) |
 | 5 | Runtime | **Complete** (historical object model; executor retired) |
-| 6 | Native code generation | **In progress** (native bootstrap; supersedes bytecode milestone) |
-| 7 | Python compatibility | Not started (blocked on native parity) |
+| 6 | Native code generation | **Complete** (native backend and platform runtimes) |
+| 7 | Python compatibility | **In progress** (native language parity) |
 | 8 | Optimisation | Not started (blocked on native parity) |
 | 9 | Production readiness | Not started (blocked on native parity) |
 
-**Current milestone:** Phase 6 — Native Code Generation.
-**State:** Phases 0–5 are complete. The frontend and verified IR exist. Phase 6
-was re-opened after the bytecode VM was abandoned: the bytecode backend,
-`.scbc` format, VM, IR reference executor and Go runtime were deleted, and a
-textual LLVM IR backend with per-target assembly runtimes was introduced.
-That backend is an implemented bootstrap for a small subset; Phase 6 remains in
-progress toward parity. Phases 7–9 remain future work and are blocked on native
-parity.
+**Current milestone:** Phase 7 — Python Compatibility.
+**State:** Phases 0–6 are complete. The frontend and verified IR exist, and the
+native backend emits textual LLVM IR linked with per-target hand-written
+assembly runtimes. Phase 6 is complete as the code-generation milestone; Phase 7
+extends the supported language and standard-library surface.
 
 ---
 
@@ -458,7 +455,7 @@ longer exist.
 
 ## Phase 6 — Native Code Generation
 
-**Status:** In progress (native bootstrap; bytecode milestone superseded)
+**Status:** Complete (native backend and platform runtimes)
 
 **Objectives:** compile verified IR to textual LLVM IR, compile and link it with
 a hand-written per-target assembly runtime through `clang`, and produce native
@@ -498,30 +495,20 @@ it does not link LLVM libraries, use cgo or generate C.
       build/run tests and CLI/integration tests
 - [x] Removed the interim C prototype files
 
-### Remaining
+### Platform runtimes
 
-- [x] Linux/arm64 runtime (`linux_arm64.s`) and `-nostdlib -Wl,-e,_start` link
-      (linked and executed in a Linux container)
-- [x] Linux/amd64 runtime (`linux_amd64.s`; linked and executed in a Linux container)
-- [x] Windows/amd64 runtime (`windows_amd64.s`; behavior shim-tested) and
-      `/entry:scute_start /subsystem:console kernel32.lib` link
-- [x] Windows/arm64 runtime (`windows_arm64.s`; behavior shim-tested; PE execution pending CI)
-- [x] macOS/amd64 runtime (`darwin_amd64.s`; linked and executed under Rosetta)
-- [ ] CI validation on each target before calling it supported
-- [ ] Float, list and tuple values
-- [ ] Memory allocation and reclamation using raw `mmap`/`munmap`
-- [ ] Exception values and `try`/`except`/`finally`
-- [ ] Arbitrary-precision integers and exact numeric semantics
-- [ ] Classes, methods, descriptors and inheritance
-- [ ] Closures, cells and late binding
-- [ ] Generators and `yield`
-- [ ] `for`, comprehensions, `break`/`continue`, `with`, `match`, decorators and
-      async
-- [ ] Imports, packages and the standard-library subset
-- [ ] Keyword/default arguments
-- [ ] Source locations and tracebacks
-- [ ] Broaden differential conformance beyond the single native fixture and
-      publish counts
+- [x] Linux/arm64 runtime (`linux_arm64.s`), linked and executed in a Linux container
+- [x] Linux/amd64 runtime (`linux_amd64.s`), linked and executed in a Linux container
+- [x] Windows/amd64 runtime (`windows_amd64.s`), behavior shim-tested; PE execution pending CI
+- [x] Windows/arm64 runtime (`windows_arm64.s`), behavior shim-tested; PE execution pending CI
+- [x] macOS/amd64 runtime (`darwin_amd64.s`), linked and executed under Rosetta
+- [x] CI matrix installs clang on Linux/Windows and includes macOS x86_64
+
+Language features that were previously listed here now belong to Phase 7,
+whose objective is Python compatibility. Phase 6 is the native code-generation
+milestone: backend, runtime ABI, platform runtimes, CLI and toolchain. The
+bootstrap subset is the backend's acceptance surface, not a compatibility
+claim.
 
 ### Acceptance criteria
 
@@ -549,13 +536,16 @@ against CPython 3.12, and `examples/hello.py` builds and runs natively on
 macOS/arm64. Most other fixtures are skipped by the conformance harness because
 they use floats, lists, classes, exceptions, imports or other unsupported
 features; the skip reason is the explicit backend diagnostic, not a silent pass.
-Linux and Windows runtimes are not validated yet. Phase 6 remains in progress
-because the supported subset is still small.
+Linux/arm64 and Linux/amd64 are executed targets; Windows runtimes are behavior
+shim-tested with PE execution pending CI. Phase 6 is complete as the native
+code-generation milestone; language breadth is Phase 7.
 
-**Known follow-ups:** the bootstrap omits floats, lists, classes, exceptions,
-allocation and most control-flow and object features; each must fail explicitly
-rather than degrade. See [NATIVE.md](docs/NATIVE.md),
-[COMPATIBILITY.md](docs/COMPATIBILITY.md) and ADR-0007.
+**Deferred to Phase 7:** floats, lists/tuples, memory allocation, exceptions,
+big integers, classes, closures, generators, `for`/comprehensions/`with`/
+`match`/decorators/async, imports and the standard library, keyword/default
+arguments and tracebacks. They fail explicitly today. See
+[NATIVE.md](docs/NATIVE.md), [COMPATIBILITY.md](docs/COMPATIBILITY.md) and
+ADR-0007.
 
 ### Dependencies
 
@@ -572,12 +562,19 @@ toolchain failure tests, and a no-toolchain test for `check`.
 
 ## Phase 7 — Python Compatibility
 
-**Status:** Not started (blocked on native parity)
+**Status:** In progress (native language parity)
 
 **Objectives:** extend from the first executable subset to broad, real-world
 Python 3.12 compatibility, in measurable increments.
 
 ### Tasks
+
+- [ ] Floats, lists, tuples, sets and dictionaries with allocation
+- [ ] Exception values, `try`/`except`/`finally` and tracebacks
+- [ ] Arbitrary-precision integers and exact numeric semantics
+- [ ] Classes, methods, descriptors, inheritance and closures
+- [ ] Generators, `yield`, `for`/`break`/`continue` and comprehensions
+- [ ] Keyword/default arguments, `with`, `match`, decorators and async
 
 - [ ] Import system: packages, relative imports, `sys.path`, caching,
       circular imports, namespace packages

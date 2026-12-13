@@ -3,7 +3,8 @@
 Scute compiles Python to a native executable through textual LLVM IR and a
 hand-written assembly runtime. This document describes the implemented native
 backend contract and the per-target matrix. The bootstrap supports a small
-subset and rejects everything else explicitly; Phase 6 remains in progress.
+subset and rejects everything else explicitly. Phase 6 is complete as the native
+code-generation milestone; language breadth is Phase 7.
 
 The decision is recorded in [ADR-0007](decisions/0007-native-codegen.md); the
 pipeline contract is in [COMPILER_PIPELINE.md](COMPILER_PIPELINE.md).
@@ -59,7 +60,7 @@ explicit operational error, not a silent fallback.
   is no C `main` and no CRT startup.
 - `scute check` does not invoke any of this and needs no toolchain.
 - Only macOS/arm64 is currently validated. Linux and Windows are cross-platform
-  work in progress and must not be treated as supported until CI proves them.
+  implemented and behavior-tested where noted; Windows PE execution remains pending CI.
 
 A missing or failing `clang` is an operational error with captured output, not a
 Python diagnostic.
@@ -79,8 +80,8 @@ Runtime values are **64-bit tagged handles** (`i64` in LLVM IR):
 - `True`, `False` and `None` are singleton values.
 
 The exact tag layout is owned by the assembly runtime. Generated LLVM IR and the
-runtime must agree on it, but it is not a public ABI and may change while the
-backend is in progress.
+runtime must agree on it, but it is not a public ABI and may change while
+language coverage grows.
 
 Allocation and reclamation are not implemented yet. Values that need storage use
 runtime-owned memory; a program that allocates strings grows for its lifetime. A

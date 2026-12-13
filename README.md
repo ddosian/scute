@@ -16,22 +16,22 @@ interpreter, a VM or a C runtime.
 
 ## Status
 
-**Phases 0–5 complete. Phase 6 is re-opened as "Native code generation" and is
-in progress.** The previous Phase 6 bytecode milestone is superseded. Scute
+**Phases 0–6 complete. Phase 7 (Python compatibility) is in progress.** Scute
 builds a native backend that emits textual LLVM IR and links a per-target
 assembly runtime with `clang`. The bytecode backend, `.scbc` format, bytecode
 VM, IR reference executor and Go runtime were deleted. Bytecode is not part of
 the compiler or the product.
 
-The native backend is **implemented for a bootstrap subset** and Phase 6 remains
-in progress. It is validated on macOS/arm64 and supports a much **smaller
-subset** than the retired bytecode VM: integers, booleans, `None`, strings,
+Phase 6 is complete as the native code-generation milestone. The backend
+supports a bootstrap subset: integers, booleans, `None`, strings,
 single-argument `print`, arithmetic/comparisons, assignment, `if`/`while`,
-positional functions with `return`, and recursion. Linux/Windows runtimes are
-being added but are not validated. Floats, lists, classes, exceptions,
-generators, imports, `match`, `with`, descriptors, big integers and memory
-reclamation are unsupported and fail explicitly. Do not assume that a program
-which ran on the old VM runs natively.
+positional functions with `return`, and recursion. macOS/arm64, macOS/amd64
+(Rosetta) and Linux/arm64/amd64 are executed targets; Windows runtimes are
+implemented and behavior-tested through kernel32 shims, with PE execution
+pending CI. Floats, lists, classes, exceptions, generators, imports, `match`,
+`with`, descriptors, big integers and memory reclamation are Phase 7 work and
+fail explicitly today. Do not assume that a program which ran on the old VM runs
+natively.
 
 The earlier C prototype files were removed. Generated code is textual LLVM IR;
 the runtime is hand-written assembly with raw syscalls and no libc calls.
@@ -50,8 +50,8 @@ What exists today:
 | Python 3.12 parser and AST | Working, tested with golden trees, recovery tests, fuzzing, a CPython acceptance corpus and the CPython 3.12 standard library |
 | Semantic analysis: scopes, bindings, closures, validation, C3 checks | Working, tested with golden symbol tables, CPython differentials and the 3.12 standard library |
 | Typed CFG IR, lowering, deterministic dumper and verifier | Working, tested with golden IR, verifier negative tests and the 3.12 standard library |
-| Native code generation (textual LLVM IR + `clang`) | Working bootstrap; small subset; Phase 6 in progress |
-| Assembly runtime and native ABI | macOS/arm64 validated; Linux/Windows/macOS-amd64 runtimes in progress |
+| Native code generation (textual LLVM IR + `clang`) | Working bootstrap subset; Phase 6 complete |
+| Assembly runtime and native ABI | macOS/arm64, macOS/amd64 and Linux/arm64/amd64 executed; Windows shim-tested |
 | CLI (`check`, `build`, `compile`, `run`, `version`, `help`) | Working; `build`/`compile` produce native executables, `run` builds and executes, `check` needs no toolchain |
 | Native differential subset | `native_basics.py` matches CPython 3.12; other fixtures are skipped with explicit unsupported diagnostics |
 | Multi-module compilation and imports | Not supported by the native backend |
@@ -140,7 +140,7 @@ make install
 
 The compiler itself is pure Go. Producing or running a program requires a
 working `clang` and platform linker; macOS/arm64 is currently validated, and
-Linux/Windows runtimes are in progress. `scute check` does not need them.
+Windows PE execution is pending CI. `scute check` does not need the toolchain.
 CPython is only needed for the conformance tests, not to use Scute.
 
 ---

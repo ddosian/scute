@@ -17,7 +17,7 @@ Everything needed to build, test and change Scute.
 
 Scute itself is pure Go. `scute check` needs no native toolchain. Building or
 running a program requires `clang`; macOS/arm64 is the validated target, and
-Linux/Windows runtimes are work in progress. CPython is a test oracle, not part
+Windows PE execution is pending CI; Linux and macOS runtimes are executed. CPython is a test oracle, not part
 of the product.
 
 ---

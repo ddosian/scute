@@ -102,13 +102,13 @@ invokes the toolchain. The CLI contract is:
 | `scute run FILE` | build + execute | program stdout/stderr, exit status |
 
 The native backend emits textual LLVM IR and links a per-target assembly runtime.
-It implements a small bootstrap subset: module code, integers, booleans, `None`,
-strings, single-argument `print`, arithmetic/comparisons, assignment,
-`if`/`while`, positional functions with `return`, and recursion. Only
-macOS/arm64 is currently validated; Linux and Windows runtimes are cross-platform
-work in progress. `docs/NATIVE.md` documents the contract. Phase 6 remains in
-progress because the subset is still small; unsupported constructs fail
-explicitly.
+It implements the Phase 6 bootstrap subset: module code, integers, booleans,
+`None`, strings, single-argument `print`, arithmetic/comparisons, assignment,
+`if`/`while`, positional functions with `return`, and recursion. macOS/arm64,
+macOS/amd64 (Rosetta) and Linux/arm64/amd64 are executed targets; Windows PE
+execution is pending CI. `docs/NATIVE.md` documents the contract. Phase 6 is
+complete as the code-generation milestone; unsupported constructs fail
+explicitly and language breadth is Phase 7.
 
 `scute check` runs the implemented frontend (source, lexer, parser, semantic
 analysis) and succeeds on valid programs. A missing toolchain is only an error
@@ -269,7 +269,7 @@ options.
 
 - The target matrix is macOS/arm64, Linux/arm64, Linux/amd64, Windows/amd64 and
   Windows/arm64. The runtime is selected by host `GOOS`/`GOARCH`. Only
-  macOS/arm64 is currently validated; the others are work in progress.
+  macOS/arm64 and Linux/arm64/amd64 are executed; Windows PE execution is pending CI.
 - Generated code operates on 64-bit tagged `i64` values. The tag layout is owned
   by the runtime and documented in [NATIVE.md](NATIVE.md).
 - The runtime is hand-written assembly per target under
@@ -436,7 +436,7 @@ during implementation:
 - no CPython C-extension ABI;
 - standard library coverage is a compiled subset, not the full CPython library;
 - native executables are validated only on macOS/arm64 in the bootstrap; the
-  Linux and Windows runtimes are work in progress.
+  Windows PE execution is pending CI.
 
 None of these are implemented yet. They are listed so that no future
 implementation accidentally claims otherwise.

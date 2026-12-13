@@ -404,7 +404,7 @@ backend error.
 
 **Package:** the per-target assembly runtime under `internal/native/runtime/`,
 assembled and linked into each executable. Only `darwin_arm64.s` is currently
-validated; Linux and Windows runtimes are work in progress.
+validated and executed; Windows runtimes are behavior shim-tested with PE execution pending CI.
 
 Input: a native executable, program arguments and standard streams.
 
@@ -558,8 +558,8 @@ Planned, not implemented:
 | semantic | `internal/semantic` | Implemented, tested (scopes, closures, metadata, validation, C3, goldens, CPython differentials, 3.12 stdlib) |
 | IR + verifier | `internal/ir` | Implemented, tested (golden dumps, verifier negative tests, stdlib lowering) |
 | optimizer | `internal/optimizer` | Not started |
-| native codegen | `internal/native` | Implemented bootstrap: deterministic LLVM IR, link step, explicit unsupported-feature errors; Phase 6 in progress |
-| assembly runtime | `internal/native/runtime/` | `darwin_arm64.s` implemented and validated; Linux/Windows runtimes in progress |
+| native codegen | `internal/native` | Implemented bootstrap: deterministic LLVM IR, link step, explicit unsupported-feature errors; Phase 6 complete |
+| assembly runtime | `internal/native/runtime/` | Six target runtimes; macOS/Linux executed, Windows shim-tested |
 | driver | `internal/compiler` | Frontend, lowering, verification, `Build` and `Run` wired to the native backend |
 | CLI | `internal/cli` | `check`, `build`, `compile`, `run`, `version`, `help`; native bootstrap path tested |
 | bytecode backend, VM, IR executor, Go runtime | — | Deleted with the native-target decision |
