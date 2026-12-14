@@ -73,9 +73,9 @@ Runtime values are **64-bit tagged handles** (`i64` in LLVM IR):
 
 - a value is a single 64-bit word;
 - the tag distinguishes integer, boolean, `None`, string, float, list and tuple;
-- iterators, ranges, slices, dictionaries, sets and function values are boxed
-  objects with a dedicated kind word, because the three tag bits can only encode
-  tags 0–7;
+- iterators, ranges, slices, dictionaries, sets, function values, user-defined
+  types and instances are boxed objects with a dedicated kind word, because the
+  three tag bits can only encode tags 0–7;
 - there is no `ScuteValue*`, no boxed C struct and no C union;
 - integers are signed 64-bit values in the bootstrap;
 - strings are runtime-owned handles containing a length and bytes; they are
@@ -115,6 +115,13 @@ iterate in insertion order, a deliberate divergence from CPython's hash order.
   not stable for external callers.
 - Star-expanded call arguments (`f(*xs)`, `f(**d)`) are rejected explicitly.
   Calls through function values use the indirect positional convention.
+- `scute_call_value` dispatches function values (kind 14) and user-defined types
+  (kind 15). Calling a type allocates an instance and invokes the class
+  dictionary's `__init__` with the instance prepended; bound methods (kind 17)
+  are P7.06.
+- Class bodies are executed as ordinary generated functions whose `argv[0]` is
+  the class namespace dictionary; `LOAD_NAME`/`STORE_NAME`/`DELETE_NAME` use
+  that dictionary and fall back to module globals.
 - Recursion uses the native stack. There is no Python recursion-limit check yet.
 
 There is no Python frame object, no traceback and no source-line metadata in

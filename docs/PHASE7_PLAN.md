@@ -5,8 +5,9 @@ a single feature: each stage below changes the value model or the calling
 convention, so the order matters. This plan records the intended design and the
 acceptance evidence for each stage. It is a plan, not a claim of completion.
 
-Status: stages 0 and 1, P7.02 (cells and closures) and P7.03 (indirect call
-binding) are implemented; P7.04–P7.34 are not.
+Status: stages 0 and 1, P7.02 (cells and closures), P7.03 (indirect call
+binding), P7.04a (function decorators and class-decorator application) and
+P7.05 (type and instance core) are implemented; P7.04b and P7.06–P7.34 are not.
 
 The assignable package IDs live in `ROADMAP.md` Phase 7. Mapping:
 
@@ -104,6 +105,13 @@ Design:
 6. Operators dispatch through the type's dunder entries with reflected and
    in-place fallbacks; `__index__`, `__int__`, `__float__`, `__bool__`, `__len__`.
 
+Current status (P7.05, done): boxed type and instance kinds, class-body
+namespaces, `BUILD_CLASS`, `__init__`, attribute get/set/delete and the
+one-argument `type()` builtin are implemented. The class namespace carries
+`__name__`, `__qualname__` and `__module__`; a class body may capture enclosing
+cells. Inheritance, metaclasses, bound methods, descriptors and class/instance
+`repr` remain explicit unsupported errors for P7.06–P7.09.
+
 Acceptance:
 
 - `classes.py` and `scoping.py` pass the differential harness.
@@ -188,8 +196,10 @@ Depends on stages 1–5.
   exists.
 - `match`: runtime pattern matching (sequence, mapping, class, OR, guards) using
   the Stage 3 object model.
-- Decorators: function/class/parameterised decorators; correct descriptor
-  behaviour once Stage 3 lands.
+- Decorators: function, class and parameterised decorators, including stateful
+  decorators and decorators that return closures, are implemented (P7.04a).
+  Descriptor-correct class decorators follow the descriptor work (P7.04b,
+  after P7.07).
 
 Acceptance: `context_managers.py`, the `match` fixtures, decorator fixtures.
 

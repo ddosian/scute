@@ -607,13 +607,16 @@ sequence unpacking, string indexing, slicing, string operations, f-strings,
 conversion builtins, core builtins (`sorted`, `sum`, `min`, `max`, `enumerate`,
 `zip`, `reversed`, `abs`, `all`, `any`), built-in list/dict/set/string methods,
 keyword/default arguments (`*args`/`**kwargs` included), `for`/`break`/`continue`,
-list/dict/set comprehensions, `len`, membership, multiple-argument `print` and
-set operators are implemented natively and pass the differential fixtures
+list/dict/set comprehensions, `len`, membership, multiple-argument `print`,
+function decorators, class/instance namespaces, `__init__`, one-argument
+`type()`, attribute get/set/delete and set operators are implemented natively
+and pass the differential fixtures
 `native_lists`, `native_tuples`, `native_dicts`, `native_sets`,
 `native_iteration`, `native_ranges`, `native_comprehensions`,
 `native_dict_comprehensions`, `native_container_repr`, `native_unpacking`,
 `native_string_indexing`, `native_slicing`,
-`native_ordering_union_slices` and `native_function_values`. Container storage now uses a general allocator
+`native_ordering_union_slices`, `native_function_values`,
+`native_decorators` and `native_classes_core`. Container storage now uses a general allocator
 that maps fresh chunks on demand instead of a fixed 32 MiB arena; lexicographic
 list/tuple ordering, dict union, list slice assignment, `range` slicing,
 dict/set size-change checks during iteration and recursive-container
@@ -622,14 +625,17 @@ first-class for simple positional signatures: they can be stored, passed,
 returned and called indirectly, which makes simple decorators work. Closures,
 heap cells and `nonlocal` are implemented (P7.02), including late-bound lambdas
 and nested closures. Indirect calls now use generated per-function binders and
-support keywords, keyword-only parameters, `*args` and `**kwargs` (P7.03). Container
-methods and ordering, dict union and slice assignment are now covered; non-empty
-f-string format specs and `%` formatting, classes, exceptions, generators,
-imports and the remaining tasks are still open. Sets iterate in insertion order
-rather than CPython hash order (`docs/COMPATIBILITY.md`).
+support keywords, keyword-only parameters, `*args` and `**kwargs` (P7.03). Function
+decorators are covered end to end (P7.04a), and classes now provide a type and
+instance core with namespaces, `__init__`, attribute access and `type()`
+(P7.05). Container methods and ordering, dict union and slice assignment are now
+covered; bound methods, descriptors, inheritance, non-empty f-string format
+specs and `%` formatting, exceptions, generators, imports and the remaining
+tasks are still open. Sets iterate in insertion order rather than CPython hash
+order (`docs/COMPATIBILITY.md`).
 
-The remaining work is split into assignable packages **P7.02–P7.34** below; the
-design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
+The remaining work is split into assignable packages **P7.04b and P7.06–P7.34**
+below; the design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 ### Work packages
 
@@ -679,31 +685,47 @@ design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       `TestNativeIndirectStarArgs`, `native_function_values.py`. The binder is
       described in [ADR-0011](docs/decisions/0011-indirect-call-binders.md).
 
-- [ ] **P7.04 — Decorators at full fidelity**
+- [x] **P7.04a — Function decorators and class-decorator application**
       Owner: Codegen.
-      Area: `internal/native` call emission; `internal/compiler` only if lowering
-      changes.
+      Area: `internal/native` call emission and indirect binding;
+      `internal/compiler` only if lowering changes.
       Depends: P7.03.
       Deliverable: function, class and parameterised decorators applied in
-      reverse order; decorators that return closures; descriptor-correct class
-      decorators.
+      reverse order; decorators that return closures; stateful decorators;
+      class decorators that mutate or replace the class value.
       Done when: decorator fixtures match CPython, including stateful
       decorators.
+      Evidence: `decorators_runtime_test.go`, `native_decorators.py` and the
+      class-decorator cases in `class_runtime_test.go`/`native_classes_core.py`.
+      Positional-only parameters now bind correctly through indirect calls,
+      which decorated functions require.
+
+- [ ] **P7.04b — Descriptor-correct class decorators**
+      Owner: Codegen.
+      Depends: P7.07.
+      Deliverable: class decorators that return descriptors or proxies and
+      interact correctly with method and property binding.
+      Done when: descriptor-aware decorator fixtures match CPython.
 
 ---
 
 #### Object model: classes, attributes and protocols
 
-- [ ] **P7.05 — Type and instance core**
+- [x] **P7.05 — Type and instance core**
       Owner: Codegen; Runtime review.
-      Area: new `internal/native/object_ir.go`, `emit.go` dispatch,
-      `internal/native/container_ir.go` helper chain.
+      Area: new `internal/native/object_ir.go` and `class_emit.go`,
+      `emit.go` dispatch, `internal/native/container_ir.go` helper chain.
       Depends: P7.03.
       Deliverable: boxed type and instance kinds; class bodies populate a
       namespace; `BUILD_CLASS` creates a type; instance and class dictionaries;
       `__init__`; attribute get/set/delete on instances; `type()`.
       Done when: a class with `__init__`, class attributes and instance
       attributes matches CPython.
+      Evidence: `class_runtime_test.go` and `native_classes_core.py`. Class
+      bodies capture enclosing cells, `__init__` uses the full binder, and
+      class/instance dictionaries grow through the shared dict helpers.
+      Inheritance, metaclasses, bound methods, descriptors and class/instance
+      `repr` stay explicit unsupported errors (P7.06–P7.09).
 
 - [ ] **P7.06 — Methods and bound methods**
       Owner: Codegen.
@@ -959,14 +981,14 @@ design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 ### Suggested parallel lanes
 
-P7.00–P7.03 are done, so the current frontier is P7.05 (object model),
-P7.20 (generators), P7.25 (big integers), P7.28 (imports) and the small
-P7.04 function-decorator slice. Those five can start now in separate
-worktrees.
+P7.00–P7.05 are done, including the P7.04a function/class-decorator slice, so
+the current frontier is P7.06 (methods and bound methods), P7.12 (exception
+values), P7.20 (generators), P7.25 (big integers) and P7.28 (imports). Those
+five can start now in separate worktrees.
 
 Sequential because they change the same value/call model:
 
-- P7.05 → P7.06 → P7.07 → P7.08 → P7.09
+- P7.06 → P7.07 → P7.08 → P7.09 (P7.05 is done)
 - P7.12 → P7.13 → P7.14 → P7.15 → P7.16 → P7.17
 - P7.20 → P7.21 → P7.22 (P7.21 also needs P7.17)
 - P7.23 → P7.24 (P7.23 also needs P7.17)
@@ -975,16 +997,17 @@ Sequential because they change the same value/call model:
 
 Can run concurrently with those chains once their own dependencies are green:
 
-- **[parallel]** P7.04 function decorators now; class decorators after P7.06.
-- **[parallel]** P7.20 generators with P7.05–P7.11 (P7.02 is done).
+- **[parallel]** P7.04a is done; P7.04b descriptor-correct class decorators
+  follows P7.07.
+- **[parallel]** P7.20 generators with P7.06–P7.11 (P7.02 is done).
 - **[parallel]** P7.25 big integers with the object model.
 - **[parallel]** P7.28 imports with the object model (P7.03 is done).
 - **[parallel]** P7.10 operators with P7.08/P7.09 once P7.06 is green.
 - **[parallel]** P7.11 introspection with P7.08/P7.09 once P7.07 is green.
 - **[parallel]** P7.18/P7.19 with P7.16 once P7.15 and P7.07 are green.
-- **[parallel]** P7.12 built-in exception values/raise can start as a design
-  spike now; custom exception classes wait for P7.05, and the error channel
-  (P7.13) is the serialisation point for P7.14–P7.17.
+- **[parallel]** P7.12 built-in exception values/raise can start now (P7.05 is
+  green); custom exception classes need the type core that P7.05 provides, and
+  the error channel (P7.13) is the serialisation point for P7.14–P7.17.
 - **[parallel]** P7.33 fixtures may be written ahead of a package, but the
   golden is merged only with the implementation.
 
