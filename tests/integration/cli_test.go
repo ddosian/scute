@@ -253,7 +253,7 @@ func TestBinaryReportsEncodingDiagnostics(t *testing.T) {
 	}
 }
 
-func TestBinaryRejectsUnsupportedNativeFeature(t *testing.T) {
+func TestBinaryRejectsUnavailableModule(t *testing.T) {
 	dir := t.TempDir()
 	main := filepath.Join(dir, "main.py")
 	if err := os.WriteFile(main, []byte("import math\nprint(math.pi)\n"), 0o644); err != nil {
@@ -263,7 +263,27 @@ func TestBinaryRejectsUnsupportedNativeFeature(t *testing.T) {
 	if exit != 1 {
 		t.Errorf("exit = %d, want 1", exit)
 	}
-	if !strings.Contains(stderr, "not supported") {
-		t.Errorf("stderr = %q, want an explicit native-backend diagnostic", stderr)
+	for _, want := range []string{"error[IMP001]", "cannot find local module"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr missing %q:\n%s", want, stderr)
+		}
+	}
+}
+
+func TestBinaryRunsLocalModuleImports(t *testing.T) {
+	dir := t.TempDir()
+	main := filepath.Join(dir, "main.py")
+	if err := os.WriteFile(main, []byte("import helper\nfrom helper import add\nprint(helper.VALUE)\nprint(add(2, 3))\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "helper.py"), []byte("print('helper init')\nVALUE = 42\n\ndef add(a, b):\n    return a + b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, exit := runCLI(t, "", "run", main)
+	if exit != 0 {
+		t.Fatalf("exit = %d, stderr = %s", exit, stderr)
+	}
+	if want := "helper init\n42\n5\n"; stdout != want {
+		t.Errorf("stdout = %q, want %q", stdout, want)
 	}
 }

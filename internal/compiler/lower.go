@@ -18,43 +18,25 @@ func (e loweringFailure) Error() string { return "lowering: " + string(e) }
 // lowerProgram lowers a semantically analysed module into verified-ready IR.
 // Lowering failures are compiler bugs: they are returned as operational errors,
 // never as user diagnostics.
-func lowerProgram(file *source.File, mod *ast.Module, info *semantic.Info) (prog *ir.Program, err error) {
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			if failure, ok := recovered.(loweringFailure); ok {
-				prog = nil
-				err = failure
-				return
-			}
-			panic(recovered)
-		}
-	}()
-	l := &lowerer{
-		file:       file,
-		info:       info,
-		prog:       &ir.Program{},
-		units:      make(map[ast.Node]*ir.Function),
-		slots:      make(map[*semantic.Scope]*scopeSlots),
-		nextValue:  1,
-		nextSlot:   1,
-		nextBlock:  1,
-		nextFunc:   1,
-		nextRegion: 1,
-	}
-	module := l.newUnit(nil, ir.ModuleUnit, "<module>", "<module>", mod.Span(), info.Module, nil, false)
-	l.prog.Module = module
-	ctx := l.unitContextWithEntry(module, info.Module)
-	l.lowerStmts(ctx, mod.Body)
-	if ctx.block != nil {
-		l.terminateReturn(ctx, nil)
-	}
-	return l.prog, nil
+func lowerProgram(file *source.File, mod *ast.Module, info *semantic.Info) (*ir.Program, error) {
+	globals := moduleGlobalsForAST(info, mod, nil)
+	return lowerProgramModules([]moduleSource{{
+		name:    "__main__",
+		file:    file,
+		mod:     mod,
+		info:    info,
+		globals: globals,
+		exports: moduleExports(globals),
+	}})
 }
 
 type lowerer struct {
 	file *source.File
 	info *semantic.Info
 	prog *ir.Program
+
+	moduleName    string
+	moduleGlobals map[string]bool
 
 	units map[ast.Node]*ir.Function
 	slots map[*semantic.Scope]*scopeSlots
@@ -378,7 +360,7 @@ func (l *lowerer) loadName(ctx *lowerContext, name *ast.Name) *ir.Value {
 
 func (l *lowerer) loadGlobal(ctx *lowerContext, name string, span source.Range) *ir.Value {
 	instr := l.emit(ctx, ir.OpLoadGlobal, span)
-	instr.Name = name
+	instr.Name = l.globalKey(name)
 	return l.resultFor(instr, ir.DynType)
 }
 
@@ -517,19 +499,16 @@ func (l *lowerer) storeByName(ctx *lowerContext, name string, value *ir.Value, s
 func (l *lowerer) deleteName(ctx *lowerContext, name *ast.Name) {
 	occ := l.info.Names[name]
 	if occ == nil {
-		instr := l.emit(ctx, ir.OpDeleteGlobal, name.Span())
-		instr.Name = name.ID
+		l.deleteGlobal(ctx, name.ID, name.Span())
 		return
 	}
 	ss := l.slots[occ.Scope]
 	if occ.Binding != nil && occ.Binding.Kind == semantic.TypeParamBinding {
-		instr := l.emit(ctx, ir.OpDeleteGlobal, name.Span())
-		instr.Name = name.ID
+		l.deleteGlobal(ctx, name.ID, name.Span())
 		return
 	}
 	if ss == nil {
-		instr := l.emit(ctx, ir.OpDeleteGlobal, name.Span())
-		instr.Name = name.ID
+		l.deleteGlobal(ctx, name.ID, name.Span())
 		return
 	}
 	switch occ.Resolution {
@@ -552,8 +531,7 @@ func (l *lowerer) deleteName(ctx *lowerContext, name *ast.Name) {
 		instr.Name = name.ID
 	case semantic.FreeResolution:
 		if occ.Binding != nil && occ.Binding.Kind == semantic.TypeParamBinding {
-			instr := l.emit(ctx, ir.OpDeleteGlobal, name.Span())
-			instr.Name = name.ID
+			l.deleteGlobal(ctx, name.ID, name.Span())
 			return
 		}
 		slot := ss.free[name.ID]
@@ -563,8 +541,7 @@ func (l *lowerer) deleteName(ctx *lowerContext, name *ast.Name) {
 		instr := l.emit(ctx, ir.OpDeleteFree, name.Span())
 		instr.Slot = slot
 	case semantic.GlobalResolution:
-		instr := l.emit(ctx, ir.OpDeleteGlobal, name.Span())
-		instr.Name = name.ID
+		l.deleteGlobal(ctx, name.ID, name.Span())
 	}
 }
 
@@ -588,6 +565,11 @@ func (l *lowerer) storeFree(ctx *lowerContext, slot *ir.Slot, value *ir.Value, s
 
 func (l *lowerer) storeGlobal(ctx *lowerContext, name string, value *ir.Value, span source.Range) {
 	instr := l.emit(ctx, ir.OpStoreGlobal, span)
-	instr.Name = name
+	instr.Name = l.globalKey(name)
 	instr.Args = []*ir.Value{value}
+}
+
+func (l *lowerer) deleteGlobal(ctx *lowerContext, name string, span source.Range) {
+	instr := l.emit(ctx, ir.OpDeleteGlobal, span)
+	instr.Name = l.globalKey(name)
 }

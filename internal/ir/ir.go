@@ -243,9 +243,38 @@ func (f *Function) SlotByID(id int) *Slot {
 }
 
 // Program is one verified compilation unit.
+//
+// Module is the entry module (the script named __main__ at runtime). Modules
+// lists every compiled module in the artifact, including the entry module, and
+// carries the metadata the backend needs to build module objects for imports.
 type Program struct {
 	Module    *Function
+	Modules   []ModuleInfo
 	Functions []*Function
+}
+
+// ModuleInfo describes one Python module compiled into a program.
+type ModuleInfo struct {
+	// Name is the import name. The entry module is "__main__".
+	Name string
+	// Function is the module-top-level unit that executes the module body.
+	Function *Function
+	// Exports lists the module-level names in deterministic order. The backend
+	// uses it to populate module objects and to expand from-import *.
+	Exports []string
+}
+
+// ModuleGlobalName returns the IR global name that holds name in module.
+//
+// Global slots are flat in the native backend, so imported modules namespace
+// their globals to avoid collisions. The entry module keeps bare names, which
+// preserves the IR shape of single-file programs and keeps diagnostics and
+// dumps familiar.
+func ModuleGlobalName(module, name string) string {
+	if module == "" || module == "__main__" {
+		return name
+	}
+	return module + "." + name
 }
 
 // Literal is a typed constant payload. Raw keeps the source spelling until

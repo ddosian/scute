@@ -63,14 +63,55 @@ func Verify(p *Program) error {
 	if p.Module.Kind != ModuleUnit || p.Module.Parent != nil {
 		return &VerifyError{Function: p.Module, Message: "module unit has the wrong kind or parent"}
 	}
+	moduleFunctions := make(map[*Function]bool, len(p.Modules))
+	moduleNames := make(map[string]bool, len(p.Modules))
+	hasEntry := false
+	for i := range p.Modules {
+		info := &p.Modules[i]
+		if info.Name == "" {
+			return &VerifyError{Message: "module info has no name"}
+		}
+		if moduleNames[info.Name] {
+			return &VerifyError{Function: info.Function, Message: "duplicate module name " + info.Name}
+		}
+		moduleNames[info.Name] = true
+		if info.Function == nil {
+			return &VerifyError{Message: "module info " + info.Name + " has no function"}
+		}
+		if info.Function.Kind != ModuleUnit || info.Function.Parent != nil {
+			return &VerifyError{Function: info.Function, Message: "module info function has the wrong kind or parent"}
+		}
+		if !functionSet[info.Function] {
+			return &VerifyError{Function: info.Function, Message: "module info function is not in the function list"}
+		}
+		if moduleFunctions[info.Function] {
+			return &VerifyError{Function: info.Function, Message: "module function listed twice"}
+		}
+		moduleFunctions[info.Function] = true
+		if info.Function == p.Module {
+			hasEntry = true
+		}
+		for j, name := range info.Exports {
+			if name == "" {
+				return &VerifyError{Function: info.Function, Message: "module export has an empty name"}
+			}
+			if j > 0 && info.Exports[j-1] >= name {
+				return &VerifyError{Function: info.Function, Message: "module exports are not sorted and unique"}
+			}
+		}
+	}
+	if len(p.Modules) > 0 && !hasEntry {
+		return &VerifyError{Function: p.Module, Message: "entry module is missing from the module list"}
+	}
 	for _, fn := range p.Functions {
-		if fn != p.Module {
-			if fn.Parent == nil || !functionSet[fn.Parent] {
-				return &VerifyError{Function: fn, Message: "parent function is missing"}
-			}
-			if fn.Kind == ModuleUnit {
-				return &VerifyError{Function: fn, Message: "nested module unit"}
-			}
+		if fn == p.Module || moduleFunctions[fn] {
+			continue
+		}
+		if fn.Parent == nil || !functionSet[fn.Parent] {
+			return &VerifyError{Function: fn, Message: "parent function is missing"}
+		}
+		if fn.Kind == ModuleUnit {
+			return &VerifyError{Function: fn, Message: "nested module unit"}
 		}
 	}
 

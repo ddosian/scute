@@ -34,7 +34,20 @@ func (e *emitter) emitTypeSupport(m containerMessages) {
 	initKey := e.str("__init__")
 	typeName := e.str("type")
 
-	fmt.Fprintf(&e.out, `define internal i64 @scute_type_new(i64 %%name, i64 %%bases, i64 %%dict) {
+	fmt.Fprintf(&e.out, `; scute_module_new builds a module object: [kind][name][dict].
+define internal i64 @scute_module_new(i64 %%name, i64 %%dict) {
+entry:
+  %%ptr = call ptr @scute_alloc_words(i64 3)
+  store i64 %d, ptr %%ptr
+  %%namep = getelementptr i64, ptr %%ptr, i64 1
+  store i64 %%name, ptr %%namep
+  %%dictp = getelementptr i64, ptr %%ptr, i64 2
+  store i64 %%dict, ptr %%dictp
+  %%addr = ptrtoint ptr %%ptr to i64
+  ret i64 %%addr
+}
+
+define internal i64 @scute_type_new(i64 %%name, i64 %%bases, i64 %%dict) {
 entry:
   %%ptr = call ptr @scute_alloc_words(i64 4)
   store i64 %d, ptr %%ptr
@@ -115,7 +128,20 @@ checkgen:
   br i1 %%isgen, label %%gen_attr, label %%checkexc
 checkexc:
   %%isexc = icmp eq i64 %%kind, %d
-  br i1 %%isexc, label %%exception_attr, label %%bad
+  br i1 %%isexc, label %%exception_attr, label %%checkmodule
+checkmodule:
+  %%ismodule = icmp eq i64 %%kind, %d
+  br i1 %%ismodule, label %%module_lookup, label %%bad
+module_lookup:
+  %%mdp = getelementptr i64, ptr %%ptr, i64 2
+  %%mdict = load i64, ptr %%mdp
+  %%mlive = call i64 @scute_resolve_boxed(i64 %%mdict)
+  %%midx = call i64 @scute_dict_find_index(i64 %%mlive, i64 %%key)
+  %%mmissing = icmp slt i64 %%midx, 0
+  br i1 %%mmissing, label %%missing_attr, label %%module_found
+module_found:
+  %%mvalue = call i64 @scute_dict_get(i64 %%mlive, i64 %%key)
+  ret i64 %%mvalue
 exception_attr:
   %%erolep = getelementptr i64, ptr %%ptr, i64 1
   %%erole = load i64, ptr %%erolep
@@ -354,9 +380,10 @@ unsupported:
   call void @scute_rt_error(ptr %s)
   unreachable
 }
-`, containerKindType, containerKindInstance,
+`, containerKindModule,
+		containerKindType, containerKindInstance,
 		containerKindType, tagNone, m.notAType,
-		containerKindInstance, containerKindType, containerKindGenerator, containerKindException,
+		containerKindInstance, containerKindType, containerKindGenerator, containerKindException, containerKindModule,
 		e.str(exceptionArgsName), tagStr, containerKindFunc, m.attrMissing, m.genAttr, m.attrMissing,
 		containerKindInstance, containerKindType, m.attrTarget,
 		containerKindInstance, containerKindType, m.attrMissing, m.attrTarget,

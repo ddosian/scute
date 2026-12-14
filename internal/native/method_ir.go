@@ -175,7 +175,7 @@ func (e *emitter) loadAttr(instr *ir.Instruction) error {
 		return fmt.Errorf("native: LOAD_ATTR has no result")
 	}
 	name := instr.Name
-	if !nativeMethod(name) {
+	if !nativeMethod(name) || e.moduleValues[instr.Args[0].ID] {
 		return e.loadObjectAttr(instr)
 	}
 	result := instr.Results[0]

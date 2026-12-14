@@ -13,7 +13,7 @@ import (
 // DELETE_NAME operate on it, and LOAD_NAME falls back to the module globals
 // (and then to a builtin) when the namespace does not contain the name.
 
-func (e *emitter) loadGlobal(instr *ir.Instruction) error {
+func (e *emitter) loadGlobal(fn *ir.Function, instr *ir.Instruction) error {
 	if target, ok := e.globalFunc[instr.Name]; ok {
 		if len(instr.Results) > 0 && instr.Results[0] != nil {
 			e.valueFunc[instr.Results[0].ID] = target
@@ -21,7 +21,7 @@ func (e *emitter) loadGlobal(instr *ir.Instruction) error {
 		e.assign(instr, fmt.Sprintf("load i64, ptr %s", e.global(instr.Name)))
 		return nil
 	}
-	if nativeBuiltin(instr.Name) && !e.shadowed[instr.Name] {
+	if nativeBuiltin(instr.Name) && !e.builtinShadowed(fn, instr.Name) {
 		if len(instr.Results) > 0 && instr.Results[0] != nil {
 			e.builtin[instr.Results[0].ID] = instr.Name
 		}
@@ -34,6 +34,13 @@ func (e *emitter) loadGlobal(instr *ir.Instruction) error {
 	}
 	e.assign(instr, fmt.Sprintf("load i64, ptr %s", e.global(instr.Name)))
 	return nil
+}
+
+// builtinShadowed reports whether the current module binds name as a global.
+// Builtins are per-module: a shadow in one module must not disable them in
+// another.
+func (e *emitter) builtinShadowed(fn *ir.Function, name string) bool {
+	return e.shadowed[ir.ModuleGlobalName(e.moduleNameOf(fn), name)]
 }
 
 func (e *emitter) storeGlobal(instr *ir.Instruction) error {
@@ -56,7 +63,7 @@ func (e *emitter) classNamespace() string {
 	return namespace
 }
 
-func (e *emitter) classLoadName(instr *ir.Instruction) error {
+func (e *emitter) classLoadName(fn *ir.Function, instr *ir.Instruction) error {
 	if instr.Name == "" {
 		return fmt.Errorf("native: LOAD_NAME has no name")
 	}
@@ -75,7 +82,7 @@ func (e *emitter) classLoadName(instr *ir.Instruction) error {
 	e.line("  %s = call i64 @scute_dict_get(i64 %s, i64 %s)", localValue, namespace, key)
 	e.line("  br label %%%s", done)
 	e.line("%s:", global)
-	globalValue := e.loadGlobalFallback(instr)
+	globalValue := e.loadGlobalFallback(fn, instr)
 	e.line("  br label %%%s", done)
 	e.line("%s:", done)
 	e.assign(instr, fmt.Sprintf("phi i64 [ %s, %%%s ], [ %s, %%%s ]", localValue, local, globalValue, global))
@@ -84,16 +91,17 @@ func (e *emitter) classLoadName(instr *ir.Instruction) error {
 
 // loadGlobalFallback emits the global/builtin arm of a class-body LOAD_NAME and
 // records callee metadata on the instruction result.
-func (e *emitter) loadGlobalFallback(instr *ir.Instruction) string {
-	if target, ok := e.globalFunc[instr.Name]; ok {
+func (e *emitter) loadGlobalFallback(fn *ir.Function, instr *ir.Instruction) string {
+	name := ir.ModuleGlobalName(e.moduleNameOf(fn), instr.Name)
+	if target, ok := e.globalFunc[name]; ok {
 		if len(instr.Results) > 0 && instr.Results[0] != nil {
 			e.valueFunc[instr.Results[0].ID] = target
 		}
 		value := e.temp()
-		e.line("  %s = load i64, ptr %s", value, e.global(instr.Name))
+		e.line("  %s = load i64, ptr %s", value, e.global(name))
 		return value
 	}
-	if nativeBuiltin(instr.Name) && !e.shadowed[instr.Name] {
+	if nativeBuiltin(instr.Name) && !e.builtinShadowed(fn, instr.Name) {
 		if len(instr.Results) > 0 && instr.Results[0] != nil {
 			e.builtin[instr.Results[0].ID] = instr.Name
 		}
@@ -103,7 +111,7 @@ func (e *emitter) loadGlobalFallback(instr *ir.Instruction) string {
 		return "0"
 	}
 	value := e.temp()
-	e.line("  %s = load i64, ptr %s", value, e.global(instr.Name))
+	e.line("  %s = load i64, ptr %s", value, e.global(name))
 	return value
 }
 
@@ -175,7 +183,11 @@ func (e *emitter) buildClass(fn *ir.Function, instr *ir.Instruction) error {
 	name := e.taggedString(instr.Name)
 	namespace := e.temp()
 	e.line("  %s = call i64 @scute_dict_new(i64 0)", namespace)
-	module := e.taggedString("__main__")
+	moduleName := e.moduleNameOf(fn)
+	if moduleName == "" {
+		moduleName = "__main__"
+	}
+	module := e.taggedString(moduleName)
 	for _, entry := range []struct {
 		key   string
 		value string

@@ -57,6 +57,10 @@ type Options struct {
 	// is enabled by default; this flag exists for differential tests and for
 	// inspecting unoptimised IR.
 	DisableOptimization bool
+	// SearchPaths lists additional directories searched for imported local
+	// modules after the main source file's directory. The CLI does not expose
+	// a sys.path flag yet; callers that need more roots can set it directly.
+	SearchPaths []string
 }
 
 // Result carries everything the driver produced.
@@ -144,7 +148,13 @@ func (d *Driver) Compile(ctx context.Context, opts Options) (Result, error) {
 	if err != nil || res.HasErrors() {
 		return res, err
 	}
-	if err := d.lower(ctx, opts, &res); err != nil {
+	units, importDiags, err := d.loadModuleGraph(ctx, opts, res)
+	res.Diagnostics = append(res.Diagnostics, importDiags...)
+	diagnostics.Sort(res.Diagnostics)
+	if err != nil || res.HasErrors() {
+		return res, err
+	}
+	if err := d.lower(ctx, opts, &res, moduleSources(units)); err != nil {
 		return res, err
 	}
 	return res, nil
@@ -196,11 +206,11 @@ func (d *Driver) Run(ctx context.Context, opts Options, stdin io.Reader, stdout,
 }
 
 // lower lowers the frontend result to IR, optimises it and verifies the result.
-func (d *Driver) lower(ctx context.Context, opts Options, res *Result) error {
+func (d *Driver) lower(ctx context.Context, opts Options, res *Result, modules []moduleSource) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	program, err := lowerProgram(res.File, res.AST, res.Semantic)
+	program, err := lowerProgramModules(modules)
 	if err != nil {
 		return fmt.Errorf("internal compiler error: %w", err)
 	}

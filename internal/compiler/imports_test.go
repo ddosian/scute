@@ -2,27 +2,153 @@ package compiler_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/ddosian/scute/internal/compiler"
+	"github.com/ddosian/scute/internal/ir"
 )
 
-func TestNativeBackendRejectsImportsExplicitly(t *testing.T) {
-	t.Parallel()
-	d := compiler.New()
-	res, err := d.Build(context.Background(), compiler.Options{
-		Filename: "main.py",
-		Source:   []byte("import math\nprint(math.pi)\n"),
-	}, filepath.Join(t.TempDir(), "main"))
-	if err == nil {
-		t.Fatal("Build accepted an import the native backend does not support")
+func writeModule(t *testing.T, dir, name, source string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(err.Error(), "not supported") {
-		t.Errorf("error = %v, want an explicit backend diagnostic", err)
+	return path
+}
+
+func compileInDir(t *testing.T, dir, mainSource string) (compiler.Result, error) {
+	t.Helper()
+	return compiler.New().Compile(context.Background(), compiler.Options{
+		Filename: filepath.Join(dir, "main.py"),
+		Source:   []byte(mainSource),
+	})
+}
+
+func TestMissingLocalModuleIsDiagnosed(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	res, err := compileInDir(t, dir, "import math\nprint(math.pi)\n")
+	if err != nil {
+		t.Fatalf("Compile returned an operational error: %v", err)
+	}
+	if !res.HasErrors() {
+		t.Fatal("Compile accepted an import of a module that is not on the local path")
+	}
+	if len(res.Diagnostics) != 1 {
+		t.Fatalf("diagnostics = %+v, want one IMP001", res.Diagnostics)
+	}
+	got := res.Diagnostics[0]
+	if got.Code != compiler.CodeModuleNotFound {
+		t.Errorf("code = %s, want %s", got.Code, compiler.CodeModuleNotFound)
+	}
+	if !strings.Contains(got.Message, `cannot find local module "math"`) {
+		t.Errorf("message = %q, want an explicit missing-module diagnostic", got.Message)
+	}
+	if res.IR != nil {
+		t.Error("Compile lowered a program with an unresolved import")
+	}
+}
+
+func TestLocalModulesAreCompiledIntoOneProgram(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeModule(t, dir, "helper.py", "VALUE = 42\n\ndef add(a, b):\n    return a + b\n")
+	res, err := compileInDir(t, dir, "import helper\nfrom helper import add, VALUE\nprint(helper.VALUE, add(VALUE, 8))\n")
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	if res.HasErrors() {
+		t.Fatalf("diagnostics: %+v", res.Diagnostics)
 	}
 	if res.IR == nil {
-		t.Error("Build did not retain the verified IR")
+		t.Fatal("Compile returned no IR")
 	}
+	if len(res.IR.Modules) != 2 {
+		t.Fatalf("modules = %d, want entry plus helper", len(res.IR.Modules))
+	}
+	if res.IR.Modules[0].Name != "__main__" || res.IR.Modules[0].Function != res.IR.Module {
+		t.Errorf("entry module info = %+v", res.IR.Modules[0])
+	}
+	helper := res.IR.Modules[1]
+	if helper.Name != "helper" {
+		t.Fatalf("module name = %q, want helper", helper.Name)
+	}
+	if helper.Function == nil || helper.Function.Kind != ir.ModuleUnit || helper.Function.Parent != nil {
+		t.Errorf("helper function = %+v, want a top-level module unit", helper.Function)
+	}
+	for _, name := range []string{"VALUE", "add"} {
+		if !contains(helper.Exports, name) {
+			t.Errorf("exports %v do not contain %q", helper.Exports, name)
+		}
+	}
+}
+
+func TestCircularLocalImportIsDiagnosed(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeModule(t, dir, "a.py", "import b\nA = 1\n")
+	writeModule(t, dir, "b.py", "import a\nB = 2\n")
+	res, err := compileInDir(t, dir, "import a\nprint(a.A)\n")
+	if err != nil {
+		t.Fatalf("Compile returned an operational error: %v", err)
+	}
+	if !res.HasErrors() {
+		t.Fatal("Compile accepted a circular import")
+	}
+	found := false
+	for _, diag := range res.Diagnostics {
+		if diag.Code == compiler.CodeCircularImport && strings.Contains(diag.Message, "circular import detected") {
+			found = true
+			if !strings.Contains(diag.Message, "a -> b -> a") {
+				t.Errorf("message = %q, want the cycle chain", diag.Message)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("diagnostics = %+v, want IMP002", res.Diagnostics)
+	}
+}
+
+func TestMissingImportedNameIsDiagnosed(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeModule(t, dir, "helper.py", "VALUE = 1\n")
+	res, err := compileInDir(t, dir, "from helper import absent\n")
+	if err != nil {
+		t.Fatalf("Compile returned an operational error: %v", err)
+	}
+	if !res.HasErrors() {
+		t.Fatal("Compile accepted a from-import of a name the module does not define")
+	}
+	if res.Diagnostics[0].Code != compiler.CodeImportNameNotFound {
+		t.Fatalf("diagnostics = %+v, want IMP004", res.Diagnostics)
+	}
+}
+
+func TestDottedImportIsReservedForPackages(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	res, err := compileInDir(t, dir, "import pkg.sub\n")
+	if err != nil {
+		t.Fatalf("Compile returned an operational error: %v", err)
+	}
+	if !res.HasErrors() {
+		t.Fatal("Compile accepted a submodule import that P7.29 owns")
+	}
+	if res.Diagnostics[0].Code != compiler.CodeImportUnsupported {
+		t.Fatalf("diagnostics = %+v, want IMP003", res.Diagnostics)
+	}
+}
+
+func contains(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }

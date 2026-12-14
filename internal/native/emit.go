@@ -25,28 +25,33 @@ const (
 )
 
 type emitter struct {
-	program     *ir.Program
-	out         strings.Builder
-	strings     map[string]string
-	stringList  []string
-	globals     map[string]string
-	globalList  []string
-	nextTemp    int
-	nextLabel   int
-	valueFunc   map[int]*ir.Function
-	globalFunc  map[string]*ir.Function
-	defaults    map[*ir.Function]*functionDefaults
-	builtin     map[int]string
-	shadowed    map[string]bool
-	appendCells map[int]string
-	unpackNames map[unpackShape]string
-	unpackList  []unpackShape
-	zipNames    map[int]string
-	zipList     []int
-	methods     map[int]methodBinding
-	uses        map[int]*valueUse
-	classAttrs  map[string]bool
-	msgs        containerMessages
+	program       *ir.Program
+	out           strings.Builder
+	strings       map[string]string
+	stringList    []string
+	globals       map[string]string
+	globalList    []string
+	nextTemp      int
+	nextLabel     int
+	valueFunc     map[int]*ir.Function
+	globalFunc    map[string]*ir.Function
+	defaults      map[*ir.Function]*functionDefaults
+	builtin       map[int]string
+	shadowed      map[string]bool
+	appendCells   map[int]string
+	unpackNames   map[unpackShape]string
+	unpackList    []unpackShape
+	zipNames      map[int]string
+	zipList       []int
+	methods       map[int]methodBinding
+	uses          map[int]*valueUse
+	classAttrs    map[string]bool
+	msgs          containerMessages
+	moduleNames   map[*ir.Function]string
+	modules       map[string]*ir.ModuleInfo
+	moduleValues  map[int]bool
+	moduleSlots   map[*ir.Slot]bool
+	moduleGlobals map[string]bool
 
 	// genFrame and genSpill switch value storage to the generator heap frame
 	// while a generator resume body is being emitted.
@@ -59,22 +64,33 @@ func emit(program *ir.Program) (string, error) {
 		return "", fmt.Errorf("native: program has no module")
 	}
 	e := &emitter{
-		program:     program,
-		strings:     make(map[string]string),
-		globals:     make(map[string]string),
-		valueFunc:   make(map[int]*ir.Function),
-		globalFunc:  make(map[string]*ir.Function),
-		defaults:    make(map[*ir.Function]*functionDefaults),
-		builtin:     make(map[int]string),
-		shadowed:    make(map[string]bool),
-		appendCells: make(map[int]string),
-		unpackNames: make(map[unpackShape]string),
-		zipNames:    make(map[int]string),
-		methods:     make(map[int]methodBinding),
-		uses:        make(map[int]*valueUse),
-		classAttrs:  make(map[string]bool),
+		program:       program,
+		strings:       make(map[string]string),
+		globals:       make(map[string]string),
+		valueFunc:     make(map[int]*ir.Function),
+		globalFunc:    make(map[string]*ir.Function),
+		defaults:      make(map[*ir.Function]*functionDefaults),
+		builtin:       make(map[int]string),
+		shadowed:      make(map[string]bool),
+		appendCells:   make(map[int]string),
+		unpackNames:   make(map[unpackShape]string),
+		zipNames:      make(map[int]string),
+		methods:       make(map[int]methodBinding),
+		uses:          make(map[int]*valueUse),
+		classAttrs:    make(map[string]bool),
+		moduleNames:   make(map[*ir.Function]string),
+		modules:       make(map[string]*ir.ModuleInfo),
+		moduleValues:  make(map[int]bool),
+		moduleSlots:   make(map[*ir.Slot]bool),
+		moduleGlobals: make(map[string]bool),
+	}
+	for i := range program.Modules {
+		info := &program.Modules[i]
+		e.modules[info.Name] = info
+		e.moduleNames[info.Function] = info.Name
 	}
 	e.scan()
+	e.scanModuleValues()
 	m := e.containerMessages()
 	e.msgs = m
 	for index, fn := range program.Functions {
@@ -123,6 +139,9 @@ func (e *emitter) scan() {
 				if instr.Op == ir.OpStoreGlobal && nativeBuiltin(instr.Name) {
 					e.shadowed[instr.Name] = true
 				}
+				if instr.Op == ir.OpImportStar {
+					e.scanStarShadow(fn, instr)
+				}
 			}
 		}
 	}
@@ -153,6 +172,101 @@ func (e *emitter) scan() {
 			e.globalFunc[name] = info.fn
 		}
 	}
+}
+
+// scanModuleValues marks values that are statically known to be module
+// objects. Attribute reads on those values must go through the module
+// dictionary even when the attribute name is also a built-in method name such
+// as add or pop.
+func (e *emitter) scanModuleValues() {
+	for _, fn := range e.program.Functions {
+		for _, block := range fn.Blocks {
+			for _, instr := range block.Instructions {
+				if instr.Op != ir.OpImport || len(instr.Imports) != 1 {
+					continue
+				}
+				spec := instr.Imports[0]
+				if spec.Name != "" || len(instr.Results) == 0 || instr.Results[0] == nil {
+					continue
+				}
+				e.moduleValues[instr.Results[0].ID] = true
+			}
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, fn := range e.program.Functions {
+			for _, block := range fn.Blocks {
+				for _, instr := range block.Instructions {
+					switch instr.Op {
+					case ir.OpStoreGlobal:
+						if e.valueIsModule(instr, 0) && !e.moduleGlobals[instr.Name] {
+							e.moduleGlobals[instr.Name] = true
+							changed = true
+						}
+					case ir.OpLoadGlobal:
+						if e.moduleGlobals[instr.Name] {
+							changed = e.markResultModule(instr) || changed
+						}
+					case ir.OpStoreLocal, ir.OpStoreCell, ir.OpStoreFree:
+						if instr.Slot != nil && e.valueIsModule(instr, 0) && !e.moduleSlots[instr.Slot] {
+							e.moduleSlots[instr.Slot] = true
+							changed = true
+						}
+					case ir.OpLoadLocal, ir.OpLoadCell, ir.OpLoadFree:
+						if instr.Slot != nil && e.moduleSlots[instr.Slot] {
+							changed = e.markResultModule(instr) || changed
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func (e *emitter) valueIsModule(instr *ir.Instruction, index int) bool {
+	return index < len(instr.Args) && instr.Args[index] != nil && e.moduleValues[instr.Args[index].ID]
+}
+
+func (e *emitter) markResultModule(instr *ir.Instruction) bool {
+	if len(instr.Results) == 0 || instr.Results[0] == nil || e.moduleValues[instr.Results[0].ID] {
+		return false
+	}
+	e.moduleValues[instr.Results[0].ID] = true
+	return true
+}
+
+// scanStarShadow records builtins that a from-import * rebinds at module
+// level, so later global loads consult the imported slot instead of the
+// builtin.
+func (e *emitter) scanStarShadow(fn *ir.Function, instr *ir.Instruction) {
+	info := e.modules[instr.Name]
+	if info == nil {
+		return
+	}
+	module := e.moduleNameOf(fn)
+	for _, name := range info.Exports {
+		if name == "" || name[0] == '_' || !nativeBuiltin(name) {
+			continue
+		}
+		e.shadowed[ir.ModuleGlobalName(module, name)] = true
+	}
+}
+
+func (e *emitter) moduleNameOf(fn *ir.Function) string {
+	for fn != nil && fn.Kind != ir.ModuleUnit {
+		fn = fn.Parent
+	}
+	if fn == nil {
+		return ""
+	}
+	if name, ok := e.moduleNames[fn]; ok {
+		return name
+	}
+	if fn == e.program.Module {
+		return "__main__"
+	}
+	return ""
 }
 
 func (e *emitter) line(format string, args ...any) {
@@ -270,12 +384,12 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 	case ir.OpDeleteCell, ir.OpDeleteFree:
 		return e.deleteCell(fn, instr)
 	case ir.OpLoadGlobal:
-		return e.loadGlobal(instr)
+		return e.loadGlobal(fn, instr)
 	case ir.OpLoadName:
 		if fn.Kind == ir.ClassBodyUnit {
-			return e.classLoadName(instr)
+			return e.classLoadName(fn, instr)
 		}
-		return e.loadGlobal(instr)
+		return e.loadGlobal(fn, instr)
 	case ir.OpStoreGlobal:
 		return e.storeGlobal(instr)
 	case ir.OpStoreName:
@@ -336,6 +450,10 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 		return e.getIter(instr)
 	case ir.OpIterNext:
 		return e.iterNext(instr)
+	case ir.OpImport:
+		return e.importValue(instr)
+	case ir.OpImportStar:
+		return e.importStar(fn, instr)
 	case ir.OpCall:
 		return e.call(instr)
 	case ir.OpLoadAttr:
@@ -659,9 +777,13 @@ func (e *emitter) functionIndex(fn *ir.Function) int {
 }
 
 func (e *emitter) main() {
+	mainModule := e.program.Module
+	index := e.functionIndex(mainModule)
 	e.line("define i32 @main() {")
 	e.line("entry:")
-	e.line("  %%result = call i64 @scute_fn_0(i32 0, ptr null, i64 0)")
+	name := e.taggedString("__main__")
+	e.line("  store i64 %s, ptr %s", name, e.global("__name__"))
+	e.line("  %%result = call i64 @scute_fn_%d(i32 0, ptr null, i64 0)", index)
 	e.line("  ret i32 0")
 	e.line("}")
 	e.line("")
@@ -681,6 +803,10 @@ func (e *emitter) finish() string {
 	}
 	for i := range e.globalList {
 		out.WriteString(fmt.Sprintf("@.g%d = global i64 %d\n", i, tagNone))
+	}
+	for i := range e.program.Modules {
+		out.WriteString(fmt.Sprintf("@.mstate%d = internal global i64 0\n", i))
+		out.WriteString(fmt.Sprintf("@.mobj%d = internal global i64 0\n", i))
 	}
 	out.WriteString(`
 declare void @scute_rt_print(i64)
