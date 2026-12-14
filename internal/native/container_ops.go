@@ -2,8 +2,6 @@ package native
 
 import (
 	"fmt"
-	"math/big"
-	"strings"
 
 	"github.com/ddosian/scute/internal/ir"
 )
@@ -402,61 +400,8 @@ func (e *emitter) containerBinary(instr *ir.Instruction) error {
 	if err != nil {
 		return err
 	}
-	if err := e.rejectConstantBigPow(instr); err != nil {
-		return err
-	}
 	e.assign(instr, e.binaryDunderCall(ir.BinaryOp(instr.Int), left, right))
 	return nil
-}
-
-// rejectConstantBigPow refuses a power whose operands are literal constants and
-// whose exact result needs arbitrary precision. Big-integer power is P7.26, so
-// this is a compile-time unsupported diagnostic instead of a runtime overflow
-// after the program has already produced output.
-func (e *emitter) rejectConstantBigPow(instr *ir.Instruction) error {
-	if instr.Int != int(ir.BinaryPow) || len(instr.Args) != 2 {
-		return nil
-	}
-	base, ok := intConstant(instr.Args[0])
-	if !ok {
-		return nil
-	}
-	exponent, ok := intConstant(instr.Args[1])
-	if !ok || exponent.Sign() < 0 {
-		return nil
-	}
-	magnitude := new(big.Int).Abs(base)
-	if magnitude.Cmp(big.NewInt(1)) <= 0 {
-		return nil
-	}
-	if exponent.BitLen() > 12 {
-		return fmt.Errorf("native: big integer power is not supported yet")
-	}
-	result := new(big.Int).Exp(base, exponent, nil)
-	if result.Cmp(big.NewInt(containerMinIntValue)) < 0 || result.Cmp(big.NewInt(containerMaxIntValue)) > 0 {
-		return fmt.Errorf("native: big integer power is not supported yet")
-	}
-	return nil
-}
-
-// intConstant returns the exact value of a CONST integer operand.
-func intConstant(value *ir.Value) (*big.Int, bool) {
-	if value == nil || value.Def == nil || value.Def.Op != ir.OpConst {
-		return nil, false
-	}
-	lit := value.Def.Literal
-	if lit.Type != ir.IntType {
-		return nil, false
-	}
-	if lit.Int != nil {
-		return new(big.Int).Set(lit.Int), true
-	}
-	text := strings.ReplaceAll(lit.Raw, "_", "")
-	if text == "" {
-		return nil, false
-	}
-	n, ok := new(big.Int).SetString(text, 0)
-	return n, ok
 }
 
 func (e *emitter) containerNot(instr *ir.Instruction) error {

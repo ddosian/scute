@@ -127,9 +127,15 @@ type containerMessages struct {
 	stopIteration string
 	genAttr       string
 
-	bigOperand string
-	bigBitwise string
-	bigFloat   string
+	bigOperand       string
+	bigDivZero       string
+	bigShiftNegative string
+	bigShiftTooLarge string
+	bigPowNegative   string
+	bigPowTooLarge   string
+	bigFloatTooLarge string
+	bigFloat         string
+	rangeArgBig      string
 
 	// Operator-hook diagnostics (P7.10). A dunder that returns the wrong type
 	// is an explicit error, exactly as CPython reports it.
@@ -263,9 +269,15 @@ func (e *emitter) containerMessages() containerMessages {
 		stopIteration: e.str("StopIteration"),
 		genAttr:       e.str("TypeError: generator send/throw/close are not supported yet (P7.21)"),
 
-		bigOperand: e.str("TypeError: unsupported operand type for big integer arithmetic"),
-		bigBitwise: e.str("NotImplementedError: bitwise operations on big integers are not supported yet"),
-		bigFloat:   e.str("NotImplementedError: mixed big integer and float comparisons are not supported yet"),
+		bigOperand:       e.str("TypeError: unsupported operand type for big integer arithmetic"),
+		bigDivZero:       e.str("ZeroDivisionError: integer division or modulo by zero"),
+		bigShiftNegative: e.str("ValueError: negative shift count"),
+		bigShiftTooLarge: e.str("OverflowError: shift count is too large"),
+		bigPowNegative:   e.str("NotImplementedError: negative big integer powers are not supported yet (P7.27)"),
+		bigPowTooLarge:   e.str("OverflowError: big integer power result is too large"),
+		bigFloatTooLarge: e.str("OverflowError: int too large to convert to float"),
+		bigFloat:         e.str("NotImplementedError: mixed big integer and float comparisons are not supported yet"),
+		rangeArgBig:      e.str("OverflowError: range() argument does not fit the native integer range"),
 
 		dunderBool:         e.str("TypeError: __bool__ should return bool"),
 		dunderLen:          e.str("TypeError: __len__() should return an integer"),

@@ -10,17 +10,19 @@ import (
 //
 // int(x) truncates floats toward zero and parses decimal strings; float(x)
 // promotes numbers and parses decimal strings. Everything is range-checked
-// first: the native integer type is 61-bit tagged, so a value that cannot be
-// represented raises OverflowError instead of wrapping, and out-of-range float
-// to int conversions never reach fptosi (which would be undefined).
+// first: an integer that does not fit the 61-bit tagged payload becomes a boxed
+// big integer, and out-of-range float to int conversions never reach fptosi
+// (which would be undefined).
 //
-// String parsing accepts only what this helper can convert exactly. int()
-// accepts optional surrounding ASCII whitespace, an optional sign and decimal
-// digits. float() additionally accepts a decimal point and a base-ten exponent,
-// but refuses more than 15 significant digits or an exponent outside [-22, 22],
-// because scaling such a mantissa would round twice and could silently produce
-// a different value from CPython. Refusals are explicit ValueError diagnostics,
-// never a wrong number.
+// String parsing accepts only what this helper can convert exactly or promote.
+// int() accepts optional surrounding ASCII whitespace, an optional sign and
+// decimal digits, and promotes to a big integer when the value does not fit.
+// float() additionally accepts a decimal point, a base-ten exponent, and the
+// special values inf, infinity and nan (case-insensitive), but refuses more
+// than 15 significant digits or an exponent outside [-22, 22], because scaling
+// such a mantissa would round twice and could silently produce a different
+// value from CPython. Refusals are explicit ValueError diagnostics, never a
+// wrong number.
 
 func (e *emitter) emitConversionSupport(m containerMessages) {
 	var powers strings.Builder
@@ -30,9 +32,43 @@ func (e *emitter) emitConversionSupport(m containerMessages) {
 	}
 	powers.WriteString("]\n")
 	e.out.WriteString(powers.String())
+	e.line(`@.conv_inf = private unnamed_addr constant [4 x i8] c"inf\00", align 1`)
+	e.line(`@.conv_infinity = private unnamed_addr constant [9 x i8] c"infinity\00", align 1`)
+	e.line(`@.conv_nan = private unnamed_addr constant [4 x i8] c"nan\00", align 1`)
 	e.line("")
 
-	fmt.Fprintf(&e.out, `define internal { i64, i64 } @scute_trim(ptr %%text) {
+	fmt.Fprintf(&e.out, `define internal i64 @scute_match_ci(ptr %%text, i64 %%at, i64 %%stop, ptr %%word, i64 %%len) {
+entry:
+  %%span = sub i64 %%stop, %%at
+  %%same_len = icmp eq i64 %%span, %%len
+  br i1 %%same_len, label %%loop, label %%no
+loop:
+  %%i = phi i64 [ 0, %%entry ], [ %%inext, %%next ]
+  %%done = icmp sge i64 %%i, %%len
+  br i1 %%done, label %%yes, label %%body
+body:
+  %%pos = add i64 %%at, %%i
+  %%cp = getelementptr i8, ptr %%text, i64 %%pos
+  %%ch = load i8, ptr %%cp
+  %%low0 = icmp uge i8 %%ch, 65
+  %%low1 = icmp ule i8 %%ch, 90
+  %%upper = and i1 %%low0, %%low1
+  %%lowered = add i8 %%ch, 32
+  %%lowch = select i1 %%upper, i8 %%lowered, i8 %%ch
+  %%wp = getelementptr i8, ptr %%word, i64 %%i
+  %%want = load i8, ptr %%wp
+  %%match = icmp eq i8 %%lowch, %%want
+  br i1 %%match, label %%next, label %%no
+next:
+  %%inext = add i64 %%i, 1
+  br label %%loop
+yes:
+  ret i64 1
+no:
+  ret i64 0
+}
+
+define internal { i64, i64 } @scute_trim(ptr %%text) {
 entry:
   br label %%leading
 leading:
@@ -141,8 +177,12 @@ invalid:
   call void @scute_rt_error(ptr %s)
   unreachable
 overflow:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  ; The magnitude does not fit the tagged payload, so reparse the digits into
+  ; limbs. The big-integer parser validates every character itself, so an
+  ; invalid trailing digit still raises ValueError.
+  %%sign64 = zext i1 %%neg to i64
+  %%bigparsed = call i64 @scute_bigint_from_digits(ptr %%text, i64 %%first, i64 %%stop, i64 %%sign64)
+  ret i64 %%bigparsed
 }
 
 define internal i64 @scute_float_from_string(i64 %%value) {
@@ -162,14 +202,34 @@ sign:
   %%hassign = or i1 %%neg, %%pos
   %%advanced = add i64 %%start, 1
   %%first = select i1 %%hassign, i64 %%advanced, i64 %%start
-  br label %%mantissa
+  br label %%special
+special:
+  %%isfull = call i64 @scute_match_ci(ptr %%text, i64 %%first, i64 %%stop, ptr @.conv_infinity, i64 8)
+  %%isfullb = icmp ne i64 %%isfull, 0
+  br i1 %%isfullb, label %%special_inf, label %%try_short
+try_short:
+  %%isshort = call i64 @scute_match_ci(ptr %%text, i64 %%first, i64 %%stop, ptr @.conv_inf, i64 3)
+  %%isshortb = icmp ne i64 %%isshort, 0
+  br i1 %%isshortb, label %%special_inf, label %%try_nan
+try_nan:
+  %%isnan = call i64 @scute_match_ci(ptr %%text, i64 %%first, i64 %%stop, ptr @.conv_nan, i64 3)
+  %%isnanb = icmp ne i64 %%isnan, 0
+  br i1 %%isnanb, label %%special_nan, label %%mantissa
+special_inf:
+  %%posinf = call i64 @scute_float_make(double 0x7FF0000000000000)
+  %%neginf = call i64 @scute_float_make(double 0xFFF0000000000000)
+  %%infres = select i1 %%neg, i64 %%neginf, i64 %%posinf
+  ret i64 %%infres
+special_nan:
+  %%nanres = call i64 @scute_float_make(double 0x7FF8000000000000)
+  ret i64 %%nanres
 mantissa:
-  %%i = phi i64 [ %%first, %%sign ], [ %%inext, %%m_accumulate ], [ %%idot, %%m_dot ]
-  %%acc = phi i64 [ 0, %%sign ], [ %%accnext, %%m_accumulate ], [ %%acc, %%m_dot ]
-  %%exp = phi i64 [ 0, %%sign ], [ %%expnext, %%m_accumulate ], [ %%exp, %%m_dot ]
-  %%sig = phi i64 [ 0, %%sign ], [ %%signext, %%m_accumulate ], [ %%sig, %%m_dot ]
-  %%digits = phi i64 [ 0, %%sign ], [ %%digitsnext, %%m_accumulate ], [ %%digits, %%m_dot ]
-  %%frac = phi i1 [ false, %%sign ], [ %%frac, %%m_accumulate ], [ true, %%m_dot ]
+  %%i = phi i64 [ %%first, %%try_nan ], [ %%inext, %%m_accumulate ], [ %%idot, %%m_dot ]
+  %%acc = phi i64 [ 0, %%try_nan ], [ %%accnext, %%m_accumulate ], [ %%acc, %%m_dot ]
+  %%exp = phi i64 [ 0, %%try_nan ], [ %%expnext, %%m_accumulate ], [ %%exp, %%m_dot ]
+  %%sig = phi i64 [ 0, %%try_nan ], [ %%signext, %%m_accumulate ], [ %%sig, %%m_dot ]
+  %%digits = phi i64 [ 0, %%try_nan ], [ %%digitsnext, %%m_accumulate ], [ %%digits, %%m_dot ]
+  %%frac = phi i1 [ false, %%try_nan ], [ %%frac, %%m_accumulate ], [ true, %%m_dot ]
   %%done = icmp sge i64 %%i, %%stop
   br i1 %%done, label %%exponent, label %%m_char
 m_char:
@@ -305,12 +365,18 @@ entry:
   %%is_int = icmp eq i64 %%tag, 1
   %%is_bool = icmp eq i64 %%tag, 2
   %%number = or i1 %%is_int, %%is_bool
-  br i1 %%number, label %%integer, label %%check_float
+  br i1 %%number, label %%integer, label %%check_big
 integer:
   %%raw = ashr i64 %%value, 3
   %%shifted_int = shl i64 %%raw, 3
   %%retagged_int = or i64 %%shifted_int, 1
   ret i64 %%retagged_int
+check_big:
+  %%big_raw = call i64 @scute_is_bigint(i64 %%value)
+  %%big = icmp ne i64 %%big_raw, 0
+  br i1 %%big, label %%bigint_same, label %%check_float
+bigint_same:
+  ret i64 %%value
 check_float:
   %%is_float = icmp eq i64 %%tag, 5
   br i1 %%is_float, label %%floating, label %%check_string
@@ -369,12 +435,19 @@ entry:
   %%is_int = icmp eq i64 %%tag, 1
   %%is_bool = icmp eq i64 %%tag, 2
   %%number = or i1 %%is_int, %%is_bool
-  br i1 %%number, label %%integer, label %%check_float
+  br i1 %%number, label %%integer, label %%check_big
 integer:
   %%raw = ashr i64 %%value, 3
   %%as_double = sitofp i64 %%raw to double
   %%tagged = call i64 @scute_float_make(double %%as_double)
   ret i64 %%tagged
+check_big:
+  %%big_raw = call i64 @scute_is_bigint(i64 %%value)
+  %%big = icmp ne i64 %%big_raw, 0
+  br i1 %%big, label %%bigint_float, label %%check_float
+bigint_float:
+  %%bigconverted = call i64 @scute_bigint_to_float(i64 %%value)
+  ret i64 %%bigconverted
 check_float:
   %%is_float = icmp eq i64 %%tag, 5
   br i1 %%is_float, label %%same, label %%check_string
@@ -398,6 +471,6 @@ bad_type:
   unreachable
 }
 
-`, m.intLiteral, m.intOverflow, m.floatLiteral, m.floatLimited,
+`, m.intLiteral, m.floatLiteral, m.floatLimited,
 		m.intArgument, m.intNaN, m.intInfinity, m.intOverflow, m.floatArgument)
 }

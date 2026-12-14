@@ -56,8 +56,14 @@ instance:
   ret i64 %%ilen
 range:
   %%rlen = call i64 @scute_range_length(i64 %%resolved)
+  %%rtoo = icmp sgt i64 %%rlen, 1152921504606846975
+  br i1 %%rtoo, label %%range_too_long, label %%range_ok
+range_ok:
   %%rtagged = call i64 @scute_tag_int(i64 %%rlen)
   ret i64 %%rtagged
+range_too_long:
+  call void @scute_rt_error(ptr %s)
+  unreachable
 mapping:
   %%mlenp = getelementptr i64, ptr %%optr, i64 1
   %%mlen = load i64, ptr %%mlenp
@@ -80,7 +86,7 @@ bad:
   unreachable
 }
 
-`, containerKindDict, containerKindSet, containerKindBigInt, containerKindInstance, m.lenInt, m.lenIterator, m.lenBool, m.lenInt, m.lenFloat, m.lenNone)
+`, containerKindDict, containerKindSet, containerKindBigInt, containerKindInstance, m.rangeTooLong, m.lenInt, m.lenIterator, m.lenBool, m.lenInt, m.lenFloat, m.lenNone)
 }
 
 func (e *emitter) emitRangeSupport(m containerMessages) {
@@ -90,10 +96,17 @@ entry:
   %%is_int = icmp eq i64 %%tag, 1
   %%is_bool = icmp eq i64 %%tag, 2
   %%ok = or i1 %%is_int, %%is_bool
-  br i1 %%ok, label %%convert, label %%bad
+  br i1 %%ok, label %%convert, label %%check_big
+check_big:
+  %%big_raw = call i64 @scute_is_bigint(i64 %%value)
+  %%big = icmp ne i64 %%big_raw, 0
+  br i1 %%big, label %%too_big, label %%bad
 convert:
   %%raw = ashr i64 %%value, 3
   ret i64 %%raw
+too_big:
+  call void @scute_rt_error(ptr %s)
+  unreachable
 bad:
   call void @scute_rt_error(ptr %s)
   unreachable
@@ -160,7 +173,7 @@ ok:
   ret i64 %%addr
 }
 
-`, m.rangeArgs, m.rangeZeroStep)
+`, m.rangeArgBig, m.rangeArgs, m.rangeZeroStep)
 }
 
 func (e *emitter) emitListSupport(m containerMessages) {

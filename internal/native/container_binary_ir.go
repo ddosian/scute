@@ -164,9 +164,12 @@ entry:
   %%op_add = icmp eq i64 %%op, 0
   %%op_sub = icmp eq i64 %%op, 1
   %%op_mul = icmp eq i64 %%op, 2
-  %%arith01 = or i1 %%op_add, %%op_sub
-  %%arith = or i1 %%arith01, %%op_mul
-  %%numeric = and i1 %%both_num, %%arith
+  %%op_matmul = icmp eq i64 %%op, 3
+  %%op_truediv = icmp eq i64 %%op, 4
+  %%not_matmul = xor i1 %%op_matmul, true
+  %%not_truediv = xor i1 %%op_truediv, true
+  %%int_op = and i1 %%not_matmul, %%not_truediv
+  %%numeric = and i1 %%both_num, %%int_op
   br i1 %%numeric, label %%numeric_op, label %%check_str
 numeric_op:
   %%numresult = call i64 @scute_numeric_binary(i64 %%op, i64 %%a, i64 %%b)

@@ -100,6 +100,7 @@ func (e *emitter) containerHelpers(m containerMessages) {
 	e.emitHeapAlloc(m)
 	e.emitContainerPrimitives(m)
 	e.emitBigIntSupport(m)
+	e.emitBigIntOpsSupport(m)
 	e.emitBigIntReprSupport(m)
 	e.emitListAliasSupport()
 	e.emitRepr(m)

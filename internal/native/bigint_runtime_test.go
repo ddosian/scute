@@ -199,8 +199,8 @@ print(len(s))
 	}
 }
 
-// TestNativeBigIntUnsupported pins the operations that P7.26/P7.27 own: they
-// must fail explicitly rather than return a wrong answer.
+// TestNativeBigIntUnsupported pins the operations that P7.27 owns and the
+// explicit resource limits: they must fail rather than return a wrong answer.
 func TestNativeBigIntUnsupported(t *testing.T) {
 	requireNativeRuntime(t)
 	t.Parallel()
@@ -211,39 +211,44 @@ func TestNativeBigIntUnsupported(t *testing.T) {
 		message string
 	}{
 		{
-			name:    "bitwise and",
-			source:  "a = 1152921504606846976\nprint(a & 1)\n",
-			message: "TypeError: unsupported operand type(s) for arithmetic",
-		},
-		{
-			name:    "left shift",
-			source:  "a = 1152921504606846976\nprint(a << 1)\n",
-			message: "TypeError: unsupported operand type(s) for arithmetic",
-		},
-		{
-			name:    "floor division",
-			source:  "a = 1152921504606846976\nprint(a // 3)\n",
-			message: "TypeError: unsupported operand type(s) for arithmetic",
-		},
-		{
-			name:    "modulo",
-			source:  "a = 1152921504606846976\nprint(a % 3)\n",
-			message: "TypeError: unsupported operand type(s) for arithmetic",
-		},
-		{
-			name:    "invert",
-			source:  "a = 1152921504606846976\nprint(~a)\n",
-			message: "NotImplementedError: bitwise operations on big integers are not supported yet",
-		},
-		{
-			name:    "constant power",
-			source:  "print(2 ** 100)\n",
-			message: "big integer power is not supported yet",
-		},
-		{
 			name:    "mixed float equality",
 			source:  "a = 1152921504606846976\nprint(a == 1.0)\n",
 			message: "mixed big integer and float comparisons are not supported yet",
+		},
+		{
+			name:    "mixed float addition",
+			source:  "a = 1152921504606846976\nprint(a + 1.0)\n",
+			message: "unsupported operand type(s) for arithmetic",
+		},
+		{
+			name:    "negative power",
+			source:  "a = 1152921504606846976\nprint(a ** -1)\n",
+			message: "negative big integer powers are not supported yet",
+		},
+		{
+			name:    "power too large",
+			source:  "print(2 ** 100000)\n",
+			message: "big integer power result is too large",
+		},
+		{
+			name:    "division by zero",
+			source:  "a = 1152921504606846976\nprint(a // 0)\n",
+			message: "ZeroDivisionError: integer division or modulo by zero",
+		},
+		{
+			name:    "negative shift count",
+			source:  "a = 1152921504606846976\nprint(a << -1)\n",
+			message: "ValueError: negative shift count",
+		},
+		{
+			name:    "float conversion overflow",
+			source:  "print(float(1 << 2000))\n",
+			message: "int too large to convert to float",
+		},
+		{
+			name:    "invalid int literal",
+			source:  "print(int(\"12345678901234567890x\"))\n",
+			message: "invalid literal for int() with base 10",
 		},
 		{
 			name:    "len of big integer",
@@ -253,7 +258,12 @@ func TestNativeBigIntUnsupported(t *testing.T) {
 		{
 			name:    "range argument",
 			source:  "a = 1152921504606846976\nprint(range(a))\n",
-			message: "TypeError: range() arguments must be integers",
+			message: "range() argument does not fit the native integer range",
+		},
+		{
+			name:    "range length overflow",
+			source:  "print(len(range(-1152921504606846976, 1152921504606846975)))\n",
+			message: "range length exceeds the supported integer range",
 		},
 	}
 

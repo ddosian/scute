@@ -27,10 +27,9 @@ import "strings"
 // table, so lookup and membership compare with scute_equal_value, which routes
 // equal big integers here.
 //
-// Deliberately unsupported in this package (P7.26/P7.27 own them): bitwise
-// operators and shifts, power, floor division and modulo, int(str)/formatting,
-// range arguments and lengths, and exact mixed int/float arithmetic. Those paths
-// raise an explicit runtime error instead of returning a wrong answer.
+// Deliberately unsupported in this package (P7.27 owns it): exact mixed
+// int/float arithmetic and comparisons. Bitwise operators, shifts, power,
+// floor division, modulo and conversions live in bigint_ops_ir.go.
 
 func (e *emitter) emitBigIntSupport(m containerMessages) {
 	text := `define internal i64 @scute_is_bigint(i64 %value) {
@@ -507,9 +506,16 @@ done:
 }
 
 ; scute_bigint_demote returns a tagged int when the value fits the 61-bit
-; payload and the tagged big integer otherwise.
+; payload and the tagged big integer otherwise. Values that are already tagged
+; are returned unchanged, so callers may demote unconditionally.
 define internal i64 @scute_bigint_demote(i64 %big) {
 entry:
+  %tag = and i64 %big, 7
+  %is_tagged = icmp ne i64 %tag, 0
+  br i1 %is_tagged, label %already, label %object
+already:
+  ret i64 %big
+object:
   %addr = and i64 %big, -8
   %ptr = inttoptr i64 %addr to ptr
   %signp = getelementptr i64, ptr %ptr, i64 1
@@ -582,15 +588,22 @@ big_path:
   br i1 %is_neg, label %negate, label %check_positive
 check_positive:
   %is_pos = icmp eq i64 %op, 2
-  br i1 %is_pos, label %same, label %unsupported
+  br i1 %is_pos, label %same, label %check_invert
+check_invert:
+  %is_invert = icmp eq i64 %op, 0
+  br i1 %is_invert, label %invert, label %unsupported
 same:
   ret i64 %value
 negate:
   %negated = call i64 @scute_bigint_negate(i64 %value)
   %demoted = call i64 @scute_bigint_demote(i64 %negated)
   ret i64 %demoted
+invert:
+  %inverted = call i64 @scute_bigint_invert(i64 %value)
+  %inverted_demoted = call i64 @scute_bigint_demote(i64 %inverted)
+  ret i64 %inverted_demoted
 unsupported:
-  call void @scute_rt_error(ptr @@BITWISE@@)
+  call void @scute_rt_error(ptr @@OPERAND@@)
   unreachable
 delegate:
   %is_usub = icmp eq i64 %op, 3
@@ -609,75 +622,8 @@ runtime:
   ret i64 %result
 }
 
-; scute_numeric_binary implements +, - and * for int/bool/big-integer pairs.
-; Small operands are evaluated in i128 so the result is exact before it is
-; range-checked; a result outside the tagged payload is promoted to a big
-; integer. Big-integer operands use the limb arithmetic above, and every result
-; is demoted when it fits again.
-define internal i64 @scute_numeric_binary(i64 %op, i64 %a, i64 %b) {
-entry:
-  %a_big_raw = call i64 @scute_is_bigint(i64 %a)
-  %b_big_raw = call i64 @scute_is_bigint(i64 %b)
-  %a_big = icmp ne i64 %a_big_raw, 0
-  %b_big = icmp ne i64 %b_big_raw, 0
-  %any_big = or i1 %a_big, %b_big
-  br i1 %any_big, label %big, label %small
-small:
-  %ar = ashr i64 %a, 3
-  %br = ashr i64 %b, 3
-  %aw = sext i64 %ar to i128
-  %bw = sext i64 %br to i128
-  %is_add = icmp eq i64 %op, 0
-  br i1 %is_add, label %s_add, label %s_check_sub
-s_add:
-  %vadd = add i128 %aw, %bw
-  br label %range
-s_check_sub:
-  %is_sub = icmp eq i64 %op, 1
-  br i1 %is_sub, label %s_sub, label %s_mul
-s_sub:
-  %vsub = sub i128 %aw, %bw
-  br label %range
-s_mul:
-  %vmul = mul i128 %aw, %bw
-  br label %range
-range:
-  %val = phi i128 [ %vadd, %s_add ], [ %vsub, %s_sub ], [ %vmul, %s_mul ]
-  %hi = icmp sgt i128 %val, 1152921504606846975
-  %lo = icmp slt i128 %val, -1152921504606846976
-  %bad = or i1 %hi, %lo
-  br i1 %bad, label %big, label %fits
-fits:
-  %raw = trunc i128 %val to i64
-  %shifted = shl i64 %raw, 3
-  %tagged = or i64 %shifted, 1
-  ret i64 %tagged
-big:
-  %ac = call i64 @scute_bigint_coerce(i64 %a)
-  %bc = call i64 @scute_bigint_coerce(i64 %b)
-  %is_add2 = icmp eq i64 %op, 0
-  br i1 %is_add2, label %b_add, label %b_check_sub
-b_add:
-  %bres_add = call i64 @scute_bigint_add(i64 %ac, i64 %bc)
-  br label %demote
-b_check_sub:
-  %is_sub2 = icmp eq i64 %op, 1
-  br i1 %is_sub2, label %b_sub, label %b_mul
-b_sub:
-  %bres_sub = call i64 @scute_bigint_sub(i64 %ac, i64 %bc)
-  br label %demote
-b_mul:
-  %bres_mul = call i64 @scute_bigint_mul(i64 %ac, i64 %bc)
-  br label %demote
-demote:
-  %bres = phi i64 [ %bres_add, %b_add ], [ %bres_sub, %b_sub ], [ %bres_mul, %b_mul ]
-  %result = call i64 @scute_bigint_demote(i64 %bres)
-  ret i64 %result
-}
-
 `
 	text = strings.ReplaceAll(text, "@@ARENA@@", m.arena)
 	text = strings.ReplaceAll(text, "@@OPERAND@@", m.bigOperand)
-	text = strings.ReplaceAll(text, "@@BITWISE@@", m.bigBitwise)
 	e.out.WriteString(text)
 }
