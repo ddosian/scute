@@ -567,10 +567,35 @@ toolchain failure tests, and a no-toolchain test for `check`.
 **Objectives:** extend from the first executable subset to broad, real-world
 Python 3.12 compatibility, in measurable increments.
 
-### Tasks
+The dependency-ordered implementation plan for the remaining object-model,
+unwinding, generator, import and numeric work is in
+[PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
+
+### How the work is split
+
+Phase 7 is too large for a single assignment. It is broken into **work packages**
+below. Each package is one agent assignment, has a single owner role from
+`AGENTS.md`, names the files it owns, and lists the packages that must be green
+before it starts. A package is done only when its acceptance test passes, its
+differential fixture exists, and the docs are updated.
+
+Rules for every package:
+
+- End with `make check` and `make test-race` green.
+- Add a differential fixture (or state precisely why none can exist yet).
+- Unsupported paths must keep failing explicitly; never silently accept a
+  construct the package does not implement.
+- Changing the value model, calling convention or error contract requires an ADR
+  before the code lands.
+- Packages marked **[parallel]** touch disjoint files and may run in separate
+  worktrees.
+- If a package does not fit one agent session, split it in this roadmap first
+  (a new P7.NN id) rather than landing it half-finished.
+
+Umbrella milestones retained for context:
 
 - [x] Floats with fixed-pool allocation, arithmetic/comparisons and shortest-round-trip repr
-- [ ] Lists, tuples, sets and dictionaries with general allocation
+- [x] Lists, tuples, sets and dictionaries with general allocation
 - [ ] Exception values, `try`/`except`/`finally` and tracebacks
 - [ ] Arbitrary-precision integers and exact numeric semantics
 - [ ] Classes, methods, descriptors, inheritance and closures
@@ -587,57 +612,400 @@ set operators are implemented natively and pass the differential fixtures
 `native_lists`, `native_tuples`, `native_dicts`, `native_sets`,
 `native_iteration`, `native_ranges`, `native_comprehensions`,
 `native_dict_comprehensions`, `native_container_repr`, `native_unpacking`,
-`native_string_indexing` and `native_slicing`. The four container types exist,
-but storage still uses a fixed 32 MiB bump arena rather than general allocation,
-so the task stays open. Container methods and ordering, dict union, slice
-assignment, mutation-during-iteration checks, non-empty f-string format specs,
-`%` formatting, classes, exceptions, generators, imports and the remaining
-tasks are still open. Sets iterate in insertion order rather than CPython hash
-order (`docs/COMPATIBILITY.md`).
+`native_string_indexing`, `native_slicing`,
+`native_ordering_union_slices` and `native_function_values`. Container storage now uses a general allocator
+that maps fresh chunks on demand instead of a fixed 32 MiB arena; lexicographic
+list/tuple ordering, dict union, list slice assignment, `range` slicing,
+dict/set size-change checks during iteration and recursive-container
+identity/depth guards are implemented and tested. Function values are now
+first-class for simple positional signatures: they can be stored, passed,
+returned and called indirectly, which makes simple decorators work. Closures,
+heap cells and `nonlocal` are implemented (P7.02), including late-bound lambdas
+and nested closures. Indirect calls now use generated per-function binders and
+support keywords, keyword-only parameters, `*args` and `**kwargs` (P7.03). Container
+methods and ordering, dict union and slice assignment are now covered; non-empty
+f-string format specs and `%` formatting, classes, exceptions, generators,
+imports and the remaining tasks are still open. Sets iterate in insertion order
+rather than CPython hash order (`docs/COMPATIBILITY.md`).
 
-- [ ] Import system: packages, relative imports, `sys.path`, caching,
-      circular imports, namespace packages
-- [ ] Pure-Python standard library strategy: compile a pinned subset; document
-      what is and is not available
-- [ ] Decorators: function, class, parameterised; correct descriptor behaviour
-- [ ] Context managers: `with`, multiple managers, `async with`, `ExitStack`
-      interaction
-- [ ] Comprehensions and generator expressions at full fidelity, including
-      async comprehensions
-- [ ] Descriptors, `__getattr__`/`__getattribute__`, `__set_name__`,
-      `__slots__`, properties
-- [ ] Metaclasses, `__init_subclass__`, `__class_getitem__`, dynamic class
-      creation
-- [ ] Multiple inheritance and C3 MRO across the corpus; `super()` proxies
-- [ ] Operator overloading: full rich-comparison and reflected-operator
-      fallbacks, in-place operators, `__index__`, `__int__`, `__float__`
-- [ ] Async: coroutines, `await`, async generators, async iteration, a minimal
-      event loop (documented scope)
-- [ ] Introspection: `type`, `isinstance`, `issubclass`, `getattr`/`setattr`/
-      `delattr`, `vars`, `dir`, `__dict__`, `inspect` subset
-- [ ] Monkey patching and dynamic attribute lookup semantics
-- [ ] Exception groups, `except*`, `add_note`, chaining edge cases
-- [ ] `match` runtime semantics at full fidelity
-- [ ] Feature-by-feature differential conformance runs with published counts
-- [ ] Update `docs/LANGUAGE_SUPPORT.md` from measured results
+The remaining work is split into assignable packages **P7.02–P7.34** below; the
+design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
+
+### Work packages
+
+#### Done baseline
+
+- [x] **P7.00 — Native container baseline**
+      Owner: Codegen/Runtime. General allocator, ordering, dict union, slice
+      assignment, `range` slicing, dict/set iteration size checks,
+      recursive-container guards, `list.sort()`. Evidence: the `native_*`
+      fixtures and unit tests.
+
+- [x] **P7.01 — Function values and indirect calls (simple signatures)**
+      Owner: Codegen. Boxed function kind, storage/passing/returning, indirect
+      positional calls, rebinding observation. Evidence:
+      `function_value_runtime_test.go`, `native_function_values.py`.
+
+---
+
+#### Foundation: functions, cells and decorators
+
+- [x] **P7.02 — Cells, closures and `nonlocal`**
+      Owner: Codegen; Runtime review.
+      Area: `internal/native/{emit.go,function_ir.go,call_binding.go}`, new
+      `cell_ir.go`.
+      Depends: P7.01.
+      Deliverable: heap-allocated cells for `CellSlot`/`FreeSlot`;
+      `LOAD/STORE/DELETE_CELL` and `LOAD/STORE/DELETE_FREE`; closure arrays on
+      function objects; calling convention `(i32 argc, ptr argv, i64 closure)`;
+      late binding; cells survive the defining frame.
+      Done when: `semantics/scoping.py` matches CPython (closures, late-bound
+      lambdas, `nonlocal`, default identity) and no cell points into a dead
+      stack frame.
+      Evidence: `native_closures.py`, `function_value_runtime_test.go` closure
+      tests. The class portion of `scoping.py` still depends on P7.05/P7.06.
+
+- [x] **P7.03 — Full indirect call binding**
+      Owner: Codegen.
+      Area: `internal/native/{function_ir.go,call_binding.go,call_binder_ir.go,call_args_ir.go,emit.go}`.
+      Depends: P7.02.
+      Deliverable: function objects carry defaults, keyword defaults and a
+      signature descriptor; a runtime argument binder supports positional,
+      keyword, `*args` and `**kwargs` for indirect calls, with CPython-compatible
+      duplicate/missing/unknown-keyword diagnostics.
+      - [x] **P7.03a — Positional arguments and positional defaults.**
+      - [x] **P7.03b — Keyword, keyword-only, `*args` and `**kwargs`.**
+      Evidence: `TestNativeIndirectDefaults`, `TestNativeIndirectKeywords`,
+      `TestNativeIndirectStarArgs`, `native_function_values.py`. The binder is
+      described in [ADR-0011](docs/decisions/0011-indirect-call-binders.md).
+
+- [ ] **P7.04 — Decorators at full fidelity**
+      Owner: Codegen.
+      Area: `internal/native` call emission; `internal/compiler` only if lowering
+      changes.
+      Depends: P7.03.
+      Deliverable: function, class and parameterised decorators applied in
+      reverse order; decorators that return closures; descriptor-correct class
+      decorators.
+      Done when: decorator fixtures match CPython, including stateful
+      decorators.
+
+---
+
+#### Object model: classes, attributes and protocols
+
+- [ ] **P7.05 — Type and instance core**
+      Owner: Codegen; Runtime review.
+      Area: new `internal/native/object_ir.go`, `emit.go` dispatch,
+      `internal/native/container_ir.go` helper chain.
+      Depends: P7.03.
+      Deliverable: boxed type and instance kinds; class bodies populate a
+      namespace; `BUILD_CLASS` creates a type; instance and class dictionaries;
+      `__init__`; attribute get/set/delete on instances; `type()`.
+      Done when: a class with `__init__`, class attributes and instance
+      attributes matches CPython.
+
+- [ ] **P7.06 — Methods and bound methods**
+      Owner: Codegen.
+      Area: `internal/native` attribute/call emission.
+      Depends: P7.05.
+      Deliverable: functions as descriptors; `self` binding; bound methods as
+      values; calls through instances and classes; inherited method lookup.
+      Done when: method fixtures (direct, inherited, through aliases) pass.
+
+- [ ] **P7.07 — Attribute protocol and descriptors**
+      Owner: Codegen.
+      Area: `internal/native` attribute emission, new descriptor helpers.
+      Depends: P7.06.
+      Deliverable: data/non-data descriptor precedence; `property` get/set/del;
+      `__getattr__`, `__setattr__`, `__delattr__`; `__set_name__`; `__slots__`
+      storage and missing-attribute errors.
+      Done when: descriptor, property and slots fixtures match CPython.
+
+- [ ] **P7.08 — Inheritance, C3 MRO and `super()`**
+      Owner: Codegen; Semantic review for the static checks.
+      Area: `internal/native` type construction and call emission.
+      Depends: P7.07.
+      Deliverable: runtime C3 MRO, multiple inheritance, `__mro__`,
+      zero-argument `super()` via `__class__` and the frame's first argument,
+      explicit `super(C, obj)`.
+      Done when: the inheritance/diamond/super corpus matches CPython.
+
+- [ ] **P7.09 — Metaclasses and class hooks**
+      Owner: Codegen.
+      Depends: P7.08.
+      Deliverable: metaclass selection, `__prepare__`/`__new__`/`__init__`,
+      `__init_subclass__`, `__class_getitem__`, dynamic three-argument `type()`.
+      Done when: metaclass fixtures pass.
+
+- [ ] **P7.10 — Operator overloading and conversions**
+      Owner: Codegen.
+      Area: `internal/native` binary/compare/unary dispatch.
+      Depends: P7.06.
+      Deliverable: rich comparisons, reflected and in-place dunders,
+      `__index__`, `__int__`, `__float__`, `__bool__`, `__len__`, `__hash__`,
+      subclass priority rules.
+      Done when: operator-overload fixtures match CPython, including reflected
+      and in-place cases.
+
+- [ ] **P7.11 — Introspection and dynamic attributes**
+      Owner: Codegen.
+      Depends: P7.07.
+      Deliverable: `type`, `isinstance`, `issubclass`, `getattr`/`setattr`/
+      `delattr`, `vars`, `dir`, `__dict__`, monkey patching,
+      `__getattribute__`, and the documented `inspect` subset.
+      Done when: introspection/monkey-patching fixtures pass.
+
+---
+
+#### Exceptions and cleanup
+
+- [ ] **P7.12 — Exception values and explicit raise**
+      Owner: Runtime + Codegen.
+      Area: new `internal/native/exception_ir.go`, runtime headers.
+      Depends: P7.05 (custom exception classes).
+      Deliverable: boxed exception kind, built-in `BaseException` hierarchy,
+      `args`, `raise`, `raise ... from ...`, uncaught reporting hook.
+      Done when: raising built-in and user-defined exceptions produces the
+      expected type, message and exit status.
+
+- [ ] **P7.13 — Cooperative error channel**
+      Owner: Runtime + Codegen. **ADR required.**
+      Depends: P7.12.
+      Deliverable: raising helpers set a pending exception instead of exiting;
+      the emitter checks after each raising family and branches to the
+      block's `ExceptionRegion.Handler`; start with index/key/attribute/call,
+      then arithmetic, unpack and iteration.
+      Done when: an injected index/key/attribute error is catchable and a
+      non-raising path pays no observable cost beyond one flag check.
+
+- [ ] **P7.14 — `try`/`except`/`else`**
+      Owner: Codegen; IR review.
+      Depends: P7.13.
+      Deliverable: `CATCH`, `MATCH_EXCEPTION`, `RERAISE`; matching by MRO;
+      tuple targets; handler binding; re-raise.
+      Done when: `exceptions/custom.py`-style fixtures match CPython.
+
+- [ ] **P7.15 — `finally` and cleanup on transfer**
+      Owner: Codegen.
+      Depends: P7.14.
+      Deliverable: shared finally blocks on normal, exception, `return`,
+      `break` and `continue` paths; correct ordering with nested handlers.
+      Done when: `exceptions/finally.py` matches CPython.
+
+- [ ] **P7.16 — Tracebacks and uncaught reporting**
+      Owner: Runtime + Codegen.
+      Depends: P7.15.
+      Deliverable: frame metadata (file, line, function), traceback chain,
+      uncaught-exception text, exit status 1.
+      Done when: uncaught fixtures match CPython's stdout/stderr/exit contract
+      for the documented traceback scope.
+
+- [ ] **P7.17 — Chaining, exception groups and `add_note`**
+      Owner: Codegen.
+      Depends: P7.16.
+      Deliverable: implicit `__context__`, explicit `__cause__`,
+      `__suppress_context__`, `ExceptionGroup`, `except*` splitting/merging,
+      `add_note`.
+      Done when: `exceptions/groups.py` matches CPython.
+
+---
+
+#### Context managers and pattern matching
+
+- [ ] **P7.18 — `with` and context managers**
+      Owner: Codegen.
+      Depends: P7.15, P7.06.
+      Deliverable: `WITH_ENTER`/`WITH_EXIT`, multiple managers, nesting,
+      suppression, interaction with `return`/`break`/`continue`.
+      Done when: `semantics/context_managers.py` matches CPython.
+
+- [ ] **P7.19 — `match` runtime semantics**
+      Owner: Codegen.
+      Depends: P7.07.
+      Deliverable: literal/singleton/wildcard/capture/value/sequence/mapping/
+      class/OR/AS patterns, guards, capture binding.
+      Done when: the `match` fixtures match CPython.
+
+---
+
+#### Generators and async
+
+- [ ] **P7.20 — Generator state machine (`yield`)**
+      Owner: Codegen; IR review.
+      Depends: P7.02.
+      Deliverable: generator functions lowered to an explicit resume state
+      machine; iterator protocol; `next`; suspension/resumption; final return.
+      Done when: basic generator fixtures match CPython and generators are
+      single-pass.
+
+- [ ] **P7.21 — `yield from`, `send`, `throw`, `close`**
+      Owner: Codegen.
+      Depends: P7.20, P7.17.
+      Deliverable: delegation and `StopIteration.value`; `send`; exception
+      injection via `throw`; `close` running `finally`.
+      Done when: `iterators/generators.py` and `iterators/throw.py` match
+      CPython.
+
+- [ ] **P7.22 — Generator expressions**
+      Owner: Codegen.
+      Depends: P7.21.
+      Deliverable: lazy single-pass generator expressions, including nested and
+      filtered forms.
+      Done when: generator-expression fixtures match CPython.
+
+- [ ] **P7.23 — Coroutines and `await`**
+      Owner: Codegen.
+      Depends: P7.20, P7.17.
+      Deliverable: coroutine state machine, `await` chaining, `__await__`,
+      coroutine result/exception propagation.
+      Done when: coroutine fixtures match CPython under a documented driver.
+
+- [ ] **P7.24 — Async generators, `async for`, `async with`, event loop**
+      Owner: Codegen; Architect for the event-loop scope decision.
+      Depends: P7.23.
+      Deliverable: async iteration and context managers; async comprehensions;
+      a minimal documented event loop (not full `asyncio`).
+      Done when: async fixtures pass and the event-loop contract is documented.
+
+---
+
+#### Numerics
+
+- [ ] **P7.25 — Big integer representation and core arithmetic**
+      Owner: Runtime + Codegen.
+      Area: new `internal/native/bigint_ir.go` plus runtime allocation.
+      Depends: P7.00.
+      Deliverable: sign+magnitude boxed integers; add, subtract, multiply,
+      compare, small/big promotion; exact literals outside 61 bits.
+      Done when: big-int arithmetic fixtures match CPython.
+
+- [ ] **P7.26 — Big integer integration**
+      Owner: Codegen.
+      Depends: P7.25.
+      Deliverable: bitwise/shift/power/floor-div/mod, hashing, `int(str)`,
+      `str(int)`, formatting, `range` arguments and lengths, conversions.
+      Done when: the numeric matrix and big-int bitwise fixtures pass.
+
+- [ ] **P7.27 — Exact numeric semantics**
+      Owner: Codegen.
+      Depends: P7.26.
+      Deliverable: mixed int/float comparisons and conversions, true division,
+      floor/modulo sign rules, power edge cases, overflow boundaries.
+      Done when: `semantics/numeric_matrix.py` matches CPython with big
+      integers enabled.
+
+---
+
+#### Modules and standard library
+
+- [ ] **P7.28 — Import machinery**
+      Owner: Codegen + Testing.
+      Depends: P7.03.
+      Deliverable: compile local modules into the artifact; `sys.path`,
+      `sys.modules`, caching, missing-module errors, circular-import detection.
+      Done when: multi-module fixtures match CPython.
+
+- [ ] **P7.29 — Packages, relative imports and namespace packages**
+      Owner: Codegen.
+      Depends: P7.28.
+      Deliverable: `__init__.py` packages, `from . import`, `__path__`,
+      namespace packages, relative resolution errors.
+      Done when: package fixtures match CPython.
+
+- [ ] **P7.30 — Standard-library strategy and core modules**
+      Owner: Architect + Documentation; Codegen implementation.
+      Depends: P7.28.
+      Deliverable: documented pinned pure-Python subset; importable `builtins`;
+      `sys`/`math`/`os` subsets. Every unavailable module fails explicitly.
+      Done when: `docs/LANGUAGE_SUPPORT.md` lists the subset and fixtures cover
+      each available module's documented surface.
+
+- [ ] **P7.31 — Standard-library batch 1**
+      Owner: Codegen.
+      Depends: P7.30.
+      Deliverable: `collections`, `itertools`, `functools` on the pinned subset.
+      Done when: module fixtures pass.
+
+- [ ] **P7.32 — Standard-library batch 2**
+      Owner: Codegen.
+      Depends: P7.30, P7.17 (JSON/re errors), P7.08 (dataclasses).
+      Deliverable: `json`, `re` (documented subset), `pathlib`, `dataclasses`.
+      Done when: module fixtures pass.
+
+---
+
+#### Measurement
+
+- [ ] **P7.33 — Per-feature differential fixtures and published counts**
+      Owner: Testing/Quality.
+      Depends: land alongside each package; final aggregation after P7.24/P7.27/
+      P7.32.
+      Deliverable: one fixture family per work package, per-area pass/fail/skip
+      counts in the CI conformance report, and `docs/LANGUAGE_SUPPORT.md`
+      updated only from measured results.
+      Done when: the report counts every package's feature area and README
+      claims no compatibility level beyond it.
+
+- [ ] **P7.34 — Real-world corpus and final Phase 7 report**
+      Owner: Testing + Documentation.
+      Depends: P7.33.
+      Deliverable: a curated real-world program set, documented pass rates and
+      known failures, and a Phase 7 close-out report.
+      Done when: the acceptance criteria below are met and the phase status can
+      move to Complete.
+
+---
+
+### Suggested parallel lanes
+
+Sequential because they change the same value/call model:
+
+- P7.02 → P7.03 → P7.04
+- P7.05 → P7.06 → P7.07 → P7.08 → P7.09
+- P7.12 → P7.13 → P7.14 → P7.15 → P7.16 → P7.17
+
+Can run in parallel once their dependencies are green (disjoint files or
+distinct fixtures):
+
+- **[parallel]** P7.10 (operators) with P7.08/P7.09 once P7.06 is green.
+- **[parallel]** P7.11 (introspection) with P7.08/P7.09 once P7.07 is green.
+- **[parallel]** P7.18/P7.19 with P7.16 once P7.15 and P7.07 are green.
+- **[parallel]** P7.20 (generators) with P7.05–P7.11 once P7.02 is green.
+- **[parallel]** P7.25/P7.26 (big integers) with the object model; coordinate
+  `container_binary_ir.go`/`emit.go` edits with the object-model owner.
+- **[parallel]** P7.28/P7.29 (imports) with the object model once P7.03 is green.
+- **[parallel]** P7.33 fixtures may be written ahead of a package, but the
+  golden is merged only with the implementation.
 
 ### Acceptance criteria
 
-- [ ] A published conformance report counts passing/failing fixtures per
-      feature area; README does not claim a compatibility level beyond it.
-- [ ] All features listed above have differential tests against CPython 3.12.
+- [ ] Every work package P7.02–P7.34 is checked only when its acceptance test,
+      differential fixture, documentation update and any divergence row are in
+      the same change.
+- [ ] A published conformance report counts passing/failing/skipped fixtures per
+      work package and feature area; README does not claim a compatibility level
+      beyond it.
+- [ ] Every completed package has differential tests against CPython 3.12.
 - [ ] Unsupported standard-library or language features fail with explicit,
-      documented errors rather than wrong answers.
-- [ ] Known divergences are listed in `docs/COMPATIBILITY.md`.
+      documented errors rather than wrong answers; no package introduces a
+      silent fallback.
+- [ ] Known divergences are listed in `docs/COMPATIBILITY.md` next to the package
+      that introduced them.
+- [ ] The phase status moves to Complete only when P7.34 (real-world corpus and
+      close-out report) is done.
 
 ### Dependencies
 
-Phase 6 native parity with the intended Python subset.
+Phase 6 native parity with the intended Python subset. P7.00 and P7.01 are the
+baseline; every remaining package lists its own prerequisites above.
 
 ### Testing requirements
 
-Large differential corpora, per-feature suites, regression tests for every fixed
-bug, and a conformance report generated by CI.
+Each package adds unit tests for new helpers, a differential fixture for the
+feature (or a precise reason none can exist yet), regression tests for every bug
+it fixes, and updates the per-area conformance report. The phase as a whole
+requires the large differential corpus and the close-out report from P7.34.
 
 ---
 

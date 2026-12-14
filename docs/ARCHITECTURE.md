@@ -289,8 +289,8 @@ options.
   builtins, `len`, membership, multiple-argument `print`,
   arithmetic/comparisons, assignment, `if`/`while`, positional functions with
   keyword/default arguments, `return`, and recursion. Classes, exceptions,
-  generators, imports, `match`, `with`, descriptors, container ordering and big
-  integers are unsupported and fail explicitly.
+  generators, imports, `match`, `with`, descriptors and big integers are
+  unsupported and fail explicitly.
 
 The backend is a concrete package (`internal/native`) so future backends
 (WebAssembly, another native target) can consume the same verified IR without
@@ -328,17 +328,18 @@ provides the bootstrap value model.
 - macOS/arm64 is the validated target. Linux/arm64, Linux/amd64, Windows/amd64
   and Windows/arm64 runtimes are being added and are not supported claims.
 - The bootstrap runs module code, integers, floats, booleans, `None`, strings,
-  lists, tuples, dicts, sets, `range`, `for` loops, unpacking, slicing,
-  comprehensions, f-strings, string operations, conversion builtins, `len`,
-  membership, multiple-argument `print`, arithmetic/comparisons, assignment,
-  `if`/`while`, functions with positional, keyword, default, keyword-only,
-  `*args` and `**kwargs` parameters, `return` and recursion. Classes, exceptions,
-  generators, closures, imports, `with`, `match`, decorators, async, container
-  methods, container ordering and big integers are unsupported and produce
-  explicit errors.
-- Container storage uses a fixed 32 MiB bump arena emitted as target-independent
-  LLVM IR; float cells use a separate fixed pool. Neither reclaims memory. Sets
-  iterate in insertion order rather than CPython hash order.
+  lists, tuples, dicts, sets, `range`, `for` loops, unpacking, slicing, slice
+  assignment, sequence ordering and dict union, comprehensions, f-strings, string
+  operations, conversion builtins, `len`, membership, multiple-argument `print`,
+  arithmetic/comparisons, assignment, `if`/`while`, functions with positional,
+  keyword, default, keyword-only, `*args` and `**kwargs` parameters, `return` and
+  recursion. Classes, exceptions, generators, closures, imports, `with`, `match`,
+  decorators, async, container methods and big integers are unsupported and
+  produce explicit errors.
+- Container storage uses a general chunked bump allocator emitted as
+  target-independent LLVM IR; it maps fresh chunks through the runtime as needed
+  and never reclaims memory (ADR-0010). Float cells use a separate fixed pool.
+  Sets iterate in insertion order rather than CPython hash order.
 - No Go runtime, bytecode VM or C runtime is linked into the executable.
 - Threads and the GIL: Scute does not implement a GIL. Concurrency is explicitly
   unsupported until documented.

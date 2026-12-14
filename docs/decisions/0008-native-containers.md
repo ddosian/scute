@@ -4,7 +4,8 @@
 - Date: 2026-12-13
 - Decision owners: Architect, Code Generation Engineer, Runtime Engineer
 - Supersedes: —
-- Superseded by: —
+- Superseded by: ADR-0010 (fixed-arena allocation only; the container object
+  model below remains in force)
 
 ## Context
 

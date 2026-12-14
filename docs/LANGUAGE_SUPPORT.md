@@ -14,12 +14,14 @@ Execution is handled by the native backend (`internal/native`) and a
 hand-written assembly runtime. The backend emits textual LLVM IR and links a
 native executable with `clang`. The implemented bootstrap supports: module-level
 code, integers, floats, booleans, `None`, strings, lists, tuples, dictionaries,
-sets, `range`, `for` loops, unpacking, slicing, comprehensions, f-strings,
-string operations, conversion builtins, `len`, membership, multiple-argument
-`print`, arithmetic/comparisons, assignment, `if`/`while`, keyword/default
-argument binding, and positional functions with `return` and recursion. Classes, exceptions, generators, imports,
-`match`, `with`, descriptors, big integers and tracebacks are unsupported and
-produce explicit errors.
+sets, `range`, `for` loops, unpacking, slicing, slice assignment, sequences
+ordering, dict union, comprehensions, f-strings, string operations, conversion
+builtins, `len`, membership, multiple-argument `print`, arithmetic/comparisons,
+assignment, `if`/`while`, keyword/default argument binding, and positional
+functions with `return` and recursion. Container storage uses a general
+allocator that maps fresh chunks on demand. Classes, exceptions, generators,
+imports, `match`, `with`, descriptors, big integers and tracebacks are
+unsupported and produce explicit errors.
 
 The target matrix is macOS/arm64, Linux/arm64, Linux/amd64, Windows/amd64 and
 Windows/arm64; only macOS/arm64 is currently validated. Linux and Windows
@@ -40,12 +42,12 @@ the 3.12 feature set is measured.
 ## Native backend status
 
 This is the current execution matrix. It describes the implemented bootstrap
-native backend, not the retired VM. Twenty-eight differential fixtures pass
+native backend, not the retired VM. Thirty-one differential fixtures pass
 against CPython 3.12 on macOS/arm64 (`native_basics`, `native_floats`, and the
 `native_*` container, dict, set, string, method, f-string, conversion, builtin,
-call-argument, unpacking and slicing fixtures); the remaining fixtures are
-skipped because they use unsupported features. Linux and Windows runtimes are
-work in progress and are not tested claims.
+call-argument, unpacking, slicing and ordering/union fixture set); the remaining
+fixtures are skipped because they use unsupported features. Linux and Windows
+runtimes are work in progress and are not tested claims.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
@@ -61,31 +63,34 @@ work in progress and are not tested claims.
 | Assignment | Tested | Name assignment, chained and unpacking assignment, list item assignment, dict item assignment and deletion |
 | `if` / `while` | Tested | Branching and loop control |
 | `for` / `break` / `continue` | Tested (limited) | Over list, tuple, dict, set, `range` and `str`, with loop `else`; the general iterator protocol is not exposed |
-| `list` | Tested (limited) | Literals, repr, truthiness, indexing and negative indexing, item assignment, slicing, `len`, `in`, `==`, `+`, `*`; `append`, `extend`, `insert`, `pop`, `remove`, `index`, `count`, `reverse`, `clear`, `copy`; no ordering or sort |
-| `tuple` | Tested (limited) | Literals, repr, truthiness, indexing, slicing, `len`, `in`, `==`; immutable; no ordering or methods |
-| `dict` | Tested (limited) | Literals, insertion-order repr, get/set/delete, `len`, truthiness, key membership, iteration over keys, equality; `get`, `keys`, `values`, `items`, `pop`, `update`, `clear`, `copy` (views are lists); no union or ordering |
-| `set` | Tested (limited) | Literals, `set()`, `len`, truthiness, membership, equality, `\|`/`&`/`-`/`^`, iteration and repr; `add`, `discard`, `remove`, `clear`, `copy`; iteration/repr use insertion order (deliberate divergence); no ordering |
+| `list` | Tested (limited) | Literals, repr, truthiness, indexing and negative indexing, item assignment, slicing, slice assignment, `len`, `in`, `==`, `<`/`<=`/`>`/`>=`, `+`, `*`; `append`, `extend`, `insert`, `pop`, `remove`, `index`, `count`, `reverse`, `sort`, `clear`, `copy`; list iteration is index-based and is not size-checked (matches CPython) |
+| `tuple` | Tested (limited) | Literals, repr, truthiness, indexing, slicing, `len`, `in`, `==`, lexicographic ordering; immutable; no methods |
+| `dict` | Tested (limited) | Literals, insertion-order repr, get/set/delete, `len`, truthiness, key membership, iteration over keys, equality, union (`\|`, `\|=`), size changes during iteration raise `RuntimeError`; `get`, `keys`, `values`, `items`, `pop`, `update`, `clear`, `copy` (views are lists); `\|=` rebinds rather than mutating, so aliases are unaffected (documented divergence); no ordering |
+| `set` | Tested (limited) | Literals, `set()`, `len`, truthiness, membership, equality, `\|`/`&`/`-`/`^`, iteration and repr, size changes during iteration raise `RuntimeError`; `add`, `discard`, `remove`, `clear`, `copy`; iteration/repr use insertion order (deliberate divergence); no ordering |
 | Methods | Tested (limited) | Built-in list/dict/set/str methods are bound at a direct `obj.method(...)` call; method values that escape a call are an explicit error; no user-defined methods |
 | Unpacking | Tested | Exact and starred unpacking of list, tuple, `range` and `str`, nested targets and `for a, b in ...` |
-| `range` | Tested | 1–3 positional arguments, negative steps, `len`, membership, iteration and repr; slicing is an explicit `TypeError` |
+| `range` | Tested | 1–3 positional arguments, negative steps, `len`, membership, iteration, repr and slicing; slicing returns a `range` |
 | Comprehensions | Tested | List, dict and set comprehensions, filtered, multiple `for`/`if` clauses and nested forms |
 | `len()` | Tested | `str`, `list`, `tuple`, `dict`, `set` and `range` |
 | Builtins | Tested (limited) | `list`, `tuple`, `sorted`, `sum`, `min`, `max`, `enumerate`, `zip`, `reversed`, `abs`, `all`, `any`; `sorted` has no `key`/`reverse`; `enumerate`/`zip`/`reversed` return eager lists |
 | Conversions | Tested (limited) | `str`, `repr`, `bool`, `int` and `float` for supported scalar/container values; `int(str)` decimal and `float(str)` for at most 15 significant digits/exponents in [-22, 22] |
-| Functions | Tested (limited) | Direct calls with positional, keyword, default, keyword-only, `*args` and `**kwargs` parameters; `return` and recursion; no calls through aliases or star-expanded call arguments |
+| Functions | Tested | Direct and indirect calls with positional, keyword, default, keyword-only, `*args` and `**kwargs` parameters; function values stored, passed, returned and called through a per-function binder; closures, cells, `nonlocal` and late binding; `return` and recursion |
 | Keyword/default arguments | Tested | Keyword calls, positional and keyword-only defaults, `*args` tuples and `**kwargs` dicts; defaults are evaluated once at definition time and keep identity |
 | Arithmetic and comparisons | Tested (limited) | Integer and float arithmetic/comparisons; exact integer range is 61-bit; string concatenation/repetition; container equality and membership; set operators |
 | Unsupported constructs | Explicit error | `native: ... not supported yet`; no fallback |
 
 Unsupported in the native backend: classes and user-defined methods, descriptors,
-exceptions and `try`, generators, closures and cells, container ordering,
-unsupported built-in methods and argument forms, dict union, slice assignment,
-item deletion for tuples/strings, range slicing, non-empty f-string format
-specs, `%` string formatting, imports, `with`, `match`, decorators, async,
-star-expanded call arguments, calls through aliases, arbitrary-precision
+exceptions and `try`, generators, built-in method values that
+escape a call, unsupported built-in methods and argument forms, tuple/string item
+deletion, non-empty f-string format
+specs, `%` string formatting, imports, `with`, `match`, stateful class
+decorators, async,
+star-expanded call arguments, indirect calls with complex signatures,
+arbitrary-precision
 integers, the standard library and threads.
-Floats use a fixed runtime pool and lists/tuples/dicts/sets use a fixed 32 MiB
-bump arena; neither frees storage, and exhaustion is an explicit `MemoryError`.
+Floats use a fixed runtime pool and containers use a general bump allocator that
+maps fresh chunks as needed; neither frees storage, and exhaustion is an explicit
+`MemoryError`.
 Growing a list leaves a negative-length superseded header so aliases follow the
 replacement; ADR-0009 documents the mechanism. Dict lookup is linear, not
 hash-based.

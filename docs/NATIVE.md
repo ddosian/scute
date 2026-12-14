@@ -73,8 +73,9 @@ Runtime values are **64-bit tagged handles** (`i64` in LLVM IR):
 
 - a value is a single 64-bit word;
 - the tag distinguishes integer, boolean, `None`, string, float, list and tuple;
-- iterators, ranges, slices, dictionaries and sets are boxed objects with a
-  dedicated kind word, because the three tag bits can only encode tags 0–7;
+- iterators, ranges, slices, dictionaries, sets and function values are boxed
+  objects with a dedicated kind word, because the three tag bits can only encode
+  tags 0–7;
 - there is no `ScuteValue*`, no boxed C struct and no C union;
 - integers are signed 64-bit values in the bootstrap;
 - strings are runtime-owned handles containing a length and bytes; they are
@@ -90,12 +91,13 @@ The exact tag layout is owned by the assembly runtime and the emitted container
 helpers. Generated LLVM IR and the runtime must agree on it, but it is not a
 public ABI and may change while language coverage grows.
 
-Container storage is allocated from a fixed 32 MiB zero-initialised arena by a
-bump allocator emitted as target-independent LLVM IR. Nothing is reclaimed;
-exhaustion is an explicit `MemoryError`. Float cells keep their separate fixed
-pool. A reclaiming allocator is still future work and must not depend on libc.
-Dict and set lookup scans entries linearly; sets iterate in insertion order, a
-deliberate divergence from CPython's hash order.
+Container storage is allocated by a general bump allocator emitted as
+target-independent LLVM IR. It starts empty and requests fresh anonymous
+mappings from the runtime as it grows, so there is no fixed arena limit; nothing
+is reclaimed, and a failed mapping is an explicit `MemoryError`. Float cells
+keep their separate fixed pool. A reclaiming allocator is still future work and
+must not depend on libc. Dict and set lookup scans entries linearly; sets
+iterate in insertion order, a deliberate divergence from CPython's hash order.
 
 ---
 
@@ -104,14 +106,15 @@ deliberate divergence from CPython's hash order.
 - The assembly runtime defines the entry point (`_start`/`scute_start`), calls the
   generated module entry, and exits through the platform exit path with status 0
   or a runtime error status.
-- Generated Python functions are LLVM functions returning `i64` and taking the
-  backend's internal argument layout. The bootstrap binds positional, keyword,
+- Generated Python functions are LLVM functions returning `i64` and taking
+  `(i32 argc, ptr argv, i64 closure)`. The bootstrap binds positional, keyword,
   default, keyword-only, `*args` and `**kwargs` parameters for direct calls and
-  returns a tagged value.
+  returns a tagged value. `closure` is the function object; nested functions read
+  their captured cells from it.
 - The convention is private to the emitter and runtime. It is not a C ABI and is
   not stable for external callers.
-- Star-expanded call arguments (`f(*xs)`, `f(**d)`) and calls through aliases are
-  rejected explicitly.
+- Star-expanded call arguments (`f(*xs)`, `f(**d)`) are rejected explicitly.
+  Calls through function values use the indirect positional convention.
 - Recursion uses the native stack. There is no Python recursion-limit check yet.
 
 There is no Python frame object, no traceback and no source-line metadata in
@@ -133,6 +136,7 @@ declare i64  @scute_rt_compare(i64, i64, i64)
 declare void @scute_rt_error(ptr)
 declare ptr  @scute_rt_str(i64)
 declare void @scute_rt_write_raw(ptr)
+declare ptr  @scute_rt_map(i64)
 ```
 
 - `scute_rt_print` writes one primitive tagged value to stdout and appends a
@@ -143,6 +147,8 @@ declare void @scute_rt_write_raw(ptr)
 - `scute_rt_str` formats a primitive value into static or scratch storage.
 - `scute_rt_write_raw` writes a NUL-terminated byte string to stdout without a
   newline; the emitted container helpers use it for repr output.
+- `scute_rt_map` requests a fresh anonymous read/write mapping for the general
+  container allocator (`mmap` on macOS/Linux, `VirtualAlloc` on Windows).
 - `scute_rt_error` writes a runtime error message to stderr and exits non-zero.
 - The runtime is implemented in assembly per target and uses raw syscalls:
   `write`, `exit`, and later `mmap`/`munmap`.
@@ -176,23 +182,28 @@ supported.
   61-bit magnitude; `float(str)` accepts at most 15 significant digits and
   exponents in [-22, 22].
 - Lists and tuples support literals, repr, truthiness, indexing with negative
-  indices, slicing, membership, equality, unpacking, iteration and `len`. Lists
-  additionally support item assignment and deletion, concatenation and
-  repetition. Container ordering, slice assignment and item deletion from
-  tuples/strings are rejected explicitly.
+  indices, slicing, membership, equality, lexicographic ordering, unpacking,
+  iteration and `len`. Lists additionally support item assignment, deletion,
+  slice assignment, concatenation and repetition. Container ordering is
+  implemented for list/list and tuple/tuple pairs; mixed list/tuple, set and
+  dict ordering is rejected explicitly.
 - Dictionaries preserve insertion order and support literals, repr, get/set,
-  key deletion, membership, equality, iteration over keys and `len`. Sets
-  support literals, membership, equality, `|`/`&`/`-`/`^`, iteration, repr and
-  `len`; they iterate in insertion order rather than CPython hash order.
+  key deletion, membership, equality, union (`|`, `|=`), iteration over keys and
+  `len`. Sets support literals, membership, equality, `|`/`&`/`-`/`^`,
+  iteration, repr and `len`; they iterate in insertion order rather than CPython
+  hash order.
+- Dict and set iterators record the container size and raise `RuntimeError` if
+  the container changes size during iteration. List iterators are index-based
+  and are not size-checked, matching CPython.
 - Built-in methods are bound at a direct `obj.method(...)` call: lists support
-  `append`/`extend`/`insert`/`pop`/`remove`/`index`/`count`/`reverse`/`clear`/
-  `copy`, dicts support `get`/`keys`/`values`/`items`/`pop`/`update`/`clear`/
-  `copy`, sets support `add`/`discard`/`remove`/`clear`/`copy`, and strings
-  support `upper`/`lower` (ASCII), `strip`, `split`, `join`, `startswith`/
-  `endswith`, `replace`, `find` and `count`. Dict views are eager lists; escaped
-  method values are refused.
+  `append`/`extend`/`insert`/`pop`/`remove`/`index`/`count`/`reverse`/`sort`/
+  `clear`/`copy`, dicts support `get`/`keys`/`values`/`items`/`pop`/`update`/
+  `clear`/`copy`, sets support `add`/`discard`/`remove`/`clear`/`copy`, and
+  strings support `upper`/`lower` (ASCII), `strip`, `split`, `join`,
+  `startswith`/`endswith`, `replace`, `find` and `count`. Dict views are eager
+  lists; escaped method values are refused.
 - `range` supports one to three integer arguments, negative steps, iteration,
-  membership, `len` and repr. Slicing a `range` is rejected explicitly.
+  membership, `len`, repr and slicing. Slicing returns a `range` object.
 - There are no user-defined operator hooks; every value is a built-in type.
 
 Unsupported operations take the runtime error path rather than returning a wrong
@@ -205,7 +216,8 @@ answer.
 - Module and function names are stored in runtime-managed storage keyed by
   generated symbols.
 - Assignment updates the current binding.
-- There are no closures, cells or `nonlocal` in the bootstrap.
+- Captured names use heap cells, so closures and `nonlocal` work after the
+  defining frame returns.
 - A missing global is a runtime error. The statically recognised builtins in the
   bootstrap subset are `print`, `len`, `range`, `dict` (zero arguments), `set`
   (zero or one iterable argument), `str`/`repr`/`bool`/`int`/`float` (zero or one
@@ -223,13 +235,24 @@ answer.
 - Calls evaluate arguments left to right, then branch to the callee. Direct
   calls bind positional and keyword arguments, fill defaults, collect `*args`
   into a tuple and `**kwargs` into a dict.
+- Functions are also runtime values (boxed kind 14) carrying a code pointer,
+  positional arity, a simple-signature flag and captured cell pointers. They can
+  be stored, passed, returned and called through a name or parameter. Indirect
+  calls go through a generated per-function binder (`@scute_bind_N`) and support
+  positional arguments, positional defaults, keywords, keyword-only parameters,
+  `*args` and `**kwargs`, with duplicate/unknown/missing diagnostics. See
+  ADR-0011.
+- A `CellSlot` or `FreeSlot` is a heap-allocated one-word box. `nonlocal`
+  writes through the cell and later calls observe the new value; cells survive
+  the defining frame. An unread cell is the sentinel `-1`, so reading one raises
+  `NameError` instead of returning a stale value.
 - Defaults are evaluated once when the definition executes and stored in
   per-function globals; call sites load them for missing parameters.
 - `return` produces a tagged value; falling off the end returns `None`.
 - Recursion works through the native stack; there is no Python recursion-limit
   check yet.
-- Star-expanded call arguments (`f(*xs)`, `f(**d)`) and calls through aliases are
-  rejected explicitly. There are no methods, decorators, closures or generators.
+- Star-expanded call arguments (`f(*xs)`, `f(**d)`) are rejected explicitly.
+  Methods and generators are not implemented; unsupported paths fail explicitly.
 
 ---
 
@@ -266,14 +289,14 @@ The bootstrap native backend supports, on macOS/arm64:
 - `list`/`tuple`/`sorted`/`sum`/`min`/`max`/`enumerate`/`zip`/`reversed`/
   `abs`/`all`/`any` builtins (positional only; `enumerate`/`zip`/`reversed`
   return eager lists);
-- arithmetic and comparisons, including container equality, membership and set
-  operators;
+- arithmetic and comparisons, including container equality, lexicographic
+  ordering, membership, dict union and set operators;
 - `len` for `str`, `list`, `tuple`, `dict`, `set` and `range`;
-- assignment, including list item assignment and dict assignment/deletion, and
-  sequence unpacking;
+- assignment, including list item assignment, list slice assignment, dict
+  assignment/deletion, and sequence unpacking;
 - `if` and `while`;
 - `for` over list, tuple, dict, set, `range` and `str`, with `break`, `continue`
-  and loop `else`;
+  and loop `else`, plus dict/set size-change checks during iteration;
 - list, dict and set comprehensions, including filtered and nested forms;
 - direct built-in methods on lists, dicts, sets and strings;
 - functions with positional, keyword, default, keyword-only, `*args` and
@@ -281,11 +304,11 @@ The bootstrap native backend supports, on macOS/arm64:
 
 Everything else is unsupported. In particular, the backend rejects classes and
 user-defined methods, descriptors, exceptions and `try`, generators and `yield`,
-closures and cells, container ordering, unsupported built-in methods, dict
-union, slice assignment, tuple/string item deletion, `range` slicing,
-star-expanded call arguments, calls through aliases, imports, `with`, `match`,
-decorators, async, arbitrary-precision integers, the standard library and
-threads.
+unsupported built-in methods, tuple/string item deletion,
+non-empty f-string format specs, `%` string formatting, star-expanded call
+arguments, indirect calls with complex signatures, imports, `with`, `match`,
+stateful decorators, async, arbitrary-precision integers, the standard library
+and threads.
 
 Unsupported constructs are rejected with an explicit backend error before
 `clang` runs. There is no silent fallback and no claim of Python compatibility
@@ -298,11 +321,12 @@ beyond this measured subset.
 - The runtime owns all value storage.
 - There is no reference counting and no tracing collector yet.
 - String and container storage is never reclaimed during the bootstrap. Lists,
-  tuples, dicts and sets use a fixed 32 MiB bump arena and floats use a fixed
-  65,536-cell pool; exhausting either is an explicit `MemoryError`. Growing a
-  list, dict or set allocates a replacement and leaves the old shape
-  unreachable; aliases follow a superseded header (kind 13 for boxed objects, a
-  negative length for lists) to the replacement.
+  tuples, dicts and sets use a general bump allocator that maps fresh chunks from
+  the runtime as needed, and floats use a fixed 65,536-cell pool; a failed
+  mapping or pool exhaustion is an explicit `MemoryError`. Growing a list, dict
+  or set allocates a replacement and leaves the old shape unreachable; aliases
+  follow a superseded header (kind 13 for boxed objects, a negative length for
+  lists) to the replacement.
 - Object identity is handle identity; interning and small-integer identity rules
   are not yet a compatibility claim.
 - `__del__`, weak references and `id()` semantics are not implemented.

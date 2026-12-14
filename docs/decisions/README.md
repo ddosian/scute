@@ -36,8 +36,10 @@ dependencies.
 | [0005](0005-lexer-token-ranges.md) | Lexer token ranges and CPython tokenize fidelity | Accepted |
 | [0006](0006-bytecode-v1.md) | Bytecode v1 contract and backend seam | Superseded by ADR-0007 |
 | [0007](0007-native-codegen.md) | Native code generation via textual LLVM IR and assembly runtimes | Accepted |
-| [0008](0008-native-containers.md) | Native container object model and fixed-arena allocation | Accepted |
+| [0008](0008-native-containers.md) | Native container object model and fixed-arena allocation | Superseded by ADR-0010 (allocation only) |
 | [0009](0009-list-superseded-header.md) | List growth uses a negative-length superseded header | Accepted |
+| [0010](0010-general-allocator.md) | General chunked allocator for container storage | Accepted |
+| [0011](0011-indirect-call-binders.md) | Per-function binders for indirect calls | Accepted |
 
 ## Template
 

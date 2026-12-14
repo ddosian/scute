@@ -11,8 +11,27 @@ All notable changes to Scute are recorded here. The format follows
 
 ### Added
 
+- Closures, heap cells and `nonlocal` (P7.02): captured names live in
+  heap-allocated cells carried by the function object; the calling convention
+  gained a closure argument; late binding, nested closures and closures returned
+  from their defining frame work. Unbound cells raise `NameError`.
+- Full indirect call binding (P7.03): each function gets a generated binder, and
+  indirect calls support positional arguments, defaults, keywords,
+  keyword-only parameters, `*args` and `**kwargs` with duplicate/unknown/missing
+  diagnostics. Rebinding a name to a non-callable is observed. See ADR-0011.
+- General chunked allocator for container storage (ADR-0010): the emitted LLVM
+  IR maps fresh chunks through `scute_rt_map` (`mmap` on macOS/Linux,
+  `VirtualAlloc` on Windows) instead of using a fixed 32 MiB BSS arena.
+- Lexicographic list/tuple ordering (`<`, `<=`, `>`, `>=`), dictionary union
+  (`|`, `|=`), list slice assignment (contiguous and extended steps, including
+  alias-safe self-assignment), `range` slicing, dict/set size-change detection
+  during iteration (`RuntimeError`, matching CPython), and identity/depth guards
+  so recursive container equality and ordering raise `RecursionError` instead of
+  exhausting the native stack.
+
 - Built-in methods on lists (`append`, `extend`, `insert`, `pop`, `remove`,
-  `index`, `count`, `reverse`, `clear`, `copy`), dicts (`get`, `keys`, `values`,
+  `index`, `count`, `reverse`, `sort`, `clear`, `copy`), dicts (`get`, `keys`,
+  `values`,
   `items`, `pop`, `update`, `clear`, `copy`), sets (`add`, `discard`, `remove`,
   `clear`, `copy`) and strings (`upper`, `lower`, `strip`, `split`, `join`,
   `startswith`, `endswith`, `replace`, `find`, `count`), bound statically for
@@ -34,13 +53,13 @@ All notable changes to Scute are recorded here. The format follows
 - Native dictionaries and sets: insertion-ordered dicts with get/set/delete,
   key membership, iteration, equality, comprehensions and `dict()`; sets with
   membership, equality, `|`/`&`/`-`/`^`, iteration, comprehensions and `set()`.
-  Dict/set storage uses the same fixed arena and linear lookup. Sets iterate in
-  insertion order, a documented divergence from CPython hash order.
+  Dict/set storage uses the same general allocator and linear lookup. Sets
+  iterate in insertion order, a documented divergence from CPython hash order.
 - Native list and tuple values, `range`, `for`/`break`/`continue` with loop
   `else`, sequence unpacking (exact and starred), string indexing by code point,
   list/tuple/string slicing, list comprehensions, `len`, container
   membership/equality, container concatenation/repetition and multiple-argument
-  `print`. Container storage is a fixed 32 MiB bump arena emitted as
+  `print`. Container storage uses a general chunked allocator emitted as
   target-independent LLVM IR; CPython-verified differential fixtures cover the
   milestone.
 - Deterministic conformance report tool (`scripts/conformance-report.sh` and

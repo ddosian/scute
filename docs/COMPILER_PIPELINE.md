@@ -399,9 +399,8 @@ The bootstrap native backend supports, on macOS/arm64:
   `*args` and `**kwargs` parameters, `return` and recursion.
 
 Everything else — classes, methods and descriptors, exceptions and `try`,
-generators and `yield`, closures and cells, container ordering, unsupported
-built-in methods, dict
-union, slice assignment, `range` slicing, star-expanded call arguments, calls
+generators and `yield`, closures and cells, unsupported built-in methods,
+star-expanded call arguments, calls
 through aliases, imports, `with`, `match`, decorators, async,
 arbitrary-precision integers and the standard library
 — is unsupported. The backend returns an explicit error naming the construct.

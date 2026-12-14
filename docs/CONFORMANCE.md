@@ -88,7 +88,7 @@ The script runs the two harness tests with `go test -json`, parses the machine
 readable events, and writes Markdown containing:
 
 - environment metadata (commit, Go version, CPython version, host, clang);
-- pass/fail/skip/not-run counts per suite;
+- pass/fail/skip/not-run counts per suite and per feature area;
 - a per-fixture status table;
 - the diagnostic for every skipped or failing fixture;
 - the command needed to reproduce the run.
@@ -135,19 +135,20 @@ tree would go stale and would be mistaken for a current measurement.
   `semantics/native_basics.py`, `semantics/native_floats.py` and the
   `semantics/native_*` container fixtures: integers, floats, booleans, `None`,
   strings, lists, tuples, dicts, sets, `range`, `for` loops, unpacking, slicing,
-  comprehensions, f-strings, string operations, conversion builtins,
+  slice assignment, sequence ordering, dict union, comprehensions, f-strings,
+  string operations, conversion builtins,
   `list`/`tuple`/`sorted`/`sum`/`min`/`max`/`enumerate`/`zip`/`reversed`/`abs`/
   `all`/`any`, `len`, membership, multiple-argument `print`, direct built-in
   methods, keyword/default/`*args`/`**kwargs` binding for direct calls,
   arithmetic and comparisons, assignment, `if`/`while`, and functions with
-  `return`.
+  `return`. As of the last run, 31 fixtures pass and 11 are skipped.
 - Classes, exceptions, generators, imports, `match`, `with`, descriptors,
-  container ordering, unsupported built-in methods, dict union, slice
-  assignment, `range` slicing, non-empty f-string format specs, `%` formatting,
-  star-expanded call arguments, calls through aliases and big integers are
-  unsupported and fail explicitly. The report lists the diagnostic for each
-  skipped fixture. Sets iterate in insertion order rather than CPython hash
-  order; fixtures avoid order-sensitive set output.
+  non-empty f-string format specs, `%` formatting, star-expanded call arguments,
+  indirect calls with complex signatures and big integers are unsupported and
+  fail explicitly.
+  The report lists the diagnostic for each skipped fixture. Sets iterate in
+  insertion order rather than CPython hash order; fixtures avoid order-sensitive
+  set output.
 - A fixture is skipped only when stderr carries an explicit `native:` backend
   diagnostic. A Python runtime error that happens to contain the word
   "unsupported" is a failure, not a skip.
