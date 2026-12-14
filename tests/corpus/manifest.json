@@ -1,0 +1,135 @@
+{
+  "schema": 1,
+  "description": "Real-world Phase 7 corpus. Each program is a directory containing main.py; an entry either matches CPython exactly or is a pinned expected failure. See README.md.",
+  "programs": [
+    {
+      "name": "text_report",
+      "category": "text processing"
+    },
+    {
+      "name": "csv_summary",
+      "category": "text processing"
+    },
+    {
+      "name": "log_analysis",
+      "category": "text processing"
+    },
+    {
+      "name": "algorithms",
+      "category": "data structures and algorithms"
+    },
+    {
+      "name": "graph_search",
+      "category": "data structures and algorithms"
+    },
+    {
+      "name": "lru_cache",
+      "category": "data structures and algorithms"
+    },
+    {
+      "name": "shapes_hierarchy",
+      "category": "classes and inheritance"
+    },
+    {
+      "name": "inventory_dataclass",
+      "category": "classes and standard library"
+    },
+    {
+      "name": "transactions",
+      "category": "exceptions and context managers"
+    },
+    {
+      "name": "generator_pipeline",
+      "category": "generators and iterators"
+    },
+    {
+      "name": "config_merge",
+      "category": "standard library (json, pathlib)"
+    },
+    {
+      "name": "task_board",
+      "category": "imports and packages",
+      "multi_file": true
+    },
+    {
+      "name": "boundary_format_spec",
+      "category": "boundary: f-string format specs",
+      "expected_failure": {
+        "kind": "boundary",
+        "reason": "alignment/width format specs are outside the supported f-string subset",
+        "scute_exit": 1,
+        "error_contains": ["f-string format spec", "not supported yet"]
+      }
+    },
+    {
+      "name": "boundary_int_base",
+      "category": "boundary: int(s, base)",
+      "expected_failure": {
+        "kind": "boundary",
+        "reason": "int(s, base) is not implemented; only base-10 int(str) is supported",
+        "scute_exit": 1,
+        "error_contains": ["int() with 2 arguments is not supported yet"]
+      }
+    },
+    {
+      "name": "boundary_percent_format",
+      "category": "boundary: percent formatting",
+      "expected_failure": {
+        "kind": "boundary",
+        "reason": "percent formatting is unsupported and fails as a runtime TypeError, not an explicit backend diagnostic",
+        "scute_exit": 1,
+        "error_contains": ["TypeError: unsupported operand type(s) for arithmetic"]
+      }
+    },
+    {
+      "name": "boundary_file_io",
+      "category": "boundary: file I/O",
+      "expected_failure": {
+        "kind": "boundary",
+        "reason": "file I/O is absent; open() is an undefined name rather than an explicit unsupported-file-I/O diagnostic",
+        "scute_exit": 1,
+        "error_contains": ["NameError: name 'open' is not defined"]
+      }
+    },
+    {
+      "name": "defect_triple_quote",
+      "category": "defect: triple-quoted literals",
+      "expected_failure": {
+        "kind": "defect",
+        "reason": "a triple-quoted literal keeps two closing quote characters (string decodeString bug)",
+        "scute_exit": 0,
+        "stdout_contains": ["native\"\""]
+      }
+    },
+    {
+      "name": "defect_adjacent_strings",
+      "category": "defect: adjacent string literals",
+      "expected_failure": {
+        "kind": "defect",
+        "reason": "adjacent string literals are emitted with their quote characters and indentation instead of being concatenated",
+        "scute_exit": 0,
+        "stdout_contains": ["scute \"", "\"runs "]
+      }
+    },
+    {
+      "name": "defect_updated_dict",
+      "category": "defect: dict type identity",
+      "expected_failure": {
+        "kind": "defect",
+        "reason": "a dict mutated after creation loses its type identity, so type() fails and isinstance(d, dict) is False",
+        "scute_exit": 1,
+        "error_contains": ["TypeError: type() is not supported for this value yet"]
+      }
+    },
+    {
+      "name": "defect_asdict_json",
+      "category": "defect: dataclasses.asdict with json.dumps",
+      "expected_failure": {
+        "kind": "defect",
+        "reason": "json.dumps rejects the mapping returned by dataclasses.asdict because it was built by key assignment",
+        "scute_exit": 1,
+        "error_contains": ["TypeError: type() is not supported for this value yet"]
+      }
+    }
+  ]
+}

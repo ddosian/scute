@@ -281,7 +281,7 @@ var phase7Packages = []workPackage{
 	{
 		ID:       "P7.34",
 		Title:    "Real-world corpus and final report",
-		Evidence: "no fixture family yet: the real-world corpus is this package's own deliverable",
+		Evidence: "no execution fixtures under tests/fixtures: the real-world corpus lives in tests/corpus and is measured by its own runner (`go test ./tests/corpus`), with results and pinned boundaries/defects recorded in docs/PHASE7_REPORT.md",
 	},
 }
 
