@@ -107,6 +107,39 @@ func equivalenceFixtures(t *testing.T) []equivalenceFixture {
 			expected: "45\n120\n3\n-4\n1\nTrue\n2\nTrue\nTrue\nTrue\nx\nTrue\n",
 		},
 		equivalenceFixture{
+			name: "native_fold_extended.py",
+			path: filepath.Join("testdata", "native_fold_extended.py"),
+			expected: "1152921504606846977 1152921504606846977\n" +
+				"1329227995784915872903807060280344576\n" +
+				"1267650600228229401496703205376\n" +
+				"-2535301200456458802993406410752\n" +
+				"0.5 -0.5 0.0625\n" +
+				"384307168202282325 1 -384307168202282326 2\n" +
+				"158456325028528675187087900672 8388608 -8388608\n" +
+				"0 -1152921504606846977\n" +
+				"1152921504606846976 1152921504606846976\n" +
+				"True False True\n" +
+				"a\nb\n" +
+				"abc\n" +
+				"\\n café\n" +
+				"line1line2\n" +
+				"xA\ty\n" +
+				"True True\n" +
+				"3.5 3.5 3.5\n" +
+				"3.0 -4.0 -4.0 3.0\n" +
+				"1.5 0.5 -0.5 -1.5\n" +
+				"3.0 1.5\n" +
+				"-0.0 -0.0\n" +
+				"1024.0 0.25 -8.0 1024.0\n" +
+				"3.375 0.2962962962962963 1.0000000000000056e-100\n" +
+				"5.562684646268003e-309\n" +
+				"1.0 -0.0\n" +
+				"2.5 -3.5 3.0 1.5\n" +
+				"7.5 5.5 17.5 3.5\n" +
+				"2.0 0.5\n" +
+				"True True True True\n",
+		},
+		equivalenceFixture{
 			name:     "hello.py",
 			path:     filepath.Join("..", "..", "examples", "hello.py"),
 			expected: "Hello, Scute!\n",
@@ -151,6 +184,58 @@ func TestOptimizationChangesTheIR(t *testing.T) {
 	}
 	if !strings.Contains(optDump, "CONST Int 45") {
 		t.Errorf("optimised IR does not contain the folded arithmetic result 45:\n%s", optDump)
+	}
+}
+
+// TestExtendedFixtureFoldsNewConstants proves the extended equivalence fixture
+// actually exercises the new folding paths: big integers, decoded strings and
+// exact float operations all disappear from the optimised IR.
+func TestExtendedFixtureFoldsNewConstants(t *testing.T) {
+	t.Parallel()
+	source, err := os.ReadFile(filepath.Join("testdata", "native_fold_extended.py"))
+	if err != nil {
+		t.Fatalf("reading fixture: %v", err)
+	}
+	driver := compiler.New()
+	optimized, err := driver.Compile(context.Background(), compiler.Options{
+		Filename: "native_fold_extended.py",
+		Source:   source,
+	})
+	if err != nil {
+		t.Fatalf("optimised Compile: %v", err)
+	}
+	unoptimized, err := driver.Compile(context.Background(), compiler.Options{
+		Filename:            "native_fold_extended.py",
+		Source:              source,
+		DisableOptimization: true,
+	})
+	if err != nil {
+		t.Fatalf("unoptimised Compile: %v", err)
+	}
+	if err := ir.Verify(optimized.IR); err != nil {
+		t.Fatalf("optimised IR failed verification: %v", err)
+	}
+	optDump := ir.Sprint(optimized.IR)
+	plainDump := ir.Sprint(unoptimized.IR)
+	if optDump == plainDump {
+		t.Fatal("optimised and unoptimised IR are identical")
+	}
+	for _, unwanted := range []string{"BINARY div", "BINARY pow", "COMPARE"} {
+		if strings.Contains(optDump, unwanted) {
+			t.Errorf("optimised IR still contains %s:\n%s", unwanted, optDump)
+		}
+	}
+	for _, want := range []string{
+		"CONST Int 1267650600228229401496703205376",
+		"CONST Int -2535301200456458802993406410752",
+		"CONST Str \"xA\\ty\"",
+		"CONST Float 5.562684646268003e-309",
+		"CONST Float 1.0000000000000056e-100",
+		"CONST Float 3.375",
+	} {
+		if !strings.Contains(optDump, want) {
+			t.Errorf("optimised IR is missing %q:\n%s", want, optDump)
+		}
 	}
 }
 

@@ -6,18 +6,23 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/ddosian/scute/internal/ir"
+	"github.com/ddosian/scute/internal/literal"
 )
 
 const (
-	// Scute's native backends represent integers as a 61-bit signed payload.
-	// Folding outside that range would turn a runtime error or a bigger-int
-	// value into a code-generation failure, so the pass stays inside it until
-	// arbitrary-precision integers land with the runtime.
-	minNativeInt = -(1 << 60)
+	// maxNativeInt bounds the tagged integer payload the native backends use for
+	// small integers. Big integers are supported too, but the runtime rejects
+	// boxed shift counts that lie outside this range.
 	maxNativeInt = (1 << 60) - 1
+
+	// maxFoldedBigIntBits bounds compile-time big-integer work and matches the
+	// native runtime's documented 2048-limb (65536-bit) result cap. Operations
+	// whose result exceeds it are left to the runtime so the optimiser never
+	// turns a runtime OverflowError into a compile-time constant or stalls on a
+	// pathological exponent.
+	maxFoldedBigIntBits = 2048 * 32
 
 	// maxFoldedStringBytes bounds compile-time work so a pathological string
 	// concatenation cannot make compilation hang or allocate unbounded memory.
@@ -25,10 +30,10 @@ const (
 )
 
 var (
-	bigZero = big.NewInt(0)
-	bigOne  = big.NewInt(1)
-	minInt  = big.NewInt(minNativeInt)
-	maxInt  = big.NewInt(maxNativeInt)
+	bigZero   = big.NewInt(0)
+	bigOne    = big.NewInt(1)
+	bigNegOne = big.NewInt(-1)
+	maxInt    = big.NewInt(maxNativeInt)
 )
 
 // foldConstants runs the folding pass with a fresh analysis cache.
@@ -141,8 +146,8 @@ func foldInstruction(instr *ir.Instruction, defs map[*ir.Value]*ir.Instruction) 
 }
 
 // constantValue returns the canonical value of a value defined by a CONST
-// instruction. Raw source spellings are decoded only for forms the optimizer
-// can prove: integer and float spellings, and plain strings without escapes.
+// instruction. Raw source spellings are decoded with the shared literal
+// decoder, which produces the same value the native backend materialises.
 func constantValue(value *ir.Value, defs map[*ir.Value]*ir.Instruction) (ir.Literal, bool) {
 	if value == nil {
 		return ir.Literal{}, false
@@ -172,6 +177,9 @@ func literalValue(lit ir.Literal) (ir.Literal, bool) {
 		text := strings.ReplaceAll(lit.Raw, "_", "")
 		n, ok := new(big.Int).SetString(text, 0)
 		if !ok {
+			n, ok = new(big.Int).SetString(text, 10)
+		}
+		if !ok {
 			return ir.Literal{}, false
 		}
 		return intLiteral(n), true
@@ -189,54 +197,17 @@ func literalValue(lit ir.Literal) (ir.Literal, bool) {
 		if lit.Raw == "" {
 			return strLiteral(lit.Str), true
 		}
-		text, ok := plainStringValue(lit.Raw)
-		if !ok {
-			return ir.Literal{}, false
-		}
-		return strLiteral(text), true
+		return strLiteral(literal.DecodeString(lit.Raw)), true
 	case ir.BytesType:
 		if lit.Raw != "" {
-			// Bytes literals keep their source spelling and there is no
-			// decoded bytes payload to reason about yet.
+			// Bytes literals keep their source spelling; there is no decoded
+			// bytes payload to reason about yet.
 			return ir.Literal{}, false
 		}
 		return ir.Literal{Type: ir.BytesType, Bytes: append([]byte(nil), lit.Bytes...)}, true
 	default:
 		return ir.Literal{}, false
 	}
-}
-
-// plainStringValue decodes the narrow, unambiguous subset of string literals
-// the optimizer can prove without duplicating the full literal decoder: a
-// single- or double-quoted, non-triple, non-prefixed literal with no escapes.
-// Anything else (prefixes, triple quotes, escapes, adjacent literals whose
-// source spelling contains an interior delimiter) is left to the future
-// literal-decoding pass and is not folded.
-func plainStringValue(raw string) (string, bool) {
-	if len(raw) < 2 {
-		return "", false
-	}
-	quote := raw[0]
-	if quote != '\'' && quote != '"' {
-		return "", false
-	}
-	if len(raw) >= 6 && raw[1] == quote && raw[2] == quote {
-		return "", false
-	}
-	if raw[len(raw)-1] != quote {
-		return "", false
-	}
-	body := raw[1 : len(raw)-1]
-	for i := 0; i < len(body); i++ {
-		c := body[i]
-		if c == '\\' || c == quote || c == '\n' || c == '\r' {
-			return "", false
-		}
-	}
-	if !utf8.ValidString(body) {
-		return "", false
-	}
-	return body, true
 }
 
 func noneLiteral() ir.Literal { return ir.Literal{Type: ir.NoneType} }
@@ -271,8 +242,13 @@ func intOperand(lit ir.Literal) (*big.Int, bool) {
 	}
 }
 
-func intInRange(n *big.Int) bool {
-	return n.Cmp(minInt) >= 0 && n.Cmp(maxInt) <= 0
+// intFoldable reports whether n fits the bounded arbitrary-precision range the
+// optimiser is willing to materialise for compile-time work. The native
+// backends and IR verifier accept arbitrary big.Int literals; this cap is a
+// determinism and compile-time resource bound that also matches the runtime's
+// documented big-integer result limit.
+func intFoldable(n *big.Int) bool {
+	return n != nil && n.BitLen() <= maxFoldedBigIntBits
 }
 
 func truthiness(lit ir.Literal) (bool, bool) {
@@ -309,11 +285,11 @@ func foldUnary(op ir.UnaryOp, operand ir.Literal) (ir.Literal, bool) {
 		return boolLiteral(!value), true
 	case ir.UnaryInvert:
 		n, ok := intOperand(operand)
-		if !ok || !intInRange(n) {
+		if !ok || !intFoldable(n) {
 			return ir.Literal{}, false
 		}
 		result := new(big.Int).Not(n)
-		if !intInRange(result) {
+		if !intFoldable(result) {
 			return ir.Literal{}, false
 		}
 		return intLiteral(result), true
@@ -322,7 +298,7 @@ func foldUnary(op ir.UnaryOp, operand ir.Literal) (ir.Literal, bool) {
 			return floatLiteral(operand.Float), true
 		}
 		n, ok := intOperand(operand)
-		if !ok || !intInRange(n) {
+		if !ok || !intFoldable(n) {
 			return ir.Literal{}, false
 		}
 		return intLiteral(n), true
@@ -331,11 +307,11 @@ func foldUnary(op ir.UnaryOp, operand ir.Literal) (ir.Literal, bool) {
 			return floatLiteral(-operand.Float), true
 		}
 		n, ok := intOperand(operand)
-		if !ok || !intInRange(n) {
+		if !ok || !intFoldable(n) {
 			return ir.Literal{}, false
 		}
 		result := new(big.Int).Neg(n)
-		if !intInRange(result) {
+		if !intFoldable(result) {
 			return ir.Literal{}, false
 		}
 		return intLiteral(result), true
@@ -354,21 +330,35 @@ func foldBinary(op ir.BinaryOp, left, right ir.Literal) (ir.Literal, bool) {
 		}
 		return strLiteral(left.Str + right.Str), true
 	}
-	if left.Type == ir.FloatType && right.Type == ir.FloatType {
+	leftInt, leftIsInt := intOperand(left)
+	rightInt, rightIsInt := intOperand(right)
+	leftIsFloat := left.Type == ir.FloatType
+	rightIsFloat := right.Type == ir.FloatType
+	switch {
+	case leftIsFloat && rightIsFloat:
 		return foldFloatBinary(op, left.Float, right.Float)
-	}
-	a, ok := intOperand(left)
-	if !ok {
+	case leftIsInt && rightIsInt:
+		if op == ir.BinaryDiv {
+			return foldIntTrueDivide(leftInt, rightInt)
+		}
+		return foldIntBinary(op, leftInt, rightInt)
+	case (leftIsFloat && rightIsInt) || (leftIsInt && rightIsFloat):
+		return foldMixedBinary(op, left, right)
+	default:
 		return ir.Literal{}, false
 	}
-	b, ok := intOperand(right)
-	if !ok {
-		return ir.Literal{}, false
+}
+
+func foldIntBinary(op ir.BinaryOp, a, b *big.Int) (ir.Literal, bool) {
+	switch op {
+	case ir.BinaryPow:
+		return foldIntPow(a, b)
+	case ir.BinaryLShift:
+		return foldIntLShift(a, b)
+	case ir.BinaryRShift:
+		return foldIntRShift(a, b)
 	}
-	// Keep every folded operand and result inside the range the native
-	// backends represent. This avoids changing a program that currently fails
-	// at runtime (overflow) into one that fails at compile time.
-	if !intInRange(a) || !intInRange(b) {
+	if !intFoldable(a) || !intFoldable(b) {
 		return ir.Literal{}, false
 	}
 	var result *big.Int
@@ -389,25 +379,6 @@ func foldBinary(op ir.BinaryOp, left, right ir.Literal) (ir.Literal, bool) {
 		} else {
 			result = r
 		}
-	case ir.BinaryPow:
-		if b.Sign() < 0 || b.BitLen() > 7 {
-			return ir.Literal{}, false
-		}
-		if a.Sign() == 0 && b.Sign() == 0 {
-			// Python evaluates 0 ** 0 as 1; the guard keeps the intent explicit.
-			return intLiteral(bigOne), true
-		}
-		result = new(big.Int).Exp(a, b, nil)
-	case ir.BinaryLShift:
-		if b.Sign() < 0 || b.BitLen() > 6 {
-			return ir.Literal{}, false
-		}
-		result = new(big.Int).Lsh(a, uint(b.Int64()))
-	case ir.BinaryRShift:
-		if b.Sign() < 0 || b.BitLen() > 10 {
-			return ir.Literal{}, false
-		}
-		result = new(big.Int).Rsh(a, uint(b.Int64()))
 	case ir.BinaryBitOr:
 		result = new(big.Int).Or(a, b)
 	case ir.BinaryBitXor:
@@ -415,14 +386,137 @@ func foldBinary(op ir.BinaryOp, left, right ir.Literal) (ir.Literal, bool) {
 	case ir.BinaryBitAnd:
 		result = new(big.Int).And(a, b)
 	default:
-		// True division, matrix multiplication and the remaining operators can
-		// raise or return a type whose exact semantics need the runtime.
+		// True division is handled separately because it returns a float;
+		// matrix multiplication and unknown operators stay dynamic.
 		return ir.Literal{}, false
 	}
-	if !intInRange(result) {
+	if !intFoldable(result) {
 		return ir.Literal{}, false
 	}
 	return intLiteral(result), true
+}
+
+// foldIntPow folds Python's integer ** integer semantics. Non-negative
+// exponents stay exact integers; bounded negative exponents follow the runtime
+// path of converting the base to a float and using the exact float power.
+func foldIntPow(a, b *big.Int) (ir.Literal, bool) {
+	if b.Sign() == 0 {
+		// Python evaluates any integer base ** 0 as 1, including 0 ** 0.
+		return intLiteral(bigOne), true
+	}
+	if b.Sign() > 0 {
+		switch {
+		case a.Sign() == 0:
+			return intLiteral(bigZero), true
+		case a.Cmp(bigOne) == 0:
+			return intLiteral(bigOne), true
+		case a.Cmp(bigNegOne) == 0:
+			if b.Bit(0) == 1 {
+				return intLiteral(bigNegOne), true
+			}
+			return intLiteral(bigOne), true
+		}
+		// General base: |base| >= 2. The runtime rejects exponent > 65536
+		// and results beyond 2048 limbs; stay within those bounds.
+		if !b.IsInt64() || b.Int64() > maxFoldedBigIntBits {
+			return ir.Literal{}, false
+		}
+		if !intFoldable(a) {
+			return ir.Literal{}, false
+		}
+		result := new(big.Int).Exp(a, b, nil)
+		if !intFoldable(result) {
+			return ir.Literal{}, false
+		}
+		return intLiteral(result), true
+	}
+	// Negative exponent: Python returns a float. Zero raises, and the runtime
+	// only takes the exact rational path for small negative exponents.
+	if a.Sign() == 0 || !b.IsInt64() {
+		return ir.Literal{}, false
+	}
+	exp := b.Int64()
+	if exp < -1024 || exp > -1 {
+		return ir.Literal{}, false
+	}
+	if !intFoldable(a) {
+		return ir.Literal{}, false
+	}
+	base, ok := intToFloat(a)
+	if !ok || base == 0 {
+		return ir.Literal{}, false
+	}
+	return foldFloatPowInt(base, exp)
+}
+
+func foldIntLShift(a, b *big.Int) (ir.Literal, bool) {
+	if b.Sign() < 0 {
+		return ir.Literal{}, false
+	}
+	if b.Cmp(maxInt) > 0 {
+		// A boxed big-integer shift count is rejected by the runtime.
+		return ir.Literal{}, false
+	}
+	if a.Sign() == 0 {
+		return intLiteral(bigZero), true
+	}
+	count := b.Int64()
+	if count > 65536 {
+		return ir.Literal{}, false
+	}
+	if !intFoldable(a) {
+		return ir.Literal{}, false
+	}
+	// Mirror the runtime's pre-allocation cap: len(a) + count/32 + 1 <= 2048.
+	lenA := int64((a.BitLen() + 31) / 32)
+	if lenA+count/32+1 > 2048 {
+		return ir.Literal{}, false
+	}
+	result := new(big.Int).Lsh(a, uint(count))
+	if !intFoldable(result) {
+		return ir.Literal{}, false
+	}
+	return intLiteral(result), true
+}
+
+func foldIntRShift(a, b *big.Int) (ir.Literal, bool) {
+	if b.Sign() < 0 {
+		return ir.Literal{}, false
+	}
+	if b.Cmp(maxInt) > 0 {
+		return ir.Literal{}, false
+	}
+	if !intFoldable(a) {
+		return ir.Literal{}, false
+	}
+	count := b.Int64()
+	if count >= int64(a.BitLen()) {
+		if a.Sign() < 0 {
+			return intLiteral(bigNegOne), true
+		}
+		return intLiteral(bigZero), true
+	}
+	return intLiteral(new(big.Int).Rsh(a, uint(count))), true
+}
+
+// foldIntTrueDivide computes Python's correctly rounded float for int / int.
+// It refuses zero divisors and results that overflow to infinity, because the
+// runtime raises in both cases.
+func foldIntTrueDivide(a, b *big.Int) (ir.Literal, bool) {
+	if b.Sign() == 0 {
+		return ir.Literal{}, false
+	}
+	if a.Sign() == 0 {
+		if b.Sign() < 0 {
+			return floatLiteral(math.Copysign(0, -1)), true
+		}
+		return floatLiteral(0), true
+	}
+	value, _ := new(big.Rat).SetFrac(a, b).Float64()
+	if math.IsInf(value, 0) || math.IsNaN(value) {
+		return ir.Literal{}, false
+	}
+	return floatLiteral(value), true
 }
 
 // floorDivMod implements Python's floor division and remainder for integers.
@@ -435,30 +529,6 @@ func floorDivMod(a, b *big.Int) (*big.Int, *big.Int) {
 		r.Add(r, b)
 	}
 	return q, r
-}
-
-func foldFloatBinary(op ir.BinaryOp, left, right float64) (ir.Literal, bool) {
-	var result float64
-	switch op {
-	case ir.BinaryAdd:
-		result = left + right
-	case ir.BinarySub:
-		result = left - right
-	case ir.BinaryMult:
-		result = left * right
-	default:
-		// Division, floor division, modulo and power can raise or produce
-		// infinities/NaN with subtle Python-specific rules.
-		return ir.Literal{}, false
-	}
-	if !finiteFloat(left) || !finiteFloat(right) || !finiteFloat(result) {
-		return ir.Literal{}, false
-	}
-	return floatLiteral(result), true
-}
-
-func finiteFloat(v float64) bool {
-	return !math.IsInf(v, 0) && !math.IsNaN(v)
 }
 
 func foldCompare(op ir.CompareOp, left, right ir.Literal) (ir.Literal, bool) {
@@ -480,23 +550,35 @@ func foldCompare(op ir.CompareOp, left, right ir.Literal) (ir.Literal, bool) {
 		if b, ok := intOperand(right); ok {
 			return boolLiteral(compareOrder(op, a.Cmp(b))), true
 		}
+		if right.Type == ir.FloatType {
+			cmp, nan := compareIntFloat(a, right.Float)
+			return foldMixedCompareOrder(op, cmp, nan)
+		}
 		return ir.Literal{}, false
 	}
-	if left.Type == ir.FloatType && right.Type == ir.FloatType {
-		a, b := left.Float, right.Float
-		switch op {
-		case ir.CompareEq:
-			return boolLiteral(a == b), true
-		case ir.CompareNotEq:
-			return boolLiteral(a != b), true
-		case ir.CompareLt:
-			return boolLiteral(a < b), true
-		case ir.CompareLtE:
-			return boolLiteral(a <= b), true
-		case ir.CompareGt:
-			return boolLiteral(a > b), true
-		case ir.CompareGtE:
-			return boolLiteral(a >= b), true
+	if left.Type == ir.FloatType {
+		if right.Type == ir.FloatType {
+			a, b := left.Float, right.Float
+			switch op {
+			case ir.CompareEq:
+				return boolLiteral(a == b), true
+			case ir.CompareNotEq:
+				return boolLiteral(a != b), true
+			case ir.CompareLt:
+				return boolLiteral(a < b), true
+			case ir.CompareLtE:
+				return boolLiteral(a <= b), true
+			case ir.CompareGt:
+				return boolLiteral(a > b), true
+			case ir.CompareGtE:
+				return boolLiteral(a >= b), true
+			}
+			return ir.Literal{}, false
+		}
+		if b, ok := intOperand(right); ok {
+			cmp, nan := compareIntFloat(b, left.Float)
+			// compareIntFloat reports int vs float; reverse for float vs int.
+			return foldMixedCompareOrder(op, -cmp, nan)
 		}
 		return ir.Literal{}, false
 	}
@@ -516,6 +598,18 @@ func foldCompare(op ir.CompareOp, left, right ir.Literal) (ir.Literal, bool) {
 		return boolLiteral(equal), true
 	}
 	return ir.Literal{}, false
+}
+
+func foldMixedCompareOrder(op ir.CompareOp, cmp int, nan bool) (ir.Literal, bool) {
+	switch op {
+	case ir.CompareEq, ir.CompareNotEq, ir.CompareLt, ir.CompareLtE, ir.CompareGt, ir.CompareGtE:
+	default:
+		return ir.Literal{}, false
+	}
+	if nan {
+		return boolLiteral(op == ir.CompareNotEq), true
+	}
+	return boolLiteral(compareOrder(op, cmp)), true
 }
 
 func compareOrder(op ir.CompareOp, cmp int) bool {

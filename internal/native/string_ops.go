@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/ddosian/scute/internal/ir"
+	"github.com/ddosian/scute/internal/literal"
 )
 
 // Lowering for strings, f-strings and the conversion builtins.
@@ -65,7 +66,7 @@ func (e *emitter) formatSpecLiteral(value *ir.Value) (string, bool) {
 		}
 		text := lit.Str
 		if lit.Raw != "" {
-			text = decodeString(lit.Raw)
+			text = literal.DecodeString(lit.Raw)
 		}
 		return text, true
 	case ir.OpBuildString:

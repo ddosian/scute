@@ -46,6 +46,51 @@ func TestPropagateConstantsReplacesLoad(t *testing.T) {
 	}
 }
 
+func TestPropagateConstantsDecodesRawLiterals(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name  string
+		value ir.Literal
+		want  ir.Literal
+	}{
+		{
+			"decoded_string",
+			ir.Literal{Type: ir.StrType, Raw: `"""a
+b""" "c\x41"`},
+			ir.Literal{Type: ir.StrType, Str: "a\nb" + "cA"},
+		},
+		{
+			"big_integer",
+			ir.Literal{Type: ir.IntType, Raw: "1329227995784915872903807060280344576"},
+			ir.Literal{Type: ir.IntType, Int: mustBigInt("1329227995784915872903807060280344576")},
+		},
+	}
+	for _, tt := range cases {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			b := newTestModule()
+			x := b.newSlot("x", ir.LocalSlot, ir.DynType)
+			b.storeLocal(b.entry, x, b.constLiteral(b.entry, tt.value))
+			load := b.loadLocal(b.entry, x)
+			b.ret(b.entry, load.Results[0])
+			if err := ir.Verify(b.program); err != nil {
+				t.Fatalf("verify: %v", err)
+			}
+			changes, err := propagateConstants(b.program)
+			if err != nil {
+				t.Fatalf("propagateConstants: %v", err)
+			}
+			if changes != 1 {
+				t.Fatalf("changes = %d, want 1", changes)
+			}
+			if !sameLiteral(load.Literal, tt.want) {
+				t.Fatalf("load literal = %s, want %s", literalDebug(load.Literal), literalDebug(tt.want))
+			}
+		})
+	}
+}
+
 func TestPropagateConstantsDoesNotFire(t *testing.T) {
 	t.Parallel()
 

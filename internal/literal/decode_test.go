@@ -1,4 +1,4 @@
-package native
+package literal
 
 import "testing"
 
@@ -69,8 +69,8 @@ func TestDecodeStringLiterals(t *testing.T) {
 		test := test
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			if got := decodeString(test.in); got != test.want {
-				t.Errorf("decodeString(%q) = %q, want %q", test.in, got, test.want)
+			if got := DecodeString(test.in); got != test.want {
+				t.Errorf("DecodeString(%q) = %q, want %q", test.in, got, test.want)
 			}
 		})
 	}

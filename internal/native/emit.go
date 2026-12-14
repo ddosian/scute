@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ddosian/scute/internal/ir"
+	"github.com/ddosian/scute/internal/literal"
 )
 
 // Tagged value layout. Tag 5 is a pointer to an 8-byte heap cell holding a
@@ -810,7 +811,7 @@ func (e *emitter) constValue(instr *ir.Instruction) error {
 	case ir.StrType:
 		text := lit.Str
 		if lit.Raw != "" {
-			text = decodeString(lit.Raw)
+			text = literal.DecodeString(lit.Raw)
 		}
 		pointer := e.temp()
 		e.line("  %s = ptrtoint ptr %s to i64", pointer, e.str(text))

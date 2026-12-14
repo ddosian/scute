@@ -1,23 +1,28 @@
-package native
+// Package literal decodes Python source literal spellings shared by the
+// optimiser and the native backend.
+//
+// The decoders here are target-independent and depend only on the standard
+// library, so both the middle-end and code generation can agree on the runtime
+// value of a literal without importing each other.
+package literal
 
 import (
 	"strconv"
 	"strings"
 )
 
-// decodeString decodes the runtime value of a source-level string literal span.
+// DecodeString decodes the runtime value of a source-level string literal span.
 //
 // The parser merges implicitly concatenated string literals into a single
 // Constant whose text is the source span from the first token to the last.
 // That span contains one or more literal chunks plus the whitespace, comments
 // and line continuations between them, and each chunk carries its own prefix
-// and quote style. decodeString therefore scans the span chunk by chunk,
+// and quote style. DecodeString therefore scans the span chunk by chunk,
 // decodes each chunk with its own prefix, and concatenates the values.
 //
-// Text that does not start with a literal (an f-string literal chunk, whose
-// token text carries escapes but no quotes) is returned unchanged. F-strings
-// are decoded on their own path, so their chunks keep the existing behaviour.
-func decodeString(text string) string {
+// Text that does not start with a literal (an f-string format-spec chunk or
+// debug text, whose token text carries no quotes) is returned unchanged.
+func DecodeString(text string) string {
 	var value strings.Builder
 	rest := text
 	chunks := 0

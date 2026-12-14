@@ -2,11 +2,12 @@
 // transformations over Scute's verified IR.
 //
 // The package works exclusively on *ir.Program and never inspects the AST, the
-// parser or a backend. Integer folding is deliberately limited to the 61-bit
-// range the current native runtime represents; the rest of the pipeline is
-// backend-agnostic. It never changes the meaning of a program: evaluation
-// order, exception regions, source spans and the IR verifier's invariants are
-// preserved by every pass.
+// parser or a backend. Folding covers exact arbitrary-precision integers up to
+// the runtime's result-size bound, decoded string literals, and numeric
+// operations whose Python semantics and exception contract match the runtime;
+// the rest is left to the runtime. It never changes the meaning of a program:
+// evaluation order, exception regions, source spans and the IR verifier's
+// invariants are preserved by every pass.
 //
 // Optimize runs the default pipeline and calls ir.Verify after every pass, so a
 // bug in a transformation is reported as an internal compiler error instead of
