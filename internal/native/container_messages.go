@@ -142,6 +142,7 @@ type containerMessages struct {
 	classInitValue     string
 	classArgs          string
 	instanceRepr       string
+	instanceReprResult string
 	exceptionCatchType string
 	withExitProtocol   string
 	withEnterProtocol  string
@@ -323,7 +324,8 @@ func (e *emitter) containerMessages() containerMessages {
 		boundMethodRepr:    e.str("TypeError: repr of a bound method is not supported yet (P7.11)"),
 		classInitValue:     e.str("TypeError: __init__() should return None, not another value"),
 		classArgs:          e.str("TypeError: class takes no arguments"),
-		instanceRepr:       e.str("TypeError: repr of an instance is not supported yet"),
+		instanceRepr:       e.str("TypeError: repr of an instance without __repr__/__str__ is not supported yet"),
+		instanceReprResult: e.str("TypeError: __repr__/__str__ must return a string"),
 		exceptionCatchType: e.str("TypeError: catching classes that do not inherit from BaseException is not allowed"),
 		withExitProtocol:   e.str("TypeError: object does not support the context manager protocol (missed __exit__ method)"),
 		withEnterProtocol:  e.str("TypeError: object does not support the context manager protocol (missed __enter__ method)"),

@@ -162,12 +162,16 @@ var modules = []Module{
 			{Name: "dir", Kind: Function},
 		},
 	},
-	// Pure-Python batch 1 (P7.31). Their exported names are compiled from the
-	// embedded sources, so Entries is empty and the compiler validates
-	// from-imports against the compiled module's globals.
+	// Pure-Python batch 1 (P7.31) and batch 2 (P7.32). Their exported names are
+	// compiled from the embedded sources, so Entries is empty and the compiler
+	// validates from-imports against the compiled module's globals.
 	{Name: "collections", PurePython: true},
 	{Name: "itertools", PurePython: true},
 	{Name: "functools", PurePython: true},
+	{Name: "json", PurePython: true},
+	{Name: "re", PurePython: true},
+	{Name: "pathlib", PurePython: true},
+	{Name: "dataclasses", PurePython: true},
 }
 
 // pureSources maps a pure-Python built-in module name to its embedded file.
@@ -176,9 +180,13 @@ var pureSources = map[string]string{
 	"collections": "lib/collections.py",
 	"itertools":   "lib/itertools.py",
 	"functools":   "lib/functools.py",
+	"json":        "lib/json.py",
+	"re":          "lib/re.py",
+	"pathlib":     "lib/pathlib.py",
+	"dataclasses": "lib/dataclasses.py",
 }
 
-//go:embed lib/collections.py lib/itertools.py lib/functools.py
+//go:embed lib/collections.py lib/itertools.py lib/functools.py lib/json.py lib/re.py lib/pathlib.py lib/dataclasses.py
 var pureLib embed.FS
 
 // Source returns the pinned pure-Python source for a built-in module. The

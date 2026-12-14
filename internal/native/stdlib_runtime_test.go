@@ -140,7 +140,7 @@ func TestNativeStdlibCompileDiagnostics(t *testing.T) {
 	}{
 		{
 			name:    "missing module",
-			source:  "import json\n",
+			source:  "import csv\n",
 			message: "not in the documented standard-library subset",
 		},
 		{

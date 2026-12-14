@@ -1,0 +1,108 @@
+{"a": [1, 2, true, null], "b": "x\ny", "c": 1.5}
+[1, 2, 3]
+[
+  1,
+  2
+]
+{
+  "a": 1,
+  "b": [
+    2,
+    3
+  ]
+}
+{"a":1,"b":2}
+true false null
+0.0 -0.0 Infinity NaN
+"a\tb\"c\\d"
+{'a': [1, 2], 'b': True, 'c': None}
+{'nested': {'x': [False, None, 3.5]}}
+a
+b	"c"
+Aé
+1.5 -12 0
+[] {}
+json error 1 Expecting property name enclosed in double quotes
+abbbc bbb ('bbb',)
+0 5 (0, 5) (1, 4)
+123
+True
+None
+['ab', 'cd', 'ef']
+[('a', 'b'), ('a', 'b')]
+['', 'a']
+a#b#c
+ba
+a<12>b<3>
+('a#b#c', 2)
+['a', 'b', 'c']
+['a', ',', 'b', ';', 'c']
+('user', 'host')
+True
+True
+True
+True
+True
+True
+['ab', 'cd']
+['12', '3']
+['a', 'b', 'c']
+True
+item 42 {'word': 'item', 'number': '42'}
+('item', '42')
+a\.b\*c
+axxbxxb
+a
+cat
+b
+b
+ab
+cd
+a/b/c.txt c.txt .txt c
+a/b a
+('a', 'b', 'c.txt')
+a/b/c
+a/b/c
+True False
+/x
+a/b.md
+a/c.md
+a/z.txt
+a/b/c
+True
+['.b', '.c']
+. /
+a/b
+a 2
+('a', 'b') () ('/',)
+x/y
+/b
+/   /
+/ .
+p/q
+1 2
+Point(x=1, y=2)
+Point(x=1, y=2)
+True False
+Point
+['x', 'y']
+['x', 'y']
+{'x': 1, 'y': 2}
+(1, 2)
+Point(x=1, y=9)
+True True False
+[1] bag
+Bag(items=[1], label='bag')
+x
+Config(host='localhost', port=80)
+Config(host='localhost', port=8080)
+Line(start=Point(x=0, y=0), end=Point(x=1, y=1))
+[Point(x=2, y=3), Point(x=4, y=5)]
+{'start': {'x': 0, 'y': 0}, 'end': {'x': 1, 'y': 1}}
+Box(values=[Point(x=2, y=3)])
+{'values': [{'x': 2, 'y': 3}]}
+Empty()
+True
+True
+True
+True

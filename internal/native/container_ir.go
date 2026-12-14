@@ -407,6 +407,48 @@ exit:
   ret i64 %%p
 }
 
+; scute_repr_save copies the first count bytes of the shared repr buffer before
+; a user __repr__/__str__ hook runs. The hook may call repr() itself, which
+; reuses the same global buffer from position zero; restoring the prefix keeps
+; the outer container formatting intact.
+define internal ptr @scute_repr_save(ptr %%src, i64 %%count) {
+entry:
+  %%bytes = add i64 %%count, 1
+  %%dst = call ptr @scute_alloc(i64 %%bytes)
+  br label %%loop
+loop:
+  %%i = phi i64 [ 0, %%entry ], [ %%inext, %%body ]
+  %%done = icmp sge i64 %%i, %%count
+  br i1 %%done, label %%exit, label %%body
+body:
+  %%sp = getelementptr i8, ptr %%src, i64 %%i
+  %%ch = load i8, ptr %%sp
+  %%dp = getelementptr i8, ptr %%dst, i64 %%i
+  store i8 %%ch, ptr %%dp
+  %%inext = add i64 %%i, 1
+  br label %%loop
+exit:
+  ret ptr %%dst
+}
+
+define internal void @scute_repr_restore(ptr %%dst, ptr %%src, i64 %%count) {
+entry:
+  br label %%loop
+loop:
+  %%i = phi i64 [ 0, %%entry ], [ %%inext, %%body ]
+  %%done = icmp sge i64 %%i, %%count
+  br i1 %%done, label %%exit, label %%body
+body:
+  %%sp = getelementptr i8, ptr %%src, i64 %%i
+  %%ch = load i8, ptr %%sp
+  %%dp = getelementptr i8, ptr %%dst, i64 %%i
+  store i8 %%ch, ptr %%dp
+  %%inext = add i64 %%i, 1
+  br label %%loop
+exit:
+  ret void
+}
+
 define internal i8 @scute_quote_char(ptr %%text) {
 entry:
   br label %%scan
@@ -537,7 +579,7 @@ check_exception:
   br i1 %%is_exception, label %%exception, label %%check_instance
 check_instance:
   %%is_instance = icmp eq i64 %%okind, %d
-  br i1 %%is_instance, label %%bad_instance, label %%check_bound
+  br i1 %%is_instance, label %%instance_repr, label %%check_bound
 check_bound:
   %%is_bound = icmp eq i64 %%okind, %d
   br i1 %%is_bound, label %%bad_bound, label %%check_bigint
@@ -672,7 +714,50 @@ range_done:
 type_repr:
   %%typepos = call i64 @scute_type_repr_into(i64 %%value, ptr %%buf, i64 %%pos)
   ret i64 %%typepos
+instance_repr:
+  %%reprnameaddr = ptrtoint ptr %s to i64
+  %%reprname = or i64 %%reprnameaddr, %d
+  %%reprpair = call { i64, i64 } @scute_dunder_lookup(i64 %%value, i64 %%reprname)
+  %%reprfound = extractvalue { i64, i64 } %%reprpair, 0
+  %%hasrepr = icmp ne i64 %%reprfound, 0
+  %%wantquoted = icmp ne i64 %%quoted, 0
+  br i1 %%wantquoted, label %%instance_repr_use, label %%instance_str
+instance_str:
+  %%strnameaddr = ptrtoint ptr %s to i64
+  %%strname = or i64 %%strnameaddr, %d
+  %%strpair = call { i64, i64 } @scute_dunder_lookup(i64 %%value, i64 %%strname)
+  %%strfound = extractvalue { i64, i64 } %%strpair, 0
+  %%hasstr = icmp ne i64 %%strfound, 0
+  br i1 %%hasstr, label %%instance_str_use, label %%instance_repr_use
+instance_str_use:
+  %%strfunc = extractvalue { i64, i64 } %%strpair, 1
+  br label %%instance_call
+instance_repr_use:
+  br i1 %%hasrepr, label %%instance_repr_use2, label %%bad_instance
+instance_repr_use2:
+  %%reprfunc = extractvalue { i64, i64 } %%reprpair, 1
+  br label %%instance_call
+instance_call:
+  %%hookfunc = phi i64 [ %%strfunc, %%instance_str_use ], [ %%reprfunc, %%instance_repr_use2 ]
+  %%savebuf = call ptr @scute_repr_save(ptr %%buf, i64 %%pos)
+  %%hookresult = call i64 @scute_dunder_call0(i64 %%hookfunc, i64 %%value)
+  call void @scute_repr_restore(ptr %%buf, ptr %%savebuf, i64 %%pos)
+  %%hookpending = load i64, ptr @.scute_pending_exception
+  %%hookraised = icmp ne i64 %%hookpending, 0
+  br i1 %%hookraised, label %%bad_instance_result, label %%instance_check
+instance_check:
+  %%restag = and i64 %%hookresult, 7
+  %%isstr = icmp eq i64 %%restag, 4
+  br i1 %%isstr, label %%instance_write, label %%bad_instance_result
+instance_write:
+  %%resaddr = and i64 %%hookresult, -8
+  %%resptr = inttoptr i64 %%resaddr to ptr
+  %%respos = call i64 @scute_repr_cstr(ptr %%resptr, ptr %%buf, i64 %%pos)
+  ret i64 %%respos
 bad_instance:
+  call void @scute_rt_error(ptr %s)
+  unreachable
+bad_instance_result:
   call void @scute_rt_error(ptr %s)
   unreachable
 bad_bound:
@@ -694,5 +779,6 @@ deep_error:
 		openClass, closeClass,
 		containerDepthLimit, openList, openTuple, comma,
 		bareComma, closeList, closeTuple, rangeOpen, comma, comma, rangeClose,
-		m.instanceRepr, m.boundMethodRepr, m.iteratorRepr, m.recursion)
+		e.str("__repr__"), tagStr, e.str("__str__"), tagStr,
+		m.instanceRepr, m.instanceReprResult, m.boundMethodRepr, m.iteratorRepr, m.recursion)
 }

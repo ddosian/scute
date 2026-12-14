@@ -256,7 +256,7 @@ func TestBinaryReportsEncodingDiagnostics(t *testing.T) {
 func TestBinaryRejectsUnavailableModule(t *testing.T) {
 	dir := t.TempDir()
 	main := filepath.Join(dir, "main.py")
-	if err := os.WriteFile(main, []byte("import json\nprint(json.dumps({}))\n"), 0o644); err != nil {
+	if err := os.WriteFile(main, []byte("import csv\nprint(csv.MARKER)\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	_, stderr, exit := runCLI(t, "", "run", main)
