@@ -172,7 +172,12 @@ check_slot:
   br i1 %%isslot, label %%data, label %%check_func
 check_func:
   %%isfunc = icmp eq i64 %%kind, %d
-  br i1 %%isfunc, label %%nondata, label %%check_instance
+  br i1 %%isfunc, label %%nondata, label %%check_classmethod
+check_classmethod:
+  %%iscm = icmp eq i64 %%kind, %d
+  %%issm = icmp eq i64 %%kind, %d
+  %%iswrapper = or i1 %%iscm, %%issm
+  br i1 %%iswrapper, label %%nondata, label %%check_instance
 check_instance:
   %%isinst = icmp eq i64 %%kind, %d
   br i1 %%isinst, label %%instance, label %%plain
@@ -295,7 +300,20 @@ slot_get:
   ret i64 %%svalue
 check_func:
   %%isfunc = icmp eq i64 %%kind, %d
-  br i1 %%isfunc, label %%func, label %%user
+  br i1 %%isfunc, label %%func, label %%check_classmethod
+check_classmethod:
+  %%iscm = icmp eq i64 %%kind, %d
+  br i1 %%iscm, label %%cm, label %%check_staticmethod
+check_staticmethod:
+  %%issm = icmp eq i64 %%kind, %d
+  br i1 %%issm, label %%sm, label %%user
+cm:
+  %%cmfn = call i64 @scute_descriptor_wrapped(i64 %%value)
+  %%cmbound = call i64 @scute_bound_method_new(i64 %%cmfn, i64 %%owner)
+  ret i64 %%cmbound
+sm:
+  %%smfn = call i64 @scute_descriptor_wrapped(i64 %%value)
+  ret i64 %%smfn
 func:
   %%fnone = icmp eq i64 %%obj, %d
   br i1 %%fnone, label %%self, label %%bind
@@ -645,13 +663,14 @@ exit:
 }
 `,
 		e.str("__get__"), tagStr, e.str("__set__"), tagStr, e.str("__delete__"), tagStr,
-		containerKindProperty, containerKindSlotDescriptor, containerKindFunc, containerKindInstance,
-		containerKindFunc,
-		m.descriptorGet,
+		containerKindProperty, containerKindSlotDescriptor, containerKindFunc,
+		containerKindClassMethod, containerKindStaticMethod, containerKindInstance,
+		containerKindFunc, m.descriptorGet,
 		e.str("__get__"), tagStr, e.str("__set__"), tagStr, e.str("__delete__"), tagStr,
 		containerKindProperty, containerKindSlotDescriptor, containerKindInstance,
 		e.str("__get__"), tagStr, e.str("__set__"), tagStr, e.str("__delete__"), tagStr,
-		containerKindProperty, tagNone, containerKindSlotDescriptor, tagNone, containerKindFunc, tagNone,
+		containerKindProperty, tagNone, containerKindSlotDescriptor, tagNone, containerKindFunc,
+		containerKindClassMethod, containerKindStaticMethod, tagNone,
 		e.str("__get__"), tagStr, e.str("__set__"), tagStr, e.str("__delete__"), tagStr,
 		containerKindProperty, containerKindSlotDescriptor, m.descriptorSet,
 		e.str("__get__"), tagStr, e.str("__set__"), tagStr, e.str("__delete__"), tagStr,

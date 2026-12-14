@@ -10,7 +10,7 @@ import (
 //
 // Type and instance values are boxed objects (tag 0). The layouts are:
 //
-//	type:     [kind = 15][name][bases][dict][total slots][mro][flags][slot base][layout root]
+//	type:     [kind = 15][name][bases][dict][total slots][mro][flags][slot base][layout root][metaclass]
 //	instance: [kind = 16][type][dict or 0][slot0]...[slotN]
 //
 // `name` is a tagged string; `bases` is a tagged list; `dict` is a tagged
@@ -45,6 +45,7 @@ func (e *emitter) emitObjectSupport(m containerMessages) {
 	e.emitInheritanceSupport(m)
 	e.emitTypeSupport(m)
 	e.emitDescriptorSupport(m)
+	e.emitMetaclassSupport(m)
 }
 
 func (e *emitter) emitTypeSupport(m containerMessages) {
@@ -136,7 +137,7 @@ bad:
 ; synthetic "type" and "object" singletons.
 define internal i64 @scute_type_new(i64 %%name, i64 %%bases, i64 %%dict) {
 entry:
-  %%ptr = call ptr @scute_alloc_words(i64 9)
+  %%ptr = call ptr @scute_alloc_words(i64 10)
   store i64 %d, ptr %%ptr
   %%namep = getelementptr i64, ptr %%ptr, i64 1
   store i64 %%name, ptr %%namep
@@ -152,6 +153,8 @@ entry:
   store i64 0, ptr %%basep
   %%rootp = getelementptr i64, ptr %%ptr, i64 8
   store i64 0, ptr %%rootp
+  %%metap = getelementptr i64, ptr %%ptr, i64 9
+  store i64 0, ptr %%metap
   %%addr = ptrtoint ptr %%ptr to i64
   %%mro = call i64 @scute_mro_one(i64 %%addr)
   %%mrop = getelementptr i64, ptr %%ptr, i64 5
@@ -496,7 +499,7 @@ type_check_class:
   %%istypeclass = icmp eq i64 %%key, %%classkey
   br i1 %%istypeclass, label %%type_return_class, label %%missing_attr
 type_return_class:
-  %%typeclass = call i64 @scute_type_type_value()
+  %%typeclass = call i64 @scute_type_metaclass(i64 %%obj)
   ret i64 %%typeclass
 missing_attr:
   call void @scute_raise(ptr %s)
@@ -739,19 +742,56 @@ bad:
 		m.typeReadonlyDelete, m.attrMissing, m.attrTarget)
 }
 
+// emitClassCall emits the call protocol for class objects. Calling an ordinary
+// class allocates an instance and runs __init__; calling a class that derives
+// from the built-in type object (a metaclass) runs the class-creation protocol
+// instead, exactly like CPython's type_call dispatch through tp_new.
 func (e *emitter) emitClassCall(m containerMessages) {
 	fmt.Fprintf(&e.out, `; scute_class_call allocates an instance and runs __init__. The __init__ binder
 ; receives the instance prepended to the caller's positional arguments, while
-; the keyword dictionary is passed through unchanged.
+; the keyword dictionary is passed through unchanged. A class whose MRO
+; contains the built-in type object is a metaclass, so the call creates a class
+; through scute_type_create instead of allocating an instance.
 define internal i64 @scute_class_call(i64 %%type, i32 %%argc, ptr %%argv, i64 %%kwdict) {
 entry:
   %%builtinraw = call i64 @scute_is_builtin_type(i64 %%type)
   %%isbuiltin = icmp ne i64 %%builtinraw, 0
-  br i1 %%isbuiltin, label %%builtin_type, label %%allocate
+  br i1 %%isbuiltin, label %%builtin_type, label %%check_metaclass
 builtin_type:
   call void @scute_raise(ptr %s)
   ret i64 3
+check_metaclass:
+  %%typeobj = call i64 @scute_type_type_value()
+  %%meta_hit = call i64 @scute_mro_contains(i64 %%type, i64 %%typeobj)
+  %%is_metaclass = icmp ne i64 %%meta_hit, 0
+  br i1 %%is_metaclass, label %%metaclass_call, label %%allocate
+metaclass_call:
+  %%exact = icmp eq i32 %%argc, 3
+  br i1 %%exact, label %%build_class, label %%bad_metaclass_args
+build_class:
+  %%namep = getelementptr i64, ptr %%argv, i64 0
+  %%name = load i64, ptr %%namep
+  %%basesp = getelementptr i64, ptr %%argv, i64 1
+  %%bases = load i64, ptr %%basesp
+  %%nsp = getelementptr i64, ptr %%argv, i64 2
+  %%ns = load i64, ptr %%nsp
+  %%created = call i64 @scute_type_create(i64 %%type, i64 %%name, i64 %%bases, i64 %%ns, i64 %%kwdict)
+  ret i64 %%created
+bad_metaclass_args:
+  call void @scute_raise(ptr %s)
+  ret i64 3
 allocate:
+  %%classmeta = call i64 @scute_type_metaclass(i64 %%type)
+  %%callptr = ptrtoint ptr %s to i64
+  %%callkey = or i64 %%callptr, %d
+  %%callpair = call { i64, i64 } @scute_type_lookup_optional(i64 %%classmeta, i64 %%callkey)
+  %%callfound = extractvalue { i64, i64 } %%callpair, 0
+  %%has_call = icmp ne i64 %%callfound, 0
+  br i1 %%has_call, label %%metaclass_call_hook, label %%allocate_instance
+metaclass_call_hook:
+  call void @scute_raise(ptr %s)
+  ret i64 3
+allocate_instance:
   %%inst = call i64 @scute_instance_new(i64 %%type)
   %%initptr = ptrtoint ptr %s to i64
   %%initkey = or i64 %%initptr, %d
@@ -810,6 +850,8 @@ too_many:
 }
 `,
 		e.str("TypeError: calling a built-in type object indirectly is not supported yet; call the type directly"),
+		m.metaclassCallArgs,
+		e.str("__call__"), tagStr, m.metaclassCallHook,
 		e.str("__init__"), tagStr, containerKindFunc, m.notCallable,
 		tagNone, m.classInitValue, m.classArgs)
 }

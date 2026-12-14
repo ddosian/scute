@@ -134,7 +134,7 @@ func (e *emitter) classLoadName(fn *ir.Function, instr *ir.Instruction) error {
 	e.line("  %s = call i64 @scute_dict_get(i64 %s, i64 %s)", localValue, namespace, key)
 	e.line("  br label %%%s", done)
 	e.line("%s:", global)
-	globalValue := e.loadGlobalFallback(fn, instr)
+	globalValue := e.normalizeValue(e.loadGlobalFallback(fn, instr))
 	e.line("  br label %%%s", done)
 	e.line("%s:", done)
 	e.assign(instr, fmt.Sprintf("phi i64 [ %s, %%%s ], [ %s, %%%s ]", localValue, local, globalValue, global))
@@ -221,10 +221,11 @@ func (e *emitter) deleteAttr(instr *ir.Instruction) error {
 	return nil
 }
 
-// buildClass executes the class body with a fresh namespace and creates the
-// type object. P7.08 accepts bases, computes the runtime C3 MRO and fills the
-// implicit __class__ cell used by zero-argument super(); class keywords stay
-// P7.09.
+// buildClass executes the class body in the namespace prepared by the
+// metaclass and creates the type through the metaclass protocol. P7.08 accepts
+// bases, computes the runtime C3 MRO and fills the implicit __class__ cell used
+// by zero-argument super(); P7.09 adds metaclass selection, __prepare__, the
+// metaclass __new__/__init__ call, class keywords and __init_subclass__.
 func (e *emitter) buildClass(fn *ir.Function, instr *ir.Instruction) error {
 	if instr.Func == nil {
 		return fmt.Errorf("native: BUILD_CLASS has no class body")
@@ -232,8 +233,22 @@ func (e *emitter) buildClass(fn *ir.Function, instr *ir.Instruction) error {
 	if instr.Func.Kind != ir.ClassBodyUnit {
 		return fmt.Errorf("native: BUILD_CLASS body is not a class body")
 	}
-	if len(instr.Call) > 0 {
-		return fmt.Errorf("native: class keywords are not supported yet (P7.09)")
+	var explicit *ir.Value
+	var forwarded []ir.CallArg
+	for _, arg := range instr.Call {
+		switch arg.Kind {
+		case ir.KeywordArg:
+			if arg.Name == "metaclass" {
+				if explicit != nil {
+					return fmt.Errorf("native: class has multiple metaclass keywords")
+				}
+				explicit = arg.Value
+				continue
+			}
+			forwarded = append(forwarded, arg)
+		default:
+			return fmt.Errorf("native: class-header *args/**kwargs are not supported yet")
+		}
 	}
 	for _, arg := range instr.Args {
 		if arg == nil || arg.Def == nil {
@@ -249,18 +264,91 @@ func (e *emitter) buildClass(fn *ir.Function, instr *ir.Instruction) error {
 		return fmt.Errorf("native: inheriting from built-in exception classes is not supported yet")
 	}
 	bases := e.temp()
-	e.line("  %s = call i64 @scute_list_new(i64 %d)", bases, len(instr.Args))
+	e.line("  %s = call i64 @scute_list_new(i64 0)", bases)
+	baseCell := e.temp()
+	e.line("  %s = alloca i64", baseCell)
+	e.line("  store i64 %s, ptr %s", bases, baseCell)
+	if len(instr.Ints) != 0 && len(instr.Ints) != len(instr.Args) {
+		return fmt.Errorf("native: BUILD_CLASS has %d base flags for %d bases", len(instr.Ints), len(instr.Args))
+	}
 	for index, arg := range instr.Args {
 		base, err := e.value(arg)
 		if err != nil {
 			return err
 		}
-		e.line("  call void @scute_list_init(i64 %s, i64 %d, i64 %s)", bases, index, base)
+		starred := len(instr.Ints) == len(instr.Args) && instr.Ints[index] != 0
+		if !starred {
+			e.line("  call void @scute_list_append(ptr %s, i64 %s)", baseCell, base)
+			continue
+		}
+		// A starred base expands like a call argument: the value must be
+		// iterable and each element is appended to the runtime base list.
+		live := e.temp()
+		e.line("  %s = call i64 @scute_materialize_list(i64 %s)", live, base)
+		length := e.temp()
+		e.line("  %s = call i64 @scute_list_len_raw(i64 %s)", length, live)
+		pre := e.label("base_pre")
+		loop := e.label("base_loop")
+		body := e.label("base_body")
+		done := e.label("base_done")
+		e.line("  br label %%%s", pre)
+		e.line("%s:", pre)
+		e.line("  br label %%%s", loop)
+		e.line("%s:", loop)
+		next := e.temp()
+		cursor := e.temp()
+		e.line("  %s = phi i64 [ 0, %%%s ], [ %s, %%%s ]", cursor, pre, next, body)
+		finished := e.temp()
+		e.line("  %s = icmp sge i64 %s, %s", finished, cursor, length)
+		e.line("  br i1 %s, label %%%s, label %%%s", finished, done, body)
+		e.line("%s:", body)
+		item := e.temp()
+		e.line("  %s = call i64 @scute_list_get_raw(i64 %s, i64 %s)", item, live, cursor)
+		e.line("  call void @scute_list_append(ptr %s, i64 %s)", baseCell, item)
+		e.line("  %s = add i64 %s, 1", next, cursor)
+		e.line("  br label %%%s", loop)
+		e.line("%s:", done)
+	}
+	bases = e.temp()
+	e.line("  %s = load i64, ptr %s", bases, baseCell)
+
+	explicitValue := "0"
+	hasExplicit := "0"
+	if explicit != nil {
+		value, err := e.value(explicit)
+		if err != nil {
+			return err
+		}
+		explicitValue = value
+		hasExplicit = "1"
+	}
+	// A class statement abandons creation as soon as a metaclass hook raises.
+	// The helpers set the pending slot instead of branching, so BUILD_CLASS
+	// checks it between the prepare/new phases and skips the remaining work.
+	done := e.label("class_done")
+	abort := e.label("class_abort")
+	// The implicit __class__ cell is created before any hook can fail so the
+	// abort path never references a value from a skipped block.
+	classCell := e.temp()
+	e.line("  %s = call i64 @scute_cell_new()", classCell)
+	meta := e.temp()
+	e.line("  %s = call i64 @scute_metaclass_select(i64 %s, i64 %s, i64 %s)",
+		meta, bases, explicitValue, hasExplicit)
+	_ = e.pendingTo(abort)
+	basesTuple := e.temp()
+	e.line("  %s = call i64 @scute_type_bases_tuple(i64 %s)", basesTuple, bases)
+
+	kwdict, err := e.keywordArgs(forwarded)
+	if err != nil {
+		return err
 	}
 
 	name := e.taggedString(instr.Name)
 	namespace := e.temp()
-	e.line("  %s = call i64 @scute_dict_new(i64 0)", namespace)
+	e.line("  %s = call i64 @scute_class_namespace(i64 %s, i64 %s, i64 %s, i64 %s)",
+		namespace, meta, name, basesTuple, kwdict)
+	_ = e.pendingTo(abort)
+
 	moduleName := e.moduleNameOf(fn)
 	if moduleName == "" {
 		moduleName = "__main__"
@@ -305,11 +393,9 @@ func (e *emitter) buildClass(fn *ir.Function, instr *ir.Instruction) error {
 		closure = function
 	}
 
-	// The implicit __class__ cell is created before the body runs and passed as
-	// argv[1]; methods created by the body capture the same cell. Filling it
-	// after type creation therefore updates every closure that captured it.
-	classCell := e.temp()
-	e.line("  %s = call i64 @scute_cell_new()", classCell)
+	// The implicit __class__ cell is passed as argv[1]; methods created by the
+	// body capture the same cell. Filling it after class creation therefore
+	// updates every closure that captured it.
 	argv := e.temp()
 	e.line("  %s = alloca i64, i64 2", argv)
 	e.line("  store i64 %s, ptr %s", namespace, argv)
@@ -318,16 +404,35 @@ func (e *emitter) buildClass(fn *ir.Function, instr *ir.Instruction) error {
 	e.line("  store i64 %s, ptr %s", classCell, cellAddress)
 	e.line("  call i64 @scute_fn_%d(i32 2, ptr %s, i64 %s)",
 		e.functionIndex(instr.Func), argv, closure)
-
+	bodyDone := e.pendingTo(abort)
 	created := e.temp()
-	e.line("  %s = call i64 @scute_type_build(i64 %s, i64 %s, i64 %s)", created, name, bases, namespace)
+	e.line("  %s = call i64 @scute_type_create(i64 %s, i64 %s, i64 %s, i64 %s, i64 %s)",
+		created, meta, name, basesTuple, namespace, kwdict)
+	e.line("  br label %%%s", done)
+	e.line("%s:", abort)
+	e.line("  br label %%%s", done)
+	e.line("%s:", done)
+	cellValue := e.temp()
+	e.line("  %s = phi i64 [ %s, %%%s ], [ %d, %%%s ]", cellValue, created, bodyDone, tagNone, abort)
 	cellAddr := e.temp()
 	e.line("  %s = and i64 %s, -8", cellAddr, classCell)
 	cellPtr := e.temp()
 	e.line("  %s = inttoptr i64 %s to ptr", cellPtr, cellAddr)
-	e.line("  store i64 %s, ptr %s", created, cellPtr)
-	e.line("  call i64 @scute_type_apply_slots(i64 %s)", created)
-	e.line("  call void @scute_type_set_names(i64 %s)", created)
-	e.assign(instr, fmt.Sprintf("add i64 0, %s", created))
+	e.line("  store i64 %s, ptr %s", cellValue, cellPtr)
+	e.assign(instr, "add i64 0, "+cellValue)
 	return nil
+}
+
+// pendingTo branches to target when an exception is pending and continues in a
+// fresh block otherwise. The returned label names the continuation block, which
+// callers use as a phi predecessor when the skipped work defines a result.
+func (e *emitter) pendingTo(target string) string {
+	pending := e.temp()
+	e.line("  %s = load i64, ptr @.scute_pending_exception", pending)
+	set := e.temp()
+	e.line("  %s = icmp ne i64 %s, 0", set, pending)
+	cont := e.label("class_cont")
+	e.line("  br i1 %s, label %%%s, label %%%s", set, target, cont)
+	e.line("%s:", cont)
+	return cont
 }

@@ -1,0 +1,23 @@
+Meta Meta
+9 16
+Widget Widget Gadget
+('prepare', 'Widget', 'first')
+('new', 'Widget', ['area', 'size'])
+('init', 'Widget')
+('prepare', 'Gadget', 'none')
+('new', 'Gadget', ['size'])
+('init', 'Gadget')
+Dynamic Dynamic Meta
+25
+('new', 'Dynamic', ['size'])
+('init', 'Dynamic')
+[('hook', 'First', 'one'), ('hook', 'Second', 'default')]
+('hook', 'First', 'one')
+('hook', 'Second', 'default')
+SubMeta ['prepare', 'new', 'init']
+['Deep', 'Widget', 'object']
+metaclass conflict
+Proxy Wrapped 9
+False True
+('Box', 7) ('Box', 'text') ('cm', 'CmBox', 8)
+plain type is not subscriptable

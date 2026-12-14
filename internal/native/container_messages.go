@@ -175,6 +175,20 @@ type containerMessages struct {
 	dunderHash         string
 	instanceLen        string
 	dunderIter         string
+
+	// Metaclasses and class hooks (P7.09).
+	metaclassConflict    string
+	metaclassType        string
+	basesType            string
+	typeName             string
+	typeNamespace        string
+	typeNewArgs          string
+	metaclassCallArgs    string
+	initReturn           string
+	initSubclassKeywords string
+	prepareMapping       string
+	metaclassCallHook    string
+	classHeaderStar      string
 }
 
 func (e *emitter) containerMessages() containerMessages {
@@ -341,5 +355,18 @@ func (e *emitter) containerMessages() containerMessages {
 		dunderHash:         e.str("TypeError: __hash__ method should return an integer"),
 		instanceLen:        e.str("TypeError: object has no len()"),
 		dunderIter:         e.str("TypeError: __iter__ returned a non-iterator"),
+
+		metaclassConflict:    e.str("TypeError: metaclass conflict: the metaclass of a derived class must be a (non-strict) subclass of the metaclasses of all its bases"),
+		metaclassType:        e.str("TypeError: metaclass must be a type"),
+		basesType:            e.str("TypeError: bases must be a tuple of classes"),
+		typeName:             e.str("TypeError: type name must be a string"),
+		typeNamespace:        e.str("TypeError: class namespace must be a dictionary"),
+		typeNewArgs:          e.str("TypeError: type.__new__() takes exactly 4 arguments"),
+		metaclassCallArgs:    e.str("TypeError: type.__new__() takes exactly 3 arguments"),
+		initReturn:           e.str("TypeError: __init__() should return None, not another value"),
+		initSubclassKeywords: e.str("TypeError: object.__init_subclass__() takes no keyword arguments"),
+		prepareMapping:       e.str("TypeError: __prepare__ must return a dictionary"),
+		metaclassCallHook:    e.str("NotImplementedError: a metaclass __call__ hook is not supported yet"),
+		classHeaderStar:      e.str("native: class-header *args/**kwargs are not supported yet"),
 	}
 }

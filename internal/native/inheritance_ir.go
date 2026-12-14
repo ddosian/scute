@@ -7,7 +7,7 @@ import "fmt"
 //
 // P7.08 extends the type object with the layout documented in object_ir.go:
 //
-//	type: [kind=15][name][bases][dict][total slots][mro][flags][slot base][layout root]
+//	type: [kind=15][name][bases][dict][total slots][mro][flags][slot base][layout root][metaclass]
 //
 // The MRO is an internal tagged list of type values. CPython exposes a tuple
 // through __mro__; scute_type_mro_tuple copies the list on read so user code
@@ -353,7 +353,13 @@ create:
   %%initcode = ptrtoint ptr @scute_object_init_binder to i64
   %%initfn = call i64 @scute_function_new(i64 %%initcode, i64 1, i64 1, i64 0, i64 1)
   %%dictfive = call i64 @scute_dict_put(i64 %%dictfour, i64 %%initkey, i64 %%initfn)
-  %%made = call i64 @scute_type_new(i64 %%name, i64 %%bases, i64 %%dictfive)
+  %%iscptr = ptrtoint ptr %s to i64
+  %%isckey = or i64 %%iscptr, %d
+  %%isccode = ptrtoint ptr @scute_object_init_subclass_entry to i64
+  %%iscfn = call i64 @scute_function_new(i64 %%isccode, i64 0, i64 1, i64 0, i64 0)
+  %%iscwrapped = call i64 @scute_classmethod_new(i64 %%iscfn)
+  %%dictsix = call i64 @scute_dict_put(i64 %%dictfive, i64 %%isckey, i64 %%iscwrapped)
+  %%made = call i64 @scute_type_new(i64 %%name, i64 %%bases, i64 %%dictsix)
   store i64 %%made, ptr @.scute_object_type
   ret i64 %%made
 done:
@@ -361,9 +367,10 @@ done:
 }
 
 ; scute_type_build validates bases, substitutes object for an empty base list,
-; computes the C3 MRO and records the inherited slot layout. The caller applies
-; own __slots__ and __set_name__ afterwards.
-define internal i64 @scute_type_build(i64 %%name, i64 %%bases, i64 %%dict) {
+; records the metaclass, computes the C3 MRO and records the inherited slot
+; layout. The caller applies own __slots__, __set_name__ and __init_subclass__
+; afterwards (scute_type_new_entry does so for every class).
+define internal i64 @scute_type_build(i64 %%meta, i64 %%name, i64 %%bases, i64 %%dict) {
 entry:
   %%resolved = call i64 @scute_resolve_boxed(i64 %%bases)
   %%count = call i64 @scute_list_len_raw(i64 %%resolved)
@@ -461,7 +468,7 @@ lnext:
   br label %%lloop
 
 allocate:
-  %%ptr = call ptr @scute_alloc_words(i64 9)
+  %%ptr = call ptr @scute_alloc_words(i64 10)
   store i64 %d, ptr %%ptr
   %%namep = getelementptr i64, ptr %%ptr, i64 1
   store i64 %%name, ptr %%namep
@@ -479,6 +486,8 @@ allocate:
   %%rootval = load i64, ptr %%root
   %%rootp = getelementptr i64, ptr %%ptr, i64 8
   store i64 %%rootval, ptr %%rootp
+  %%metap = getelementptr i64, ptr %%ptr, i64 9
+  store i64 %%meta, ptr %%metap
   %%tagged = ptrtoint ptr %%ptr to i64
   %%mro = call i64 @scute_c3_mro(i64 %%tagged, i64 %%bases2)
   %%mrop = getelementptr i64, ptr %%ptr, i64 5
@@ -497,6 +506,7 @@ lconflict:
 		e.str("__module__"), tagStr,
 		e.str("builtins"), tagStr,
 		e.str("__init__"), tagStr,
+		e.str("__init_subclass__"), tagStr,
 		containerKindType,
 		containerKindException,
 		e.str("TypeError: duplicate base class"),

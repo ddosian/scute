@@ -511,8 +511,15 @@ func (l *lowerer) lowerClassDef(ctx *lowerContext, n *ast.ClassDef) {
 		decorators = append(decorators, l.lowerExpr(ctx, decorator))
 	}
 	var bases []*ir.Value
+	var baseStars []int
 	for _, base := range n.Bases {
+		starred := 0
+		if star, ok := base.(*ast.Starred); ok {
+			starred = 1
+			base = star.Value
+		}
 		bases = append(bases, l.lowerExpr(ctx, base))
+		baseStars = append(baseStars, starred)
 	}
 	var keywords []ir.CallArg
 	for _, keyword := range n.Keywords {
@@ -531,6 +538,12 @@ func (l *lowerer) lowerClassDef(ctx *lowerContext, n *ast.ClassDef) {
 	build.Cells = cells
 	build.Name = n.Name
 	build.Args = bases
+	for _, star := range baseStars {
+		if star != 0 {
+			build.Ints = baseStars
+			break
+		}
+	}
 	build.Call = keywords
 	value := l.resultFor(build, ir.DynType)
 

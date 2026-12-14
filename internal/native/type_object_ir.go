@@ -84,6 +84,58 @@ func (e *emitter) emitBuiltinTypeAccessors() {
 	qualnameKey := e.str("__qualname__")
 	for _, spec := range builtinTypeSpecs {
 		name := e.str(spec.name)
+		extras := ""
+		if spec.name == "type" {
+			// type exposes the class-creation protocol so user metaclasses can
+			// chain through super(): __new__ is a staticmethod, __init__ a plain
+			// function and __prepare__ a classmethod, matching CPython.
+			extras = fmt.Sprintf(`  %%newcodep = ptrtoint ptr @scute_type_new_entry to i64
+  %%newfn = call i64 @scute_function_new(i64 %%newcodep, i64 4, i64 1, i64 0, i64 4)
+  %%newwrapped = call i64 @scute_staticmethod_new(i64 %%newfn)
+  %%initcodep = ptrtoint ptr @scute_type_init_entry to i64
+  %%initfn = call i64 @scute_function_new(i64 %%initcodep, i64 4, i64 1, i64 0, i64 4)
+  %%prepcodep = ptrtoint ptr @scute_type_prepare_entry to i64
+  %%prepfn = call i64 @scute_function_new(i64 %%prepcodep, i64 3, i64 1, i64 0, i64 3)
+  %%prepwrapped = call i64 @scute_classmethod_new(i64 %%prepfn)
+  %%newkeyp = ptrtoint ptr %s to i64
+  %%newkey = or i64 %%newkeyp, %d
+  %%dict3 = call i64 @scute_dict_put(i64 %%dict2, i64 %%newkey, i64 %%newwrapped)
+  %%initkeyp = ptrtoint ptr %s to i64
+  %%initkey = or i64 %%initkeyp, %d
+  %%dict4 = call i64 @scute_dict_put(i64 %%dict3, i64 %%initkey, i64 %%initfn)
+  %%prepkeyp = ptrtoint ptr %s to i64
+  %%prepkey = or i64 %%prepkeyp, %d
+  %%dict5 = call i64 @scute_dict_put(i64 %%dict4, i64 %%prepkey, i64 %%prepwrapped)
+`, e.str("__new__"), tagStr, e.str("__init__"), tagStr, e.str("__prepare__"), tagStr)
+			fmt.Fprintf(&e.out, `; %s returns the interned type object for %s.
+; The accessor creates it on first use so type() results are always identical.
+define internal i64 @%s() {
+entry:
+  %%current = load i64, ptr %s
+  %%exists = icmp ne i64 %%current, 0
+  br i1 %%exists, label %%have, label %%create
+create:
+  %%namep = ptrtoint ptr %s to i64
+  %%name = or i64 %%namep, %d
+  %%bases = call i64 @scute_list_new(i64 0)
+  %%dict0 = call i64 @scute_dict_new(i64 0)
+  %%namekeyp = ptrtoint ptr %s to i64
+  %%namekey = or i64 %%namekeyp, %d
+  %%dict1 = call i64 @scute_dict_put(i64 %%dict0, i64 %%namekey, i64 %%name)
+  %%qualkeyp = ptrtoint ptr %s to i64
+  %%qualkey = or i64 %%qualkeyp, %d
+  %%dict2 = call i64 @scute_dict_put(i64 %%dict1, i64 %%qualkey, i64 %%name)
+%s  %%made = call i64 @scute_type_new(i64 %%name, i64 %%bases, i64 %%dict5)
+  store i64 %%made, ptr %s
+  br label %%have
+have:
+  %%result = phi i64 [ %%current, %%entry ], [ %%made, %%create ]
+  ret i64 %%result
+}
+`, spec.name, spec.name, spec.accessor, spec.global, name, tagStr,
+				nameKey, tagStr, qualnameKey, tagStr, extras, spec.global)
+			continue
+		}
 		fmt.Fprintf(&e.out, `; %s returns the interned type object for %s.
 ; The accessor creates it on first use so type() results are always identical.
 define internal i64 @%s() {
@@ -194,7 +246,7 @@ member_descriptor:
   %memberv = call i64 @scute_type_member_descriptor_value()
   ret i64 %memberv
 type:
-  %typev = call i64 @scute_type_type_value()
+  %typev = call i64 @scute_type_metaclass(i64 %value)
   ret i64 %typev
 instance:
   %tp = getelementptr i64, ptr %ptr, i64 1
@@ -501,20 +553,60 @@ no:
 	e.out.WriteString(replacer.Replace(text))
 }
 
-// emitTypeBuiltin lowers the one-argument type() builtin.
-func (e *emitter) emitTypeBuiltin(instr *ir.Instruction) error {
-	if err := e.checkPositional("type", instr); err != nil {
-		return err
+// emitTypeBuiltin lowers type(). With one argument it returns the value's type;
+// with three it creates a class through the metaclass protocol and forwards
+// any keyword arguments to the class hooks, matching type(name, bases, ns,
+// **kwds).
+func (e *emitter) emitTypeBuiltin(fn *ir.Function, instr *ir.Instruction) error {
+	positional := 0
+	var forwarded []ir.CallArg
+	for _, arg := range instr.Call {
+		switch arg.Kind {
+		case ir.PositionalArg:
+			positional++
+		case ir.KeywordArg, ir.DoubleStarArg:
+			forwarded = append(forwarded, arg)
+		}
 	}
-	if len(instr.Call) != 1 {
-		return fmt.Errorf("native: type() with %d arguments is not supported yet", len(instr.Call))
+	switch positional {
+	case 1:
+		if len(forwarded) > 0 {
+			return fmt.Errorf("native: type() with one argument does not accept keyword arguments")
+		}
+		value, err := e.value(instr.Call[0].Value)
+		if err != nil {
+			return err
+		}
+		e.assign(instr, fmt.Sprintf("call i64 @scute_type_of(i64 %s)", value))
+		return nil
+	case 3:
+		name, err := e.value(instr.Call[0].Value)
+		if err != nil {
+			return err
+		}
+		bases, err := e.value(instr.Call[1].Value)
+		if err != nil {
+			return err
+		}
+		namespace, err := e.value(instr.Call[2].Value)
+		if err != nil {
+			return err
+		}
+		moduleName := e.moduleNameOf(fn)
+		if moduleName == "" {
+			moduleName = "__main__"
+		}
+		module := e.taggedString(moduleName)
+		kwdict, err := e.keywordArgs(forwarded)
+		if err != nil {
+			return err
+		}
+		e.assign(instr, fmt.Sprintf("call i64 @scute_type_dynamic(i64 %s, i64 %s, i64 %s, i64 %s, i64 %s)",
+			name, bases, namespace, module, kwdict))
+		return nil
+	default:
+		return fmt.Errorf("native: type() with %d arguments is not supported yet", positional)
 	}
-	value, err := e.value(instr.Call[0].Value)
-	if err != nil {
-		return err
-	}
-	e.assign(instr, fmt.Sprintf("call i64 @scute_type_of(i64 %s)", value))
-	return nil
 }
 
 // emitIsInstanceBuiltin lowers isinstance() and issubclass(). Both take exactly

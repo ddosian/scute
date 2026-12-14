@@ -797,7 +797,7 @@ func (e *emitter) call(fn *ir.Function, instr *ir.Instruction) error {
 		case "float":
 			return e.emitFloatBuiltin(instr)
 		case "type":
-			return e.emitTypeBuiltin(instr)
+			return e.emitTypeBuiltin(fn, instr)
 		case "isinstance":
 			return e.emitIsInstanceBuiltin(instr, false)
 		case "issubclass":
@@ -814,6 +814,10 @@ func (e *emitter) call(fn *ir.Function, instr *ir.Instruction) error {
 			return e.emitDirBuiltin(instr)
 		case "property":
 			return e.emitPropertyBuiltin(instr)
+		case "classmethod":
+			return e.emitWrapperBuiltin(instr, "scute_classmethod_new")
+		case "staticmethod":
+			return e.emitWrapperBuiltin(instr, "scute_staticmethod_new")
 		case "list":
 			return e.emitListBuiltin(instr)
 		case "tuple":

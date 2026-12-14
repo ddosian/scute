@@ -364,6 +364,16 @@ func verifyInstruction(fn *Function, program *Program, functions map[*Function]b
 		if instr.Op == OpBuildClass && instr.Func.Kind != ClassBodyUnit {
 			return bad("class body unit has the wrong kind")
 		}
+		if instr.Op == OpBuildClass && len(instr.Ints) != 0 {
+			if len(instr.Ints) != len(instr.Args) {
+				return bad("class base flags do not match the base list")
+			}
+			for _, flag := range instr.Ints {
+				if flag != 0 && flag != 1 {
+					return bad("class base star flag must be 0 or 1")
+				}
+			}
+		}
 		if instr.Op == OpMakeTypeAlias && instr.Func.Kind != TypeAliasUnit {
 			return bad("type alias unit has the wrong kind")
 		}

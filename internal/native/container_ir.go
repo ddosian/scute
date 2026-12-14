@@ -87,6 +87,8 @@ const (
 	containerKindTraceback      = 24 // P7.16
 	containerKindNotImplemented = 25 // P7.10
 	containerKindSuper          = 26 // P7.08
+	containerKindClassMethod    = 27 // P7.09
+	containerKindStaticMethod   = 28 // P7.09
 	containerDepthLimit         = 100
 	containerMaxIntValue        = (1 << 60) - 1
 	containerMinIntValue        = -(1 << 60)

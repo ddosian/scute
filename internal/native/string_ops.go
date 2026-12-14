@@ -31,7 +31,8 @@ func nativeBuiltin(name string) bool {
 		"list", "tuple", "sorted", "sum", "min", "max",
 		"enumerate", "zip", "reversed", "abs", "all", "any", "next",
 		"property", "NotImplemented", "super", "object",
-		"isinstance", "issubclass", "getattr", "setattr", "delattr", "vars", "dir":
+		"isinstance", "issubclass", "getattr", "setattr", "delattr", "vars", "dir",
+		"classmethod", "staticmethod":
 		return true
 	default:
 		return false

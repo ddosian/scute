@@ -164,9 +164,13 @@ func (d *dumper) instructionBody(instr *Instruction) string {
 			op, funcID(instr.Func), closureList(instr.Cells),
 			valueList(instr.Defaults), valueList(instr.KwDefaults), valueList(instr.Annotations))
 	case OpBuildClass:
-		return fmt.Sprintf("%s @f%d name=%q%s bases=%s keywords=%s",
+		starred := ""
+		if len(instr.Ints) > 0 {
+			starred = fmt.Sprintf(" starred=%v", instr.Ints)
+		}
+		return fmt.Sprintf("%s @f%d name=%q%s bases=%s%s keywords=%s",
 			op, funcID(instr.Func), instr.Name, closureList(instr.Cells),
-			valueList(instr.Args), callList(instr.Call))
+			valueList(instr.Args), starred, callList(instr.Call))
 	case OpMakeTypeAlias:
 		return fmt.Sprintf("%s @f%d name=%q%s", op, funcID(instr.Func), instr.Name, closureList(instr.Cells))
 	case OpStoreAnnotation:

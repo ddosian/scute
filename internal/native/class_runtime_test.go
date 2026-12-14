@@ -246,9 +246,9 @@ func TestNativeClassCompileRejections(t *testing.T) {
 		message string
 	}{
 		{
-			name:    "class keyword",
-			source:  "class C(metaclass=type):\n    pass\n",
-			message: "class keywords are not supported yet",
+			name:    "class-header mapping unpacking",
+			source:  "opts = {}\nclass C(**opts):\n    pass\n",
+			message: "class-header *args/**kwargs are not supported yet",
 		},
 		{
 			name:    "super as a value",

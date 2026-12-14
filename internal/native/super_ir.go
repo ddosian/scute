@@ -39,6 +39,59 @@ bad:
   unreachable
 }
 
+; scute_super_mro returns the MRO list super(start, obj) searches, or 0 when
+; start does not participate in the hierarchy. For a class obj the class's own
+; MRO wins (classmethod super); the metaclass MRO is the fallback, which is what
+; makes super() work inside metaclass methods where obj is the new class.
+define internal i64 @scute_super_mro(i64 %%start, i64 %%obj) {
+entry:
+  %%tag = and i64 %%obj, 7
+  %%isobj = icmp eq i64 %%tag, 0
+  br i1 %%isobj, label %%check, label %%none
+check:
+  %%addr = and i64 %%obj, -8
+  %%ptr = inttoptr i64 %%addr to ptr
+  %%kind = load i64, ptr %%ptr
+  %%isinst = icmp eq i64 %%kind, %d
+  br i1 %%isinst, label %%instance, label %%checktype
+checktype:
+  %%istype = icmp eq i64 %%kind, %d
+  br i1 %%istype, label %%class, label %%none
+instance:
+  %%tp = getelementptr i64, ptr %%ptr, i64 1
+  %%type = load i64, ptr %%tp
+  %%ihit = call i64 @scute_mro_contains(i64 %%type, i64 %%start)
+  %%iok = icmp ne i64 %%ihit, 0
+  br i1 %%iok, label %%use_instance, label %%none
+use_instance:
+  %%taddr = and i64 %%type, -8
+  %%tptr = inttoptr i64 %%taddr to ptr
+  %%imrop = getelementptr i64, ptr %%tptr, i64 5
+  %%imro = load i64, ptr %%imrop
+  ret i64 %%imro
+class:
+  %%chit = call i64 @scute_mro_contains(i64 %%obj, i64 %%start)
+  %%cok = icmp ne i64 %%chit, 0
+  br i1 %%cok, label %%use_class, label %%meta
+use_class:
+  %%cp = getelementptr i64, ptr %%ptr, i64 5
+  %%cmro = load i64, ptr %%cp
+  ret i64 %%cmro
+meta:
+  %%metaof = call i64 @scute_type_metaclass(i64 %%obj)
+  %%mhit = call i64 @scute_mro_contains(i64 %%metaof, i64 %%start)
+  %%mok = icmp ne i64 %%mhit, 0
+  br i1 %%mok, label %%use_meta, label %%none
+use_meta:
+  %%maddr = and i64 %%metaof, -8
+  %%mptr = inttoptr i64 %%maddr to ptr
+  %%mmrop = getelementptr i64, ptr %%mptr, i64 5
+  %%mmro = load i64, ptr %%mmrop
+  ret i64 %%mmro
+none:
+  ret i64 0
+}
+
 ; scute_super_new validates super(C, obj) and boxes it.
 define internal i64 @scute_super_new(i64 %%start, i64 %%obj) {
 entry:
@@ -52,9 +105,8 @@ checkstart:
   %%isstarttype = icmp eq i64 %%skind, %d
   br i1 %%isstarttype, label %%checkobj, label %%badstart
 checkobj:
-  %%type = call i64 @scute_super_receiver_type(i64 %%obj)
-  %%contains = call i64 @scute_mro_contains(i64 %%type, i64 %%start)
-  %%ok = icmp ne i64 %%contains, 0
+  %%mro = call i64 @scute_super_mro(i64 %%start, i64 %%obj)
+  %%ok = icmp ne i64 %%mro, 0
   br i1 %%ok, label %%create, label %%badobject
 create:
   %%ptr = call ptr @scute_alloc_words(i64 3)
@@ -82,19 +134,15 @@ entry:
   %%start = load i64, ptr %%startp
   %%objp = getelementptr i64, ptr %%sptr, i64 2
   %%obj = load i64, ptr %%objp
-  %%objaddr = and i64 %%obj, -8
-  %%objptr = inttoptr i64 %%objaddr to ptr
-  %%objkind = load i64, ptr %%objptr
-  %%classobj = icmp eq i64 %%objkind, %d
+  %%mro = call i64 @scute_super_mro(i64 %%start, i64 %%obj)
+  %%valid = icmp ne i64 %%mro, 0
+  br i1 %%valid, label %%mro_ok, label %%badstart
+mro_ok:
   %%type = call i64 @scute_super_receiver_type(i64 %%obj)
-  %%taddr = and i64 %%type, -8
-  %%tptr = inttoptr i64 %%taddr to ptr
-  %%mrop = getelementptr i64, ptr %%tptr, i64 5
-  %%mro = load i64, ptr %%mrop
   %%len = call i64 @scute_list_len_raw(i64 %%mro)
   br label %%findstart
 findstart:
-  %%fi = phi i64 [ 0, %%entry ], [ %%finext, %%findcont ]
+  %%fi = phi i64 [ 0, %%mro_ok ], [ %%finext, %%findcont ]
   %%fdone = icmp sge i64 %%fi, %%len
   br i1 %%fdone, label %%badstart, label %%findbody
 findbody:
@@ -126,8 +174,7 @@ continue:
   br label %%search
 found:
   %%value = call i64 @scute_dict_get(i64 %%live, i64 %%key)
-  %%binder = select i1 %%classobj, i64 %d, i64 %%obj
-  %%resolved = call i64 @scute_descriptor_get(i64 %%value, i64 %%binder, i64 %%type)
+  %%resolved = call i64 @scute_descriptor_get(i64 %%value, i64 %%obj, i64 %%type)
   ret i64 %%resolved
 missing:
   call void @scute_raise(ptr %s)
@@ -138,7 +185,7 @@ badstart:
 }
 `,
 		containerKindInstance, containerKindType, m.superObject,
+		containerKindInstance, containerKindType,
 		containerKindType, containerKindSuper, m.superType, m.superObject,
-		containerKindType, tagNone,
 		m.attrMissing, m.superObject)
 }

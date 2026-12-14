@@ -455,10 +455,27 @@ check_set:
   br i1 %%is_set, label %%set_bad, label %%check_instance
 check_instance:
   %%is_instance = icmp eq i64 %%kind, %d
-  br i1 %%is_instance, label %%instance_get, label %%not_sub
+  br i1 %%is_instance, label %%instance_get, label %%check_type
 instance_get:
   %%hooked = call i64 @scute_instance_getitem(i64 %%resolved, i64 %%index)
   ret i64 %%hooked
+check_type:
+  %%is_type = icmp eq i64 %%kind, %d
+  br i1 %%is_type, label %%type_sub, label %%not_sub
+type_sub:
+  %%cgip = ptrtoint ptr %s to i64
+  %%cgikey = or i64 %%cgip, %d
+  %%cgipair = call { i64, i64 } @scute_type_lookup_optional(i64 %%resolved, i64 %%cgikey)
+  %%cgifound = extractvalue { i64, i64 } %%cgipair, 0
+  %%has_cgi = icmp ne i64 %%cgifound, 0
+  br i1 %%has_cgi, label %%type_sub_call, label %%not_sub
+type_sub_call:
+  %%cgivalue = extractvalue { i64, i64 } %%cgipair, 1
+  %%cgifn = call i64 @scute_descriptor_get(i64 %%cgivalue, i64 %%resolved, i64 %%resolved)
+  %%cgiargv = alloca i64, i64 1
+  store i64 %%index, ptr %%cgiargv
+  %%cgiresult = call i64 @scute_call_value(i64 %%cgifn, i32 1, ptr %%cgiargv, i64 0)
+  ret i64 %%cgiresult
 dict:
   %%dvalue = call i64 @scute_dict_get(i64 %%resolved, i64 %%index)
   ret i64 %%dvalue
@@ -526,7 +543,8 @@ not_sub:
 
 `, containerKindDict, containerKindSet, containerKindInstance, m.setSubscript, m.notSubscript,
 		m.listIndex, m.tupleIndex, containerKindDict, containerKindSet, containerKindInstance,
-		m.setSubscript, m.rangeIndex, m.strIndex, m.notSubscript)
+		containerKindType, e.str("__class_getitem__"), tagStr, m.setSubscript,
+		m.rangeIndex, m.strIndex, m.notSubscript)
 }
 
 func (e *emitter) emitIterationSupport(m containerMessages) {

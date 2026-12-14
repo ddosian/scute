@@ -357,6 +357,15 @@ func (l *lowerer) loadName(ctx *lowerContext, name *ast.Name) *ir.Value {
 		instr.Slot = slot
 		return l.resultFor(instr, slot.Type)
 	case semantic.GlobalResolution:
+		if ctx.scope != nil && ctx.scope.Kind == semantic.ClassScope {
+			// A class body reads any name it does not bind itself through the
+			// class namespace first. That includes names a metaclass injected
+			// with __prepare__, so the global fallback must be LOAD_NAME rather
+			// than LOAD_GLOBAL (P7.09).
+			instr := l.emit(ctx, ir.OpLoadName, name.Span())
+			instr.Name = name.ID
+			return l.resultFor(instr, ir.DynType)
+		}
 		return l.loadGlobal(ctx, name.ID, name.Span())
 	default:
 		return l.loadByName(ctx, name.ID, name.Span())
