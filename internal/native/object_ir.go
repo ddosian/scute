@@ -207,13 +207,24 @@ checktype:
 instance:
   %%dp = getelementptr i64, ptr %%ptr, i64 2
   %%dict = load i64, ptr %%dp
+  %%idx = call i64 @scute_dict_find_index(i64 %%dict, i64 %%key)
+  %%missing = icmp slt i64 %%idx, 0
+  br i1 %%missing, label %%missing_delete, label %%do_instance_delete
+do_instance_delete:
   call void @scute_dict_delete(i64 %%dict, i64 %%key)
   ret void
 type_delete:
   %%tdp = getelementptr i64, ptr %%ptr, i64 3
   %%tdict = load i64, ptr %%tdp
+  %%tidx = call i64 @scute_dict_find_index(i64 %%tdict, i64 %%key)
+  %%tmissing = icmp slt i64 %%tidx, 0
+  br i1 %%tmissing, label %%missing_delete, label %%do_type_delete
+do_type_delete:
   call void @scute_dict_delete(i64 %%tdict, i64 %%key)
   ret void
+missing_delete:
+  call void @scute_rt_error(ptr %s)
+  unreachable
 bad:
   call void @scute_rt_error(ptr %s)
   unreachable
@@ -324,7 +335,7 @@ unsupported:
 		containerKindType, tagNone, m.notAType,
 		containerKindInstance, containerKindType, containerKindFunc, m.boundMethod, m.attrMissing, m.attrMissing,
 		containerKindInstance, containerKindType, m.attrTarget,
-		containerKindInstance, containerKindType, m.attrTarget,
+		containerKindInstance, containerKindType, m.attrMissing, m.attrTarget,
 		initKey, tagStr, containerKindFunc, m.notCallable, tagNone, m.classInitValue, m.classArgs,
 		containerKindInstance, containerKindType, typeName, tagStr, m.typeUnsupported)
 }

@@ -107,7 +107,10 @@ func (e *emitter) scan() {
 						}
 					}
 				}
-				if (instr.Op == ir.OpStoreGlobal || instr.Op == ir.OpStoreName) && nativeBuiltin(instr.Name) {
+				// Only module/global stores shadow a builtin. A class-body
+				// STORE_NAME writes the class namespace and must not affect
+				// builtin lookups outside that class.
+				if instr.Op == ir.OpStoreGlobal && nativeBuiltin(instr.Name) {
 					e.shadowed[instr.Name] = true
 				}
 			}

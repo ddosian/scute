@@ -60,9 +60,13 @@ class A:
 class B:
     value = "other"
 
+class ShadowsBuiltin:
+    len = 99
+
 print(A.value, A.size, A.made, B.value, global_name)
+print(len([1, 2]), ShadowsBuiltin.len)
 `)
-	want := "global 4 global! other global\n"
+	want := "global 4 global! other global\n2 99\n"
 	if run.stdout != want {
 		t.Fatalf("stdout = %q, want %q (stderr: %s)", run.stdout, want, run.stderr)
 	}
@@ -202,6 +206,16 @@ func TestNativeClassRuntimeErrors(t *testing.T) {
 		{
 			name:    "attribute on a list",
 			source:  "xs = []\nprint(xs.foo)\n",
+			message: "AttributeError",
+		},
+		{
+			name:    "delete a missing instance attribute",
+			source:  "class C:\n    pass\nc = C()\ndel c.missing\n",
+			message: "AttributeError",
+		},
+		{
+			name:    "delete a missing class attribute",
+			source:  "class C:\n    pass\ndel C.missing\n",
 			message: "AttributeError",
 		},
 		{
