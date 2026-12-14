@@ -194,11 +194,6 @@ func TestNativeClassRuntimeErrors(t *testing.T) {
 			message: "class takes no arguments",
 		},
 		{
-			name:    "method via instance",
-			source:  "class C:\n    def m(self):\n        return 1\nC().m()\n",
-			message: "bound methods are not supported yet",
-		},
-		{
 			name:    "missing instance attribute",
 			source:  "class C:\n    pass\nprint(C().missing)\n",
 			message: "AttributeError",

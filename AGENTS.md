@@ -9,8 +9,10 @@ and a task description disagree, ask the lead; do not guess.
 ## 1. What Scute is
 
 Scute is a Python compiler written in Go. It targets the Python 3.12 language
-level and is being built to compile real Python programs into artifacts that
-execute on the Scute runtime while preserving Python semantics.
+level and compiles Python source to native executables while preserving Python
+semantics. The backend emits textual LLVM IR, which `clang` links with a
+hand-written per-target assembly runtime; there is no interpreter, bytecode VM
+or C runtime in the product path.
 
 Scute is **not**:
 
@@ -24,8 +26,9 @@ integrated behaviour, not by lines of code or aspirational documentation.
 
 ### Goals
 
-- Compile a growing, measured subset of Python 3.12 to Scute bytecode, then
-  broaden coverage until substantial real programs run correctly.
+- Compile a growing, measured subset of Python 3.12 through verified IR to
+  native code, then broaden coverage until substantial real programs run
+  correctly.
 - Preserve Python semantics where supported: dynamic typing, reference
   semantics, closures, classes, exceptions, generators, imports.
 - Keep every stage independently testable and every diagnostics path accurate.
@@ -36,13 +39,34 @@ integrated behaviour, not by lines of code or aspirational documentation.
 
 ### Current status
 
-The frontend and typed IR exist: source loading and encoding validation,
+The frontend and typed CFG IR exist: source loading and encoding validation,
 structured diagnostics, a complete Python 3.12 tokenizer, parser and AST,
-semantic analysis, and a verified typed CFG IR. The native backend and its
-hand-written assembly runtime are implemented for a small bootstrap subset;
-Phase 6 remains in progress. Unsupported constructs are reported explicitly and
-never silently accepted. The former bytecode VM, `.scbc` format and Go runtime
-were deleted.
+semantic analysis, and a verified IR. Phases 0–6 are complete. The native
+backend emits textual LLVM IR and links hand-written assembly runtimes for
+macOS/arm64, macOS/amd64 and Linux/arm64/amd64; Windows runtimes are implemented
+but PE execution is pending CI.
+
+Phase 7 (Python compatibility) is the current milestone. Native execution
+covers a growing subset: module code, integers, floats, booleans, `None`,
+strings, lists, tuples, dicts, sets, `range`, slicing and unpacking,
+comprehensions, f-strings, string operations, core builtins and container
+methods, functions with keyword/default/varargs parameter binding, closures,
+decorators, a class/instance core, bound method values, basic generators
+(`yield`, `next`, `for` iteration and single-pass exhaustion), and explicit
+`raise` / `raise ... from` with uncaught reporting.
+
+Not yet supported, and rejected with explicit errors: `try`/`except`/`finally`,
+descriptors and properties, inheritance and metaclasses, imports, `match`,
+`with`, `yield from`, `send`/`throw`/`close`, generator expressions, traceback
+frames and arbitrary-precision integers. Phase 8 has a deterministic IR
+optimiser pipeline (constant folding, dead-code elimination, control-flow
+simplification and equivalence tests) in progress, with broader coverage
+blocked by Phase 7. Phase 9 is production-readiness scaffolding only.
+
+The former bytecode backend, `.scbc` format, bytecode VM, IR reference executor
+and Go runtime were deleted; bytecode is not part of the compiler or the
+product. Unsupported constructs are reported explicitly and never silently
+accepted.
 
 `ROADMAP.md` is the source of truth for what is done and what is next.
 `docs/LANGUAGE_SUPPORT.md` is the source of truth for per-feature compatibility.
@@ -95,16 +119,19 @@ package that knows the full pipeline.
 Package dependency rules (enforced by review, and eventually by a lint check):
 
 ```text
-cmd/scute        -> internal/cli
-internal/cli     -> internal/compiler, internal/source, internal/version, pkg/diagnostics
-internal/compiler-> all pipeline packages
-internal/parser  -> internal/ast, internal/lexer, internal/source, pkg/diagnostics
-internal/lexer   -> internal/source, pkg/diagnostics
-internal/ast     -> internal/source (byte ranges only)
-pkg/diagnostics  -> standard library only
-internal/native  -> internal/ir, pkg/diagnostics
+cmd/scute         -> internal/cli
+internal/cli      -> internal/compiler, internal/source, internal/version, pkg/diagnostics
+internal/compiler -> all pipeline packages
+internal/semantic -> internal/ast, internal/source, pkg/diagnostics
+internal/parser   -> internal/ast, internal/lexer, internal/source, pkg/diagnostics
+internal/lexer    -> internal/source, pkg/diagnostics
+internal/ir       -> internal/source
+internal/ast      -> internal/source (byte ranges only)
+internal/source   -> pkg/diagnostics
+internal/optimizer-> internal/ir
+internal/native   -> internal/ir
 internal/native/runtime -> assembly only (no Go packages)
-internal/optimizer -> internal/ir
+pkg/diagnostics   -> standard library only
 ```
 
 Rules:
@@ -121,6 +148,8 @@ Rules:
 - Compiler frontend, middle-end, backend and runtime stay separable. Backends
   consume verified IR so additional targets can be added without touching the
   frontend.
+- There is no bytecode backend, VM or interpreter in the product path. Do not
+  reintroduce one without an ADR that supersedes ADR-0007.
 
 Design details and trade-offs live in `docs/ARCHITECTURE.md`,
 `docs/COMPILER_PIPELINE.md` and the ADRs under `docs/decisions/`.
@@ -138,8 +167,8 @@ Design details and trade-offs live in `docs/ARCHITECTURE.md`,
 - Wrap errors with context using `%w`; compare with `errors.Is`/`errors.As`.
   Never match on error strings.
 - No `panic` for expected failures. Panics are reserved for invariant
-  violations that indicate a compiler bug; recover only at process or VM
-  boundaries where a crash would be user-hostile.
+  violations that indicate a compiler bug; recover only at process boundaries
+  where a crash would be user-hostile.
 - Avoid global mutable state. Pass dependencies explicitly. The only allowed
   globals are immutable tables and build metadata.
 - Use `context.Context` for cancellable, potentially long operations.
@@ -172,16 +201,17 @@ Required layers:
 
 - **Unit tests** co-located with the package (`*_test.go`), table-driven where
   the cases share a shape.
-- **Golden tests** for stable textual output (AST dumps, IR dumps, rendered
-  diagnostics, bytecode listings). Goldens are reviewed like code; update them
-  deliberately with an explicit `-update` flag, never blindly.
+- **Golden tests** for stable textual output (token dumps, AST dumps, IR dumps,
+  symbol tables, rendered diagnostics, generated LLVM IR). Goldens are reviewed
+  like code; update them deliberately with an explicit `-update` flag, never
+  blindly.
 - **Integration tests** in `tests/integration/` that exercise the built binary
   and its exit codes.
 - **Differential/conformance tests** in `tests/conformance/` that compare Scute
   with CPython 3.12+ (stdout, stderr, exit status, and later observable
   semantics). Set `SCUTE_PYTHON` to choose the reference interpreter.
-- **Fuzz tests** for the lexer, the parser and the VM: no panics, no hangs, and
-  progress guarantees.
+- **Fuzz tests** for the lexer, the parser and semantic analysis: no panics, no
+  hangs, and progress guarantees.
 - **Benchmarks** for hot paths once they exist (`b.ReportAllocs()`).
 
 Rules:
@@ -242,10 +272,10 @@ making it.
 | Architect (lead) | `docs/ARCHITECTURE.md`, `docs/decisions/`, package boundaries, integration | cross-component interfaces, ADRs |
 | Language Researcher | `docs/research/`, `docs/LANGUAGE_SUPPORT.md` | semantic questions, CPython edge cases |
 | Lexer/Parser Engineer | `internal/lexer/`, `internal/parser/`, `internal/ast/`, lexer/parser tests | grammar and AST shape |
-| Semantic Analysis Engineer | `internal/semantic/`, `internal/semantic/` tests | symbol tables, scoping, closures |
+| Semantic Analysis Engineer | `internal/semantic/` and its tests | symbol tables, scoping, closures |
 | IR Engineer | `internal/ir/`, `internal/optimizer/`, lowering code in `internal/compiler/`, IR tests | IR invariants and lowering |
 | Runtime Engineer | `internal/native/runtime/`, assembly runtime tests | tagged values, syscalls, call machinery, error paths |
-| Codegen Engineer | `internal/native/`, codegen tests | LLVM IR emission, backend contract, link integration |
+| Codegen Engineer | `internal/native/` (emitters, container and object helpers), codegen tests | LLVM IR emission, backend contract, link integration |
 | Testing/Quality Engineer | `tests/`, `scripts/`, CI test configuration | coverage, differential harness, fixtures |
 | Documentation Engineer | `README.md`, `ROADMAP.md`, `CONTRIBUTING.md`, `docs/*.md` except ADRs | accuracy of status claims |
 

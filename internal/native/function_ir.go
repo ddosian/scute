@@ -253,7 +253,7 @@ check_class:
   br i1 %%is_class, label %%class_call, label %%check_exception
 check_exception:
   %%is_exception = icmp eq i64 %%kind, %d
-  br i1 %%is_exception, label %%exception_branch, label %%not_callable
+  br i1 %%is_exception, label %%exception_branch, label %%check_bound
 exception_branch:
   %%exc_rolep = getelementptr i64, ptr %%ptr, i64 1
   %%exc_role = load i64, ptr %%exc_rolep
@@ -262,9 +262,15 @@ exception_branch:
 exception_call:
   %%exception_result = call i64 @scute_exception_call(i64 %%callee, i32 %%argc, ptr %%argv, i64 %%kwdict)
   ret i64 %%exception_result
+check_bound:
+  %%is_bound = icmp eq i64 %%kind, %d
+  br i1 %%is_bound, label %%bound_call, label %%not_callable
 class_call:
   %%class_result = call i64 @scute_class_call(i64 %%callee, i32 %%argc, ptr %%argv, i64 %%kwdict)
   ret i64 %%class_result
+bound_call:
+  %%bound_result = call i64 @scute_bound_method_call(i64 %%callee, i32 %%argc, ptr %%argv, i64 %%kwdict)
+  ret i64 %%bound_result
 invoke:
   %%codep = getelementptr i64, ptr %%ptr, i64 1
   %%code = load i64, ptr %%codep
@@ -277,5 +283,5 @@ not_callable:
 }
 
 `, containerKindFunc, m.closureMissing, m.dupKeyword, m.dupKeyword,
-		containerKindFunc, containerKindType, containerKindException, m.notCallable)
+		containerKindFunc, containerKindType, containerKindException, containerKindBoundMethod, m.notCallable)
 }

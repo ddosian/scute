@@ -8,12 +8,19 @@ import (
 
 // Built-in method calls on lists, dicts, sets and strings.
 //
-// Methods are not first-class values in the native backend. LOAD_ATTR records
-// the receiver and the method name, assigns the same placeholder it always did,
-// and CALL recognises the metadata and emits a call to a method-specific
-// helper with the receiver as the first argument. A method value used anywhere
-// other than directly as a callee (stored, printed, passed as an argument) is
-// rejected at emit time, so the placeholder can never leak into a value.
+// Built-in methods are not first-class values in the native backend. At emit
+// time LOAD_ATTR selects the built-in path from the method name and CALL emits a
+// call to a method-specific helper with the receiver as the first argument. A
+// built-in method value used anywhere other than directly as a callee (stored,
+// printed, passed as an argument) is rejected, so the placeholder can never leak
+// into a value.
+//
+// A class body may define a name that is also a built-in method name (for
+// example `add` or `count`). For those names the receiver is inspected at run
+// time: instances and types use the object attribute protocol, so the class's
+// function binds as a method, while built-in containers keep the helper path.
+// Methods defined by classes are ordinary function values and are first-class
+// bound methods; see bound_method_ir.go.
 //
 // Every method helper has the uniform signature
 //
@@ -32,8 +39,9 @@ type methodBinding struct {
 	name     string
 }
 
-// valueUse counts how a value is consumed. A method value is only valid when
-// every use is the callee operand of a CALL.
+// valueUse counts how a value is consumed. A built-in method value is only
+// valid when every use is the callee operand of a CALL; a name that a class
+// body defines can also be resolved to a bound method (see loadAttr).
 type valueUse struct {
 	callee int
 	other  int
@@ -157,7 +165,8 @@ func (e *emitter) scanUses() {
 
 // loadAttr binds a recognised method name to its receiver. Unsupported
 // attribute names and method values that escape a direct call are explicit
-// diagnostics.
+// diagnostics, except for names that a class body defines: those may be
+// user-defined methods and are resolved at run time.
 func (e *emitter) loadAttr(instr *ir.Instruction) error {
 	if len(instr.Args) != 1 || instr.Args[0] == nil {
 		return fmt.Errorf("native: LOAD_ATTR needs a receiver")
@@ -171,7 +180,19 @@ func (e *emitter) loadAttr(instr *ir.Instruction) error {
 	}
 	result := instr.Results[0]
 	if use := e.uses[result.ID]; use == nil || use.callee == 0 || use.other > 0 {
-		return fmt.Errorf("native: method %q as a value is not supported; call it directly", name)
+		if !e.classAttrs[name] {
+			return fmt.Errorf("native: method %q as a value is not supported; call it directly", name)
+		}
+		receiver, err := e.value(instr.Args[0])
+		if err != nil {
+			return err
+		}
+		key := e.taggedString(name)
+		message := e.str(fmt.Sprintf(
+			"TypeError: built-in method '%s' as a value is not supported; call it directly", name))
+		e.assign(instr, fmt.Sprintf("call i64 @scute_method_value(i64 %s, i64 %s, ptr %s)",
+			receiver, key, message))
+		return nil
 	}
 	receiver, err := e.value(instr.Args[0])
 	if err != nil {
@@ -196,13 +217,26 @@ func (e *emitter) loadObjectAttr(instr *ir.Instruction) error {
 	return nil
 }
 
-// methodCall emits a statically bound method call. All arguments must be
-// positional; keyword and star arguments are refused explicitly.
+// methodCall emits a call whose callee was recorded by loadAttr. When no class
+// body defines the method name, the callee can only be a built-in method, so the
+// call keeps the original positional-only path and its compile-time diagnostics.
+// When a class body does define the name, the receiver decides at run time: user
+// objects use attribute lookup and the full indirect-call binder, while
+// built-in containers keep the built-in helper.
 func (e *emitter) methodCall(instr *ir.Instruction, binding methodBinding) error {
 	spec, ok := methodSpecByName[binding.name]
 	if !ok {
 		return fmt.Errorf("native: method %q is not supported yet", binding.name)
 	}
+	if !e.classAttrs[binding.name] {
+		return e.builtinMethodCall(instr, binding, spec)
+	}
+	return e.dispatchedMethodCall(instr, binding, spec)
+}
+
+// builtinMethodCall emits a call to a built-in method helper. All arguments must
+// be positional; keyword and star arguments are refused explicitly.
+func (e *emitter) builtinMethodCall(instr *ir.Instruction, binding methodBinding, spec methodSpec) error {
 	if err := e.checkPositional(binding.name, instr); err != nil {
 		return err
 	}
@@ -223,6 +257,130 @@ func (e *emitter) methodCall(instr *ir.Instruction, binding methodBinding) error
 	}
 	e.assign(instr, fmt.Sprintf("call i64 @scute_method_%s(i64 %s, i64 %s, i64 %s, i64 %d)",
 		spec.name, binding.receiver, args[0], args[1], count))
+	return nil
+}
+
+// dispatchedMethodCall emits a method call whose name is also defined by a
+// class body. The receiver is inspected at run time: instances and types use
+// the object attribute protocol (so a class-defined method binds), while
+// built-in containers fall through to the built-in helper. Arguments use the
+// indirect-call paths, so keyword, *args and **kwargs forms reach user-defined
+// methods; a built-in receiver rejects keyword arguments at run time.
+func (e *emitter) dispatchedMethodCall(instr *ir.Instruction, binding methodBinding, spec methodSpec) error {
+	argv, argc, err := e.positionalArgs(instr.Call)
+	if err != nil {
+		return err
+	}
+	kwdict, err := e.keywordArgs(instr.Call)
+	if err != nil {
+		return err
+	}
+	key := e.taggedString(binding.name)
+	hasKeyword := false
+	for _, arg := range instr.Call {
+		if arg.Kind == ir.KeywordArg || arg.Kind == ir.DoubleStarArg {
+			hasKeyword = true
+			break
+		}
+	}
+
+	tag := e.temp()
+	e.line("  %s = and i64 %s, 7", tag, binding.receiver)
+	isObject := e.temp()
+	e.line("  %s = icmp eq i64 %s, 0", isObject, tag)
+	kindCheck := e.label("method_kind")
+	builtin := e.label("method_builtin")
+	user := e.label("method_user")
+	done := e.label("method_done")
+	e.line("  br i1 %s, label %%%s, label %%%s", isObject, kindCheck, builtin)
+	e.line("%s:", kindCheck)
+	resolved := e.temp()
+	e.line("  %s = call i64 @scute_resolve_boxed(i64 %s)", resolved, binding.receiver)
+	address := e.temp()
+	e.line("  %s = and i64 %s, -8", address, resolved)
+	pointer := e.temp()
+	e.line("  %s = inttoptr i64 %s to ptr", pointer, address)
+	kind := e.temp()
+	e.line("  %s = load i64, ptr %s", kind, pointer)
+	isType := e.temp()
+	e.line("  %s = icmp eq i64 %s, %d", isType, kind, containerKindType)
+	isInstance := e.temp()
+	e.line("  %s = icmp eq i64 %s, %d", isInstance, kind, containerKindInstance)
+	isUser := e.temp()
+	e.line("  %s = or i1 %s, %s", isUser, isType, isInstance)
+	e.line("  br i1 %s, label %%%s, label %%%s", isUser, user, builtin)
+
+	e.line("%s:", user)
+	bound := e.temp()
+	e.line("  %s = call i64 @scute_attr_get(i64 %s, i64 %s)", bound, binding.receiver, key)
+	var userResult string
+	if len(instr.Results) > 0 && instr.Results[0] != nil {
+		userResult = e.temp()
+	}
+	call := fmt.Sprintf("call i64 @scute_call_value(i64 %s, i32 %s, ptr %s, i64 %s)",
+		bound, argc, argv, kwdict)
+	if userResult == "" {
+		e.line("  %s", call)
+	} else {
+		e.line("  %s = %s", userResult, call)
+	}
+	e.line("  br label %%%s", done)
+
+	e.line("%s:", builtin)
+	message := e.str(fmt.Sprintf("TypeError: method '%s' is not supported for this type", spec.name))
+	builtinTail := builtin
+	var builtinResult string
+	if hasKeyword {
+		e.line("  call void @scute_rt_error(ptr %s)", message)
+		e.line("  unreachable")
+	} else {
+		a0 := e.temp()
+		e.line("  %s = call i64 @scute_method_arg(ptr %s, i32 %s, i32 0)",
+			a0, argv, argc)
+		a1 := e.temp()
+		e.line("  %s = call i64 @scute_method_arg(ptr %s, i32 %s, i32 1)",
+			a1, argv, argc)
+		argc64 := e.temp()
+		e.line("  %s = sext i32 %s to i64", argc64, argc)
+		tooFew := e.temp()
+		e.line("  %s = icmp slt i64 %s, %d", tooFew, argc64, spec.min)
+		tooMany := e.temp()
+		e.line("  %s = icmp sgt i64 %s, %d", tooMany, argc64, spec.max)
+		badArity := e.temp()
+		e.line("  %s = or i1 %s, %s", badArity, tooFew, tooMany)
+		arityBad := e.label("method_arity_bad")
+		arityOK := e.label("method_arity_ok")
+		e.line("  br i1 %s, label %%%s, label %%%s", badArity, arityBad, arityOK)
+		e.line("%s:", arityBad)
+		e.line("  call void @scute_rt_error(ptr %s)", message)
+		e.line("  unreachable")
+		e.line("%s:", arityOK)
+		builtinTail = arityOK
+		if len(instr.Results) > 0 && instr.Results[0] != nil {
+			builtinResult = e.temp()
+		}
+		call := fmt.Sprintf("call i64 @scute_method_%s(i64 %s, i64 %s, i64 %s, i64 %s)",
+			spec.name, binding.receiver, a0, a1, argc64)
+		if builtinResult == "" {
+			e.line("  %s", call)
+		} else {
+			e.line("  %s = %s", builtinResult, call)
+		}
+		e.line("  br label %%%s", done)
+	}
+
+	e.line("%s:", done)
+	switch {
+	case userResult == "":
+		e.assign(instr, "i64 0")
+	case builtinResult == "":
+		// The built-in arm is unreachable (keyword arguments are rejected), so
+		// the user value dominates every path that reaches the merge point.
+		e.assign(instr, fmt.Sprintf("add i64 0, %s", userResult))
+	default:
+		e.assign(instr, fmt.Sprintf("phi i64 [ %s, %%%s ], [ %s, %%%s ]",
+			userResult, user, builtinResult, builtinTail))
+	}
 	return nil
 }
 

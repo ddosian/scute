@@ -45,6 +45,7 @@ type emitter struct {
 	zipList     []int
 	methods     map[int]methodBinding
 	uses        map[int]*valueUse
+	classAttrs  map[string]bool
 	msgs        containerMessages
 
 	// genFrame and genSpill switch value storage to the generator heap frame
@@ -71,6 +72,7 @@ func emit(program *ir.Program) (string, error) {
 		zipNames:    make(map[int]string),
 		methods:     make(map[int]methodBinding),
 		uses:        make(map[int]*valueUse),
+		classAttrs:  make(map[string]bool),
 	}
 	e.scan()
 	m := e.containerMessages()
@@ -104,6 +106,9 @@ func (e *emitter) scan() {
 	for _, fn := range e.program.Functions {
 		for _, block := range fn.Blocks {
 			for _, instr := range block.Instructions {
+				if fn.Kind == ir.ClassBodyUnit && instr.Op == ir.OpStoreName && instr.Name != "" {
+					e.classAttrs[instr.Name] = true
+				}
 				if instr.Op == ir.OpMakeFunction && instr.Func != nil {
 					e.recordDefaults(instr)
 					for _, result := range instr.Results {

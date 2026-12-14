@@ -123,6 +123,7 @@ func (e *emitter) containerHelpers(m containerMessages) {
 	e.emitObjectSupport(m)
 	e.emitGeneratorSupport(m)
 	e.emitExceptionSupport(m)
+	e.emitBoundMethodSupport(m)
 	e.emitPrintSupport()
 }
 
@@ -491,7 +492,10 @@ check_exception:
   br i1 %%is_exception, label %%exception, label %%check_instance
 check_instance:
   %%is_instance = icmp eq i64 %%okind, %d
-  br i1 %%is_instance, label %%bad_instance, label %%bad_repr
+  br i1 %%is_instance, label %%bad_instance, label %%check_bound
+check_bound:
+  %%is_bound = icmp eq i64 %%okind, %d
+  br i1 %%is_bound, label %%bad_bound, label %%bad_repr
 exception:
   %%exc_role_p = getelementptr i64, ptr %%optr, i64 1
   %%exc_role = load i64, ptr %%exc_role_p
@@ -614,6 +618,9 @@ bad_type:
 bad_instance:
   call void @scute_rt_error(ptr %s)
   unreachable
+bad_bound:
+  call void @scute_rt_error(ptr %s)
+  unreachable
 bad_repr:
   call void @scute_rt_error(ptr %s)
   unreachable
@@ -624,9 +631,10 @@ deep_error:
 
 `,
 		containerReprLimit, m.reprFull,
-		containerKindDict, containerKindSet, containerKindType, containerKindException, containerKindInstance,
+		containerKindDict, containerKindSet, containerKindType, containerKindException,
+		containerKindInstance, containerKindBoundMethod,
 		openClass, closeClass,
 		containerDepthLimit, openList, openTuple, comma,
 		bareComma, closeList, closeTuple, rangeOpen, comma, comma, rangeClose,
-		m.typeRepr, m.instanceRepr, m.iteratorRepr, m.recursion)
+		m.typeRepr, m.instanceRepr, m.boundMethodRepr, m.iteratorRepr, m.recursion)
 }

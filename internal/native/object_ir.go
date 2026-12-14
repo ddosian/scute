@@ -19,12 +19,12 @@ import (
 // the old address, so every helper resolves the pointer before use and the
 // stable tagged alias may be kept anywhere.
 //
-// P7.05 covers the type/instance core only: class bodies populate the class
-// namespace, calling a type allocates an instance and runs its __init__, and
-// attribute get/set/delete work on instances and classes. Bound methods and the
-// full descriptor protocol are P7.06/P7.07, so reading a function-valued class
-// attribute through an instance raises an explicit error instead of returning
-// an unbound function.
+// P7.06 adds method binding on top of the type/instance core: reading a
+// function-valued class attribute through an instance returns a bound method
+// (kind 17, see bound_method_ir.go), while reading it through the class returns
+// the raw function. Function values in an instance dictionary are ordinary
+// values and are never bound. The descriptor protocol beyond plain functions is
+// P7.07, so any other class attribute is returned unchanged.
 
 func (e *emitter) emitObjectSupport(m containerMessages) {
 	e.emitTypeSupport(m)
@@ -159,8 +159,8 @@ check_func:
   %%isfunc = icmp eq i64 %%vkind, %d
   br i1 %%isfunc, label %%method, label %%class_value
 method:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  %%bound = call i64 @scute_bound_method_new(i64 %%classval, i64 %%obj)
+  ret i64 %%bound
 class_value:
   ret i64 %%classval
 type_lookup:
@@ -357,7 +357,7 @@ unsupported:
 `, containerKindType, containerKindInstance,
 		containerKindType, tagNone, m.notAType,
 		containerKindInstance, containerKindType, containerKindGenerator, containerKindException,
-		e.str(exceptionArgsName), tagStr, containerKindFunc, m.boundMethod, m.attrMissing, m.genAttr, m.attrMissing,
+		e.str(exceptionArgsName), tagStr, containerKindFunc, m.attrMissing, m.genAttr, m.attrMissing,
 		containerKindInstance, containerKindType, m.attrTarget,
 		containerKindInstance, containerKindType, m.attrMissing, m.attrTarget,
 		initKey, tagStr, containerKindFunc, m.notCallable, tagNone, m.classInitValue, m.classArgs,
