@@ -2,8 +2,8 @@
 # Render a Markdown performance table from Go benchmark output.
 #
 # This script only consumes measurements that already exist. It never runs a
-# benchmark, estimates a number or fills a gap. Phase 8 owns the benchmark
-# suite; until it lands there is no historical performance data to report.
+# benchmark, estimates a number or fills a gap. Versioned snapshots and
+# historical comparisons are handled by scripts/bench-snapshot.sh.
 #
 # Usage:
 #   scripts/bench-report.sh [-in FILE] [-out FILE]
@@ -95,7 +95,7 @@ tooling output, not a compatibility or performance claim; see
 EOF
 	if [ "$have_input" -eq 0 ]; then
 		printf 'No benchmark input found at `%s`.\n\n' "$input"
-		printf 'Nothing is reported: Phase 8 owns the benchmark suite, and this script never invents measurements.\n'
+		printf 'Nothing is reported: this script only renders recorded measurements and never invents them.\n'
 		return
 	fi
 

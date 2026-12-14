@@ -34,6 +34,9 @@ are not execution fixtures:
 - standard-library parsing/lowering scans;
 - unit, golden and integration tests.
 
+The real-world corpus in `tests/corpus/` has its own runner and deterministic
+report (`scripts/corpus-report.sh`); see §3.
+
 They run in CI as part of `go test ./...` and may be added to future reports, but
 the report must never imply that their results are execution results.
 
@@ -118,6 +121,35 @@ skipped says so explicitly and contains no evidence of execution compatibility.
 The report tool is `scripts/conformance-report`; the shell entry point exists so
 the command works from any directory and is easy to wire into CI.
 
+### Corpus report
+
+The 20-program real-world corpus has a separate deterministic report:
+
+```sh
+SCUTE_PYTHON=python3.12 scripts/corpus-report.sh -out corpus-report.md
+```
+
+It runs `TestRealWorldCorpus` with `go test -json` and writes environment
+metadata, summary counts, per-category and per-program outcomes, reasons for
+expected failures, and captured failure output. Exact CPython matches are kept
+separate from documented boundary/defect expected failures, which are never
+counted as passes. It exits 1 on unexpected failures, missing results or a
+harness error.
+
+### Local publishing
+
+Generate both reports into a local directory:
+
+```sh
+SCUTE_PYTHON=python3.12 scripts/publish-reports.sh -out reports
+```
+
+This writes `reports/conformance-report.md` and `reports/corpus-report.md`.
+Both are deterministic for a given commit and toolchain and are deliberately not
+committed; regenerate them on demand for the commit under test. The README's
+"Published reports" section links the checked-in Phase 7 report
+(`docs/PHASE7_REPORT.md`) and the CI workflow.
+
 ### CI
 
 The `conformance report (informational)` job in
@@ -131,6 +163,11 @@ workflow tweak.
 Download the artifact from the Actions run for the commit you care about. No
 generated report is committed to the repository, because a static report in the
 tree would go stale and would be mistaken for a current measurement.
+
+CI follow-up (workflow owned by the lead): the corpus report is currently local
+only. Once the corpus is broader, the conformance job can call
+`scripts/publish-reports.sh`, write both reports to the job summary and upload
+the corpus report as a second artifact alongside `conformance-report`.
 
 ---
 

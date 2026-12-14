@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "date": "2026-12-14",
+    "commit": "69c9524",
+    "go_version": "go1.27.4",
+    "goos": "darwin",
+    "goarch": "arm64",
+    "cpu": "Apple M4",
+    "command": "go test -run '^$' -bench . -benchmem -count 3 -benchtime 200ms ./internal/optimizer ./internal/native ./internal/lexer ./internal/source"
+  },
+  "benchmarks": [
+    {
+      "name": "BenchmarkCompile/hello/optimized",
+      "iterations": 6658,
+      "samples": 3,
+      "ns_per_op": 44561,
+      "bytes_per_op": 19208,
+      "allocs_per_op": 212
+    },
+    {
+      "name": "BenchmarkCompile/hello/unoptimized",
+      "iterations": 15199,
+      "samples": 3,
+      "ns_per_op": 14881,
+      "bytes_per_op": 11600,
+      "allocs_per_op": 105
+    },
+    {
+      "name": "BenchmarkCompile/native_basics/optimized",
+      "iterations": 255,
+      "samples": 3,
+      "ns_per_op": 1395563,
+      "bytes_per_op": 508830,
+      "allocs_per_op": 3405
+    },
+    {
+      "name": "BenchmarkCompile/native_basics/unoptimized",
+      "iterations": 2260,
+      "samples": 3,
+      "ns_per_op": 184809,
+      "bytes_per_op": 106770,
+      "allocs_per_op": 681
+    },
+    {
+      "name": "BenchmarkCompile/native_fold/optimized",
+      "iterations": 140,
+      "samples": 3,
+      "ns_per_op": 2213152,
+      "bytes_per_op": 871800,
+      "allocs_per_op": 6354
+    },
+    {
+      "name": "BenchmarkCompile/native_fold/unoptimized",
+      "iterations": 1699,
+      "samples": 3,
+      "ns_per_op": 135349,
+      "bytes_per_op": 207173,
+      "allocs_per_op": 1214
+    },
+    {
+      "name": "BenchmarkLex",
+      "iterations": 338,
+      "samples": 3,
+      "ns_per_op": 911280,
+      "bytes_per_op": 1054498,
+      "allocs_per_op": 830
+    },
+    {
+      "name": "BenchmarkNativeBuild",
+      "iterations": 2,
+      "samples": 3,
+      "ns_per_op": 160983354,
+      "bytes_per_op": 6948632,
+      "allocs_per_op": 10149
+    },
+    {
+      "name": "BenchmarkNativeInlineCacheLookup",
+      "iterations": 4,
+      "samples": 3,
+      "ns_per_op": 58465240,
+      "bytes_per_op": 11474,
+      "allocs_per_op": 38
+    },
+    {
+      "name": "BenchmarkNativeRun/hello",
+      "iterations": 66,
+      "samples": 3,
+      "ns_per_op": 3820387,
+      "bytes_per_op": 7257,
+      "allocs_per_op": 36
+    },
+    {
+      "name": "BenchmarkNativeRun/native_basics",
+      "iterations": 102,
+      "samples": 3,
+      "ns_per_op": 2253599,
+      "bytes_per_op": 7152,
+      "allocs_per_op": 36
+    },
+    {
+      "name": "BenchmarkNativeRunFoldLoop/optimized",
+      "iterations": 8,
+      "samples": 3,
+      "ns_per_op": 26814125,
+      "bytes_per_op": 9212,
+      "allocs_per_op": 37
+    },
+    {
+      "name": "BenchmarkNativeRunFoldLoop/unoptimized",
+      "iterations": 4,
+      "samples": 3,
+      "ns_per_op": 50993854,
+      "bytes_per_op": 11410,
+      "allocs_per_op": 38
+    },
+    {
+      "name": "BenchmarkValidateBinary",
+      "iterations": 10000,
+      "samples": 3,
+      "ns_per_op": 32179,
+      "bytes_per_op": 49923,
+      "allocs_per_op": 210
+    }
+  ]
+}

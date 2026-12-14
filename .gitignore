@@ -30,3 +30,8 @@ __pycache__/
 # Local compiler artifacts
 *.scbc
 *.scmod
+
+# Local benchmark output and generated reports
+/benchmarks/latest.txt
+/benchmarks/report.md
+/reports/

@@ -46,8 +46,56 @@ scripts/bench-report.sh -in - < benchmarks/latest.txt
 - Missing input is reported explicitly and exits 0: absence of data is a fact,
   not a failure.
 - Records are copied verbatim (`ns/op`, `B/op`, `allocs/op`) and sorted by name.
-- Phase 8 owns the benchmark suite and baseline; see
+- See [docs/PERFORMANCE_TRACKING.md](../docs/PERFORMANCE_TRACKING.md).
+
+## `bench-snapshot.sh`
+
+Records and compares versioned JSON benchmark snapshots.
+
+```sh
+scripts/bench-snapshot.sh record \
+  -out benchmarks/snapshots/baseline.json -benchtime 200ms -count 3
+scripts/bench-snapshot.sh compare \
+  -base benchmarks/snapshots/baseline.json \
+  -new benchmarks/snapshots/candidate.json
+```
+
+- `record` runs the existing Go benchmarks with `-benchmem` (or parses captured
+  output with `-from`) and writes schema-version-1 JSON with commit, date, Go
+  version, OS/arch, CPU, command and median ns/B/allocs metrics.
+- `compare` renders a deterministic Markdown regression table. Thresholds
+  (default 10%) are informational; pass `-fail-on-regression` to gate.
+- Implementation: `scripts/bench-snapshot/main.go` (`go run`). See
   [docs/PERFORMANCE_TRACKING.md](../docs/PERFORMANCE_TRACKING.md).
+
+## `corpus-report.sh`
+
+Runs the real-world corpus test and writes a deterministic Markdown report.
+
+```sh
+SCUTE_PYTHON=python3.12 scripts/corpus-report.sh -out reports/corpus-report.md
+```
+
+- Reports exact CPython matches separately from documented boundary/defect
+  expected failures and unexpected failures; expected failures are not passes.
+- Requires Go 1.24+, CPython 3.12+ and clang. Output omits timestamps.
+- Exits 1 on unexpected failures, missing results or a harness error.
+- Implementation: `scripts/corpus-report/main.go` (`go run`). See
+  [docs/CONFORMANCE.md](../docs/CONFORMANCE.md) and
+  [docs/PHASE7_REPORT.md](../docs/PHASE7_REPORT.md).
+
+## `publish-reports.sh`
+
+Generates the conformance and corpus reports together for local inspection.
+
+```sh
+SCUTE_PYTHON=python3.12 scripts/publish-reports.sh -out reports
+```
+
+- Writes `reports/conformance-report.md` and `reports/corpus-report.md`.
+- Generated reports are not committed; regenerate them on demand for the commit
+  under test. Requires Go 1.24+, CPython 3.12+ and clang.
+- See [docs/CONFORMANCE.md](../docs/CONFORMANCE.md).
 
 ## `release-build.sh`
 

@@ -224,6 +224,11 @@ Not measured or not implemented yet:
 - **CI thresholds**: the measurements are informational. No performance number
   is asserted as a CI gate yet.
 
+The checked-in baseline snapshot for historical comparisons is
+`benchmarks/snapshots/baseline.json`; the snapshot schema, recording and
+comparison workflow and informational thresholds are documented in
+[PERFORMANCE_TRACKING.md](PERFORMANCE_TRACKING.md).
+
 Correctness evidence for the optimiser is in `internal/optimizer`:
 per-pass unit tests (including must-not-fire cases), fixed-point and determinism
 tests, `ir.Verify` after every pass, trace tests, generated-IR fuzz targets

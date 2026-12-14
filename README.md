@@ -29,8 +29,8 @@ DCE/CFG simplification; opt-in pass tracing; generated-IR fuzzing) and inline
 caches for attribute and dict-subscript lookups with epoch invalidation under
 monkey patching. Production-readiness scaffolding exists: reproducible
 conformance reports, a tag-driven release procedure, issue templates and
-performance-report tooling. None of the Phase 9 acceptance criteria are met, and
-there are no tagged releases yet.
+versioned benchmark snapshots with comparison tooling. None of the Phase 9
+acceptance criteria are met, and there are no tagged releases yet.
 
 Phase 7 closed the compatibility milestone for the measured native subset:
 classes, inheritance and metaclasses; descriptors/properties/slots;
@@ -245,6 +245,32 @@ More detail: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ---
 
+## Published reports
+
+Generated reports are produced on demand and by CI from the commit under test;
+stale generated snapshots are not committed as if they were current
+measurements.
+
+- **Conformance report** — the `conformance report (informational)` job on the
+  [CI workflow](https://github.com/ddosian/scute/actions/workflows/ci.yml) runs
+  `scripts/conformance-report.sh`, writes the report to the job summary and
+  uploads the `conformance-report` artifact (30-day retention). See
+  [docs/CONFORMANCE.md](docs/CONFORMANCE.md) for what it measures and the
+  measured Phase 7 fixture and corpus results in
+  [docs/PHASE7_REPORT.md](docs/PHASE7_REPORT.md).
+- **Local reports** — `SCUTE_PYTHON=python3.12 scripts/publish-reports.sh -out reports`
+  writes `reports/conformance-report.md` and `reports/corpus-report.md` (the
+  20-program corpus summary). Both are deterministic for a given commit and
+  toolchain; see [scripts/README.md](scripts/README.md).
+- **Performance snapshots** — the checked-in baseline is
+  [benchmarks/snapshots/baseline.json](benchmarks/snapshots/baseline.json).
+  `scripts/bench-snapshot.sh record` and `compare` provide versioned recording
+  and informational regression tables; see
+  [docs/PERFORMANCE_TRACKING.md](docs/PERFORMANCE_TRACKING.md) and
+  [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+
+---
+
 ## Repository layout
 
 ```
@@ -263,7 +289,8 @@ internal/native/runtime/  per-target hand-written assembly runtimes (darwin_arm6
 pkg/diagnostics/      structured diagnostics         (public)
 tests/                integration + conformance tests
 examples/             small Python programs
-scripts/              conformance, benchmark and release tooling
+benchmarks/           committed benchmark snapshots (snapshots/baseline.json)
+scripts/              conformance, corpus, benchmark and release tooling
 .github/              CI, release workflow, issue and PR templates
 docs/                 architecture, pipeline, ADRs, language support
 ```
@@ -288,7 +315,7 @@ docs/                 architecture, pipeline, ADRs, language support
 - [docs/MIGRATION.md](docs/MIGRATION.md) — moving CPython scripts to Scute: supported subset, diagnostics, divergences and checklist
 - [docs/STABILITY.md](docs/STABILITY.md) — what users can rely on across versions vs what is internal
 - [docs/RELEASES.md](docs/RELEASES.md) — versioning, platform matrix, release procedure and checksum verification
-- [docs/PERFORMANCE_TRACKING.md](docs/PERFORMANCE_TRACKING.md) — benchmark-report scaffolding and measurement policy
+- [docs/PERFORMANCE_TRACKING.md](docs/PERFORMANCE_TRACKING.md) — benchmark snapshots, comparison workflow and measurement policy
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — local setup, testing, CI
 - [CHANGELOG.md](CHANGELOG.md) — unreleased changes and known limitations
 - [docs/decisions/](docs/decisions/) — architecture decision records
