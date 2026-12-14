@@ -104,23 +104,11 @@
     },
     {
       "name": "defect_updated_dict",
-      "category": "defect: dict type identity",
-      "expected_failure": {
-        "kind": "defect",
-        "reason": "a dict mutated after creation loses its type identity, so type() fails and isinstance(d, dict) is False",
-        "scute_exit": 1,
-        "error_contains": ["TypeError: type() is not supported for this value yet"]
-      }
+      "category": "container type identity"
     },
     {
       "name": "defect_asdict_json",
-      "category": "defect: dataclasses.asdict with json.dumps",
-      "expected_failure": {
-        "kind": "defect",
-        "reason": "json.dumps rejects the mapping returned by dataclasses.asdict because it was built by key assignment",
-        "scute_exit": 1,
-        "error_contains": ["TypeError: type() is not supported for this value yet"]
-      }
+      "category": "standard library (json, dataclasses)"
     }
   ]
 }

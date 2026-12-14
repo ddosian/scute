@@ -57,6 +57,64 @@ Point(x=1, y=2)
 	}
 }
 
+// TestNativePureStdlibBatch2MutatedMappings covers json.dumps and
+// dataclasses.asdict on mappings built by key assignment. Both modules dispatch
+// on isinstance(value, dict), so a dict that grew after creation must keep its
+// type identity for the real-world round trips to work.
+func TestNativePureStdlibBatch2MutatedMappings(t *testing.T) {
+	requireNativeRuntime(t)
+	t.Parallel()
+
+	run := runNative(t, `import json
+from dataclasses import asdict, dataclass, field
+
+@dataclass
+class Point:
+    __annotations__ = {"x": int, "y": int}
+    x = 0
+    y = 0
+
+@dataclass
+class Bag:
+    __annotations__ = {"data": dict}
+    data = field(default_factory=dict)
+
+counts = {}
+counts["a"] = 1
+counts["b"] = 2
+print(json.dumps(counts, sort_keys=True))
+print(json.dumps(asdict(Point(2, 3)), sort_keys=True))
+
+payload = {}
+payload["counts"] = counts
+payload["point"] = asdict(Point(1, 2))
+payload["rows"] = [asdict(Point(4, 5)), asdict(Point(6, 7))]
+print(json.dumps(payload, sort_keys=True))
+
+bag = Bag()
+bag.data["a"] = 1
+bag.data["nested"] = {"k": [1, 2]}
+print(asdict(bag))
+
+loaded = json.loads(json.dumps(asdict(Point(2, 3))))
+print(loaded, type(loaded).__name__, isinstance(loaded, dict))
+print(type(json.loads('{"nested": {"k": 1}}')["nested"]).__name__)
+`)
+	want := `{"a": 1, "b": 2}
+{"x": 2, "y": 3}
+{"counts": {"a": 1, "b": 2}, "point": {"x": 1, "y": 2}, "rows": [{"x": 4, "y": 5}, {"x": 6, "y": 7}]}
+{'data': {'a': 1, 'nested': {'k': [1, 2]}}}
+{'x': 2, 'y': 3} dict True
+dict
+`
+	if run.stdout != want {
+		t.Fatalf("stdout = %q, want %q (stderr: %s)", run.stdout, want, run.stderr)
+	}
+	if run.status != 0 {
+		t.Fatalf("status = %d, want 0 (stderr: %s)", run.status, run.stderr)
+	}
+}
+
 // TestNativePureStdlibBatch2CompileDiagnostics checks that unsupported names
 // and modules fail at compile time instead of falling back to the host
 // interpreter.

@@ -1,0 +1,12 @@
+dict True True
+dict True {'x': 1, 'y': 2}
+dict True 8 49
+set True {'a'}
+set True [0, 1, 2, 3, 4, 5, 6, 7]
+False True
+dict
+dict set
+set dict
+True True 2 dict
+['a', 'b'] 2 True
+mapping pattern dict

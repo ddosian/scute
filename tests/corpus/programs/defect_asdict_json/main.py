@@ -1,7 +1,7 @@
-"""Known defect: json.dumps rejects values returned by dataclasses.asdict.
+"""Regression: json.dumps accepts values returned by dataclasses.asdict.
 
 asdict builds its mapping by assigning keys in a loop, so the resulting dict
-loses the type identity that json.dumps' isinstance dispatch depends on.
+must keep its type identity for json.dumps' isinstance dispatch to work.
 """
 
 import json

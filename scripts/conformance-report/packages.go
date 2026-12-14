@@ -136,8 +136,8 @@ var phase7Packages = []workPackage{
 	{
 		ID:       "P7.11",
 		Title:    "Introspection and dynamic attributes",
-		Fixtures: []string{"semantics/native_introspection.py"},
-		Evidence: "`native_introspection.py`; introspection runtime tests",
+		Fixtures: []string{"semantics/native_introspection.py", "semantics/native_container_identity.py"},
+		Evidence: "`native_introspection.py`, `native_container_identity.py`; introspection runtime tests. Type identity survives dict/set growth through the superseded record",
 	},
 	{
 		ID:       "P7.12",
@@ -271,8 +271,8 @@ var phase7Packages = []workPackage{
 	{
 		ID:       "P7.32",
 		Title:    "Standard-library batch 2",
-		Fixtures: []string{"semantics/native_stdlib_batch2.py"},
-		Evidence: "`native_stdlib_batch2.py`; json/re/pathlib/dataclasses unit tests. File I/O, regex flags/lookaround, filesystem pathlib methods and frozen/slots dataclasses remain gaps",
+		Fixtures: []string{"semantics/native_stdlib_batch2.py", "semantics/native_mutated_mapping_json.py"},
+		Evidence: "`native_stdlib_batch2.py`, `native_mutated_mapping_json.py`; json/re/pathlib/dataclasses unit tests. File I/O, regex flags/lookaround, filesystem pathlib methods and frozen/slots dataclasses remain gaps",
 	},
 	{
 		ID:       "P7.33",

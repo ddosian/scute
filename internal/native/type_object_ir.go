@@ -178,6 +178,13 @@ func (e *emitter) emitTypePredicates(m containerMessages) {
 	text := `; scute_type_of_optional returns the type value for a runtime value, or 0 for
 ; a value kind that has no built-in type object yet. isinstance treats 0 as no
 ; match and type() turns it into the explicit unsupported diagnostic.
+;
+; A dict or set that grew leaves a kind-13 superseded record at the old address,
+; and every name or container that still holds the old tagged pointer keeps
+; referring to the live object through that record (see container_ir.go). Type
+; identity is a property of the live object, so the boxed arm resolves the chain
+; before reading the kind; otherwise type(), isinstance(), class patterns and
+; their type names would fall into the "unknown" arm for a plain dict or set.
 define internal i64 @scute_type_of_optional(i64 %value) {
 entry:
   %tag = and i64 %value, 7
@@ -212,7 +219,8 @@ tuple:
   %tuplev = call i64 @scute_type_tuple_value()
   ret i64 %tuplev
 object:
-  %addr = and i64 %value, -8
+  %resolved = call i64 @scute_resolve_boxed(i64 %value)
+  %addr = and i64 %resolved, -8
   %ptr = inttoptr i64 %addr to ptr
   %kind = load i64, ptr %ptr
   switch i64 %kind, label %unknown [
