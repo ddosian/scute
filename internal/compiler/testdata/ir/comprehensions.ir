@@ -2,28 +2,34 @@ function @f1 kind=module name="<module>" qualname="<module>" span=0:278
   entry=b1
   block b1 "entry" span=0:278
     v1 = LOAD_GLOBAL "values"
+    v2 = GET_ITER [v1] async=false
     v12 = MAKE_FUNCTION @f2 [] defaults=[] kwdefaults=[] annotations=[]
-    v13 = CALL callee=v12 args=[v1]
+    v13 = CALL callee=v12 args=[v2]
     STORE_GLOBAL "squares" [v13]
     v14 = LOAD_GLOBAL "values"
+    v15 = GET_ITER [v14] async=false
     v21 = MAKE_FUNCTION @f3 [] defaults=[] kwdefaults=[] annotations=[]
-    v22 = CALL callee=v21 args=[v14]
+    v22 = CALL callee=v21 args=[v15]
     STORE_GLOBAL "unique" [v22]
     v23 = LOAD_GLOBAL "items"
+    v24 = GET_ITER [v23] async=false
     v33 = MAKE_FUNCTION @f4 [] defaults=[] kwdefaults=[] annotations=[]
-    v34 = CALL callee=v33 args=[v23]
+    v34 = CALL callee=v33 args=[v24]
     STORE_GLOBAL "mapping" [v34]
     v35 = LOAD_GLOBAL "values"
+    v36 = GET_ITER [v35] async=false
     v42 = MAKE_FUNCTION @f5 [] defaults=[] kwdefaults=[] annotations=[]
-    v43 = CALL callee=v42 args=[v35]
+    v43 = CALL callee=v42 args=[v36]
     STORE_GLOBAL "stream" [v43]
     v44 = LOAD_GLOBAL "rows"
+    v45 = GET_ITER [v44] async=false
     v59 = MAKE_FUNCTION @f6 [] defaults=[] kwdefaults=[] annotations=[]
-    v60 = CALL callee=v59 args=[v44]
+    v60 = CALL callee=v59 args=[v45]
     STORE_GLOBAL "nested" [v60]
     v61 = LOAD_GLOBAL "values"
+    v62 = GET_ITER [v61] async=false
     v68 = MAKE_FUNCTION @f8 [] defaults=[] kwdefaults=[] annotations=[]
-    v69 = CALL callee=v68 args=[v61]
+    v69 = CALL callee=v68 args=[v62]
     STORE_GLOBAL "captured" [v69]
     RETURN []
 function @f2 kind=comprehension name="<listcomp>" qualname="<listcomp>" parent=@f1 span=10:54
@@ -32,9 +38,8 @@ function @f2 kind=comprehension name="<listcomp>" qualname="<listcomp>" parent=@
   slot s2 local "value" Dyn span=29:34
   params=s1
   block b2 "entry" span=10:54
-    v2 = BUILD_LIST []
-    v3 = LOAD_LOCAL s1
-    v4 = GET_ITER [v3] async=false
+    v3 = BUILD_LIST []
+    v4 = LOAD_LOCAL s1
     JUMP -> b3
   block b3 "comp.loop" span=25:53
     v5,v6 = ITER_NEXT [v4] async=false
@@ -45,12 +50,12 @@ function @f2 kind=comprehension name="<listcomp>" qualname="<listcomp>" parent=@
     v8 = TRUTH [v7]
     BRANCH [v8] -> b6 b3
   block b5 "comp.after" span=25:53
-    RETURN [v2]
+    RETURN [v3]
   block b6 "comp.if" span=48:53
     v9 = LOAD_LOCAL s2
     v10 = LOAD_LOCAL s2
     v11 = BINARY mult [v9,v10]
-    LIST_APPEND [v2,v11]
+    LIST_APPEND [v3,v11]
     JUMP -> b3
 function @f3 kind=comprehension name="<setcomp>" qualname="<setcomp>" parent=@f1 span=64:91
   entry=b7
@@ -58,9 +63,8 @@ function @f3 kind=comprehension name="<setcomp>" qualname="<setcomp>" parent=@f1
   slot s4 local "value" Dyn span=75:80
   params=s3
   block b7 "entry" span=64:91
-    v15 = BUILD_SET []
-    v16 = LOAD_LOCAL s3
-    v17 = GET_ITER [v16] async=false
+    v16 = BUILD_SET []
+    v17 = LOAD_LOCAL s3
     JUMP -> b8
   block b8 "comp.loop" span=71:90
     v18,v19 = ITER_NEXT [v17] async=false
@@ -68,10 +72,10 @@ function @f3 kind=comprehension name="<setcomp>" qualname="<setcomp>" parent=@f1
   block b9 "comp.body" span=71:90
     STORE_LOCAL s4 [v18]
     v20 = LOAD_LOCAL s4
-    SET_ADD [v15,v20]
+    SET_ADD [v16,v20]
     JUMP -> b8
   block b10 "comp.after" span=71:90
-    RETURN [v15]
+    RETURN [v16]
 function @f4 kind=comprehension name="<dictcomp>" qualname="<dictcomp>" parent=@f1 span=102:138
   entry=b11
   slot s5 local ".__iter0" Dyn param=positional hidden span=102:138
@@ -79,9 +83,8 @@ function @f4 kind=comprehension name="<dictcomp>" qualname="<dictcomp>" parent=@
   slot s7 local "value" Dyn span=123:128
   params=s5
   block b11 "entry" span=102:138
-    v24 = BUILD_MAP []
-    v25 = LOAD_LOCAL s5
-    v26 = GET_ITER [v25] async=false
+    v25 = BUILD_MAP []
+    v26 = LOAD_LOCAL s5
     JUMP -> b12
   block b12 "comp.loop" span=114:137
     v27,v28 = ITER_NEXT [v26] async=false
@@ -92,18 +95,17 @@ function @f4 kind=comprehension name="<dictcomp>" qualname="<dictcomp>" parent=@
     STORE_LOCAL s7 [v30]
     v31 = LOAD_LOCAL s6
     v32 = LOAD_LOCAL s7
-    MAP_SET [v24,v31,v32]
+    MAP_SET [v25,v31,v32]
     JUMP -> b12
   block b14 "comp.after" span=114:137
-    RETURN [v24]
+    RETURN [v25]
 function @f5 kind=comprehension name="<genexpr>" qualname="<genexpr>" parent=@f1 generator span=148:175
   entry=b15
   slot s8 local ".__iter0" Dyn param=positional hidden span=148:175
   slot s9 local "value" Dyn span=159:164
   params=s8
   block b15 "entry" span=148:175
-    v36 = LOAD_LOCAL s8
-    v37 = GET_ITER [v36] async=false
+    v37 = LOAD_LOCAL s8
     JUMP -> b16
   block b16 "comp.loop" span=155:174
     v38,v39 = ITER_NEXT [v37] async=false
@@ -121,9 +123,8 @@ function @f6 kind=comprehension name="<listcomp>" qualname="<listcomp>" parent=@
   slot s11 local "row" Dyn span=215:218
   params=s10
   block b19 "entry" span=185:227
-    v45 = BUILD_LIST []
-    v46 = LOAD_LOCAL s10
-    v47 = GET_ITER [v46] async=false
+    v46 = BUILD_LIST []
+    v47 = LOAD_LOCAL s10
     JUMP -> b20
   block b20 "comp.loop" span=211:226
     v48,v49 = ITER_NEXT [v47] async=false
@@ -131,21 +132,21 @@ function @f6 kind=comprehension name="<listcomp>" qualname="<listcomp>" parent=@
   block b21 "comp.body" span=211:226
     STORE_LOCAL s11 [v48]
     v50 = LOAD_LOCAL s11
+    v51 = GET_ITER [v50] async=false
     v57 = MAKE_FUNCTION @f7 [] defaults=[] kwdefaults=[] annotations=[]
-    v58 = CALL callee=v57 args=[v50]
-    LIST_APPEND [v45,v58]
+    v58 = CALL callee=v57 args=[v51]
+    LIST_APPEND [v46,v58]
     JUMP -> b20
   block b22 "comp.after" span=211:226
-    RETURN [v45]
+    RETURN [v46]
 function @f7 kind=comprehension name="<listcomp>" qualname="<listcomp>.<locals>.<listcomp>" parent=@f6 span=186:210
   entry=b23
   slot s12 local ".__iter0" Dyn param=positional hidden span=186:210
   slot s13 local "inner" Dyn span=197:202
   params=s12
   block b23 "entry" span=186:210
-    v51 = BUILD_LIST []
-    v52 = LOAD_LOCAL s12
-    v53 = GET_ITER [v52] async=false
+    v52 = BUILD_LIST []
+    v53 = LOAD_LOCAL s12
     JUMP -> b24
   block b24 "comp.loop" span=193:209
     v54,v55 = ITER_NEXT [v53] async=false
@@ -153,19 +154,18 @@ function @f7 kind=comprehension name="<listcomp>" qualname="<listcomp>.<locals>.
   block b25 "comp.body" span=193:209
     STORE_LOCAL s13 [v54]
     v56 = LOAD_LOCAL s13
-    LIST_APPEND [v51,v56]
+    LIST_APPEND [v52,v56]
     JUMP -> b24
   block b26 "comp.after" span=193:209
-    RETURN [v51]
+    RETURN [v52]
 function @f8 kind=comprehension name="<listcomp>" qualname="<listcomp>" parent=@f1 span=239:277
   entry=b27
   slot s14 local ".__iter0" Dyn param=positional hidden span=239:277
   slot s15 local "value" Dyn span=261:266
   params=s14
   block b27 "entry" span=239:277
-    v62 = BUILD_LIST []
-    v63 = LOAD_LOCAL s14
-    v64 = GET_ITER [v63] async=false
+    v63 = BUILD_LIST []
+    v64 = LOAD_LOCAL s14
     JUMP -> b28
   block b28 "comp.loop" span=257:276
     v65,v66 = ITER_NEXT [v64] async=false
@@ -174,7 +174,7 @@ function @f8 kind=comprehension name="<listcomp>" qualname="<listcomp>" parent=@
     STORE_LOCAL s15 [v65]
     v67 = LOAD_LOCAL s15
     STORE_GLOBAL "total" [v67]
-    LIST_APPEND [v62,v67]
+    LIST_APPEND [v63,v67]
     JUMP -> b28
   block b30 "comp.after" span=257:276
-    RETURN [v62]
+    RETURN [v63]

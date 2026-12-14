@@ -175,35 +175,6 @@ print(next(gen))
 	}
 }
 
-func TestNativeGeneratorUnsupportedForms(t *testing.T) {
-	requireNativeRuntime(t)
-	t.Parallel()
-
-	cases := []struct {
-		name    string
-		source  string
-		message string
-	}{
-		{
-			name: "generator expression",
-			source: `def outer():
-    yield (x for x in [1, 2])
-
-outer()
-`,
-			message: "generator expressions are not supported yet",
-		},
-	}
-
-	for _, test := range cases {
-		test := test
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			compileUnsupported(t, test.source, test.message)
-		})
-	}
-}
-
 func TestNativeGeneratorSendPrimingRule(t *testing.T) {
 	requireNativeRuntime(t)
 	t.Parallel()

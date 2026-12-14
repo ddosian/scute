@@ -199,13 +199,13 @@ var phase7Packages = []workPackage{
 		ID:       "P7.21",
 		Title:    "yield from, send, throw, close",
 		Fixtures: []string{"iterators/generators.py", "iterators/throw.py", "iterators/generator_delegation.py"},
-		Evidence: "delegation/throw/send/close fixtures and generator runtime tests; `iterators/generators.py` still needs a P7.22 generator expression",
+		Evidence: "delegation/throw/send/close fixtures and generator runtime tests; `iterators/generators.py` now includes a P7.22 generator expression",
 	},
 	{
 		ID:       "P7.22",
 		Title:    "Generator expressions",
-		Fixtures: []string{"iterators/generators.py"},
-		Evidence: "`iterators/generators.py` covers one simple expression; nested and filtered forms have no fixture yet",
+		Fixtures: []string{"iterators/generator_expressions.py", "iterators/generators.py"},
+		Evidence: "`generator_expressions.py` covers single-pass, nested/filtered, tuple-target and closure forms; `generators.py` uses one as a `sum` argument; generator-expression runtime tests",
 	},
 	{
 		ID:       "P7.23",

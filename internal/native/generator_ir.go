@@ -96,9 +96,6 @@ func (e *emitter) generatorFunction(index int, fn *ir.Function) error {
 	if fn.IsAsync || fn.IsAsyncGenerator || fn.IsCoroutine {
 		return fmt.Errorf("native: async generators and coroutines are not supported yet")
 	}
-	if fn.Kind == ir.ComprehensionUnit {
-		return fmt.Errorf("native: generator expressions are not supported yet (P7.22)")
-	}
 	frame := generatorFrameLayout(fn)
 	if err := e.emitGeneratorCreate(index, fn, frame); err != nil {
 		return err

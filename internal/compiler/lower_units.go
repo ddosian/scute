@@ -128,6 +128,16 @@ func anyAsyncComprehension(node ast.Node) bool {
 func (l *lowerer) lowerComprehensionExpr(ctx *lowerContext, node ast.Expr) *ir.Value {
 	gens := comprehensionGens(node)
 	first := l.lowerExpr(ctx, gens[0].Iter)
+	// CPython evaluates the outermost iterable and calls iter() on it in the
+	// enclosing scope, so a non-iterable argument raises when the comprehension
+	// or generator expression is created, not on the first step. The hidden
+	// parameter therefore receives an iterator. Async comprehensions keep the
+	// raw iterable because their __aiter__ step is part of the async unit.
+	if !gens[0].Async {
+		getIter := l.emit(ctx, ir.OpGetIter, gens[0].Span())
+		getIter.Args = []*ir.Value{first}
+		first = l.resultFor(getIter, ir.DynType)
+	}
 	unit := l.functionUnit(node, ctx)
 	cells := l.closureCells(unit, ctx)
 	makeInstr := l.emit(ctx, ir.OpMakeFunction, node.Span())
@@ -194,19 +204,28 @@ func (l *lowerer) lowerCompClauses(ctx *lowerContext, node ast.Expr, gens []*ast
 		return
 	}
 	gen := gens[index]
-	var iterable *ir.Value
+	var iterator *ir.Value
 	if index == 0 {
 		load := l.emit(ctx, ir.OpLoadLocal, gen.Span())
 		load.Slot = hidden
-		iterable = l.resultFor(load, ir.DynType)
+		iterable := l.resultFor(load, ir.DynType)
+		if gen.Async {
+			getIter := l.emit(ctx, ir.OpGetIter, gen.Span())
+			getIter.Args = []*ir.Value{iterable}
+			getIter.Async = gen.Async
+			iterator = l.resultFor(getIter, ir.DynType)
+		} else {
+			// The hidden parameter already carries the eagerly created
+			// iterator, matching CPython's outermost-iterable handling.
+			iterator = iterable
+		}
 	} else {
-		iterable = l.lowerExpr(ctx, gen.Iter)
+		iterable := l.lowerExpr(ctx, gen.Iter)
+		getIter := l.emit(ctx, ir.OpGetIter, gen.Span())
+		getIter.Args = []*ir.Value{iterable}
+		getIter.Async = gen.Async
+		iterator = l.resultFor(getIter, ir.DynType)
 	}
-
-	getIter := l.emit(ctx, ir.OpGetIter, gen.Span())
-	getIter.Args = []*ir.Value{iterable}
-	getIter.Async = gen.Async
-	iterator := l.resultFor(getIter, ir.DynType)
 
 	loopBlock := l.newBlock(ctx, "comp.loop", gen.Span())
 	bodyBlock := l.newBlock(ctx, "comp.body", gen.Span())
