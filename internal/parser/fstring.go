@@ -8,6 +8,7 @@ import (
 // parseFString parses one f-string from FSTRING_START through FSTRING_END.
 func (p *parser) parseFString() (ast.Expr, error) {
 	start := p.advance() // FSTRING_START
+	open, close := fstringDelimiters(start.Text)
 	values := []ast.Expr{}
 
 	for {
@@ -15,10 +16,15 @@ func (p *parser) parseFString() (ast.Expr, error) {
 		switch {
 		case tok.Kind == lexer.KindFStringMiddle:
 			p.advance()
+			// The lexer stores the raw literal chunk (escapes and quotes
+			// preserved, doubled braces collapsed). Re-wrap it in the original
+			// delimiters so the shared string-literal decoder produces the
+			// same value as a normal literal, including escapes and embedded
+			// quote characters.
 			values = append(values, &ast.Constant{
 				Base: ast.Base{R: tok.Range},
 				Kind: ast.Str,
-				Text: tok.Text,
+				Text: open + tok.Text + close,
 			})
 		case tok.Kind == lexer.KindOp && tok.Text == "{":
 			field, debug, err := p.parseFStringField()
@@ -130,6 +136,25 @@ func (p *parser) parseFStringField() (*ast.FormattedValue, *ast.Constant, error)
 		Conversion: conversion,
 		FormatSpec: formatSpec,
 	}, debugText, nil
+}
+
+// fstringDelimiters splits an FSTRING_START token's source text into the
+// opening delimiter (prefix plus quote run) and the closing quote run. The
+// lexer has already validated the token, so a missing quote is impossible in a
+// parsed f-string.
+func fstringDelimiters(open string) (string, string) {
+	if open == "" {
+		return "", ""
+	}
+	quote := open[len(open)-1]
+	run := 0
+	for run < len(open) && open[len(open)-1-run] == quote {
+		run++
+	}
+	if run > 3 {
+		run = 3
+	}
+	return open, open[len(open)-run:]
 }
 
 // parseFStringFormatSpec parses the literals and nested fields of a format

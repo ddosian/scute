@@ -143,6 +143,15 @@ print(f"{'q'!r:}")
 			want: "hello world\n42 and 43\n{literal} 42\nnested world\nworld 'world'\n[1, 'a']\n42-42\n1.5 True None\n42\n'q'\n",
 		},
 		{
+			name: "literal escapes and quotes",
+			source: `print(f"line\nbreak")
+print(f'"abc"')
+print(f"\ttab")
+print(rf"raw\nkeep")
+`,
+			want: "line\nbreak\n\"abc\"\n\ttab\nraw\\nkeep\n",
+		},
+		{
 			name: "empty f-string and adjacent fields",
 			source: `print(f"")
 print(f"a{1}b{2}c{3}")

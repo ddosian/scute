@@ -48,6 +48,7 @@ var phase7Packages = []workPackage{
 			"semantics/native_dicts.py",
 			"semantics/native_floats.py",
 			"semantics/native_fstrings.py",
+			"semantics/native_fstring_literals.py",
 			"semantics/native_iteration.py",
 			"semantics/native_list_methods.py",
 			"semantics/native_lists.py",
@@ -142,7 +143,8 @@ var phase7Packages = []workPackage{
 	{
 		ID:       "P7.12",
 		Title:    "Exception values and explicit raise",
-		Evidence: "no differential fixture: the harness requires clean stderr and exit 0, while uncaught exceptions exit 1",
+		Fixtures: []string{"semantics/native_exception_values.py"},
+		Evidence: "`native_exception_values.py` catches and inspects exception types/args; uncaught tracebacks are covered by native tests and `testdata/traceback_nested.*` because the harness requires exit 0",
 	},
 	{
 		ID:       "P7.13a",
@@ -153,7 +155,8 @@ var phase7Packages = []workPackage{
 	{
 		ID:       "P7.13b",
 		Title:    "Cooperative error channel: remaining families",
-		Evidence: "no differential fixture: arithmetic, unpack and iteration errors are covered only by unit tests today",
+		Fixtures: []string{"semantics/native_error_families.py"},
+		Evidence: "`native_error_families.py` catches division/modulo, index/key, attribute/call, arithmetic/comparison, unpack and iteration failures; error-channel unit tests cover the uncaught paths",
 	},
 	{
 		ID:       "P7.14",

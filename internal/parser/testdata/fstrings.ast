@@ -11,7 +11,7 @@ Module R=0:245
             Constant R=10:13
               Kind: Str
               Value: <nil>
-              Text: "abc"
+              Text: "f\"abc\""
     Assign R=15:26
       Targets:
         Name R=15:20
@@ -31,7 +31,7 @@ Module R=0:245
             Constant R=37:38
               Kind: Str
               Value: <nil>
-              Text: "a"
+              Text: "f\"a\""
             FormattedValue R=38:45
               Value:
                 Name R=39:44
@@ -42,7 +42,7 @@ Module R=0:245
             Constant R=45:46
               Kind: Str
               Value: <nil>
-              Text: "c"
+              Text: "f\"c\""
     Assign R=48:78
       Targets:
         Name R=48:59
@@ -166,11 +166,11 @@ Module R=0:245
             Constant R=199:205
               Kind: Str
               Value: <nil>
-              Text: "left{"
+              Text: "f\"left{\""
             Constant R=205:212
               Kind: Str
               Value: <nil>
-              Text: "right}"
+              Text: "f\"right}\""
     Assign R=214:244
       Targets:
         Name R=214:220
@@ -182,7 +182,7 @@ Module R=0:245
             Constant R=227:233
               Kind: Str
               Value: <nil>
-              Text: "\nline "
+              Text: "f\"\"\"\nline \"\"\""
             FormattedValue R=233:240
               Value:
                 Name R=234:239
@@ -193,5 +193,5 @@ Module R=0:245
             Constant R=240:241
               Kind: Str
               Value: <nil>
-              Text: "\n"
+              Text: "f\"\"\"\n\"\"\""
   TypeIgnores: <nil>

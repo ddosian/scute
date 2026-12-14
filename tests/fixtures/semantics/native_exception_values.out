@@ -1,0 +1,10 @@
+ZeroDivisionError
+IndexError
+KeyError
+IndexError
+AttributeError
+ValueError
+('first', 'second') ('first', 'second')
+KeyError ('key',) 'key'
+RuntimeError ValueError outer
+True False

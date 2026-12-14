@@ -1,0 +1,12 @@
+division ZeroDivisionError
+modulo ZeroDivisionError
+index IndexError
+key KeyError
+attribute AttributeError
+call TypeError
+arithmetic TypeError
+compare TypeError
+next TypeError
+unpack ValueError
+iterate TypeError
+caught ValueError

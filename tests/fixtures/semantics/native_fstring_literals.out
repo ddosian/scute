@@ -1,0 +1,10 @@
+line
+break
+"abc"
+tab	end
+raw\nkeep
+{brace} 2
+triple
+line
+quote " inside
+backslash \ done
