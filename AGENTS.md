@@ -41,7 +41,7 @@ integrated behaviour, not by lines of code or aspirational documentation.
 
 The frontend and typed CFG IR exist: source loading and encoding validation,
 structured diagnostics, a complete Python 3.12 tokenizer, parser and AST,
-semantic analysis, and a verified IR. Phases 0–7 are complete. The native
+semantic analysis, and a verified IR. Phases 0–8 are complete. The native
 backend emits textual LLVM IR and links hand-written assembly runtimes for
 macOS/arm64, macOS/amd64 and Linux/arm64/amd64; Windows runtimes are implemented
 but PE execution is pending CI.
@@ -60,10 +60,14 @@ numeric semantics, pinned native `sys`/`math`/`os`/`time`/`builtins`, and
 pinned pure-Python `collections`/`itertools`/`functools`/`json`/`re`/`pathlib`/
 `dataclasses` subsets.
 
-Phase 8 (optimisation) is the current milestone: the deterministic IR optimiser
-pipeline (constant folding, dead-code elimination, control-flow simplification
-and equivalence tests) is in progress and is now unblocked. Phase 9 is
-production-readiness scaffolding only.
+Phase 8 (optimisation) is complete: deterministic constant folding for big
+integers, complete string literals and exact float/mixed operations, analysis
+reuse with invalidation, opt-in pass tracing, local/temporary elimination,
+selective inlining of small non-raising direct functions, single-block loop
+rotation, CFG simplification/DCE, generated-IR fuzzing, corpus-wide
+optimised/unoptimised equivalence, and inline caches for attribute and
+dict-subscript lookup with epoch invalidation under monkey patching. Phase 9 is
+now the current milestone and remains production-readiness scaffolding only.
 
 Not yet supported, and rejected with explicit errors where possible:
 `__traceback__` objects and source-line echo, custom `__await__`, a scheduler/

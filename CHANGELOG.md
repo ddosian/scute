@@ -11,6 +11,13 @@ All notable changes to Scute are recorded here. The format follows
 
 ### Added
 
+- Phase 8 optimiser wave 2: loop rotation for safe single-block-condition
+  natural loops; selective inlining of bounded non-raising direct functions;
+  deterministic programmatic IR fuzzing (`FuzzOptimizer`, `FuzzOptimizerPasses`)
+  with bounded corpus invariants and native equivalence checks; and inline
+  caches for instance/class/module attribute reads and dict subscripts with a
+  global epoch invalidated on every mutation path. Lookup-heavy benchmark
+  improved about 7.5× including process startup.
 - Phase 8 optimiser wave 1: full string-literal folding and native decoding
   through the shared `internal/literal` package; big-integer folding within the
   runtime cap; exact float/mixed folding for division, modulo, floor-division,

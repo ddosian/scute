@@ -16,16 +16,21 @@ interpreter, a VM or a C runtime.
 
 ## Status
 
-**Phases 0–7 complete. Phase 8 (optimisation) is the current milestone. Phase 9
-is in progress only as scaffolding.** Scute builds a native backend that emits
+**Phases 0–8 complete. Phase 9 (production readiness) is the current
+milestone and is still scaffolding.** Scute builds a native backend that emits
 textual LLVM IR and links a per-target assembly runtime with `clang`. The
 bytecode backend, `.scbc` format, bytecode VM, IR reference executor and Go
 runtime were deleted. Bytecode is not part of the compiler or the product.
 
-Production-readiness scaffolding exists: reproducible conformance reports, a
-tag-driven release procedure, issue templates and performance-report tooling.
-None of the Phase 9 acceptance criteria are met, and there are no tagged
-releases yet.
+Phase 8 added the deterministic IR optimiser (constant folding for big integers,
+full string literals and exact float/mixed operations; constant propagation;
+analysis reuse; local/temporary elimination; selective inlining; loop rotation;
+DCE/CFG simplification; opt-in pass tracing; generated-IR fuzzing) and inline
+caches for attribute and dict-subscript lookups with epoch invalidation under
+monkey patching. Production-readiness scaffolding exists: reproducible
+conformance reports, a tag-driven release procedure, issue templates and
+performance-report tooling. None of the Phase 9 acceptance criteria are met, and
+there are no tagged releases yet.
 
 Phase 7 closed the compatibility milestone for the measured native subset:
 classes, inheritance and metaclasses; descriptors/properties/slots;

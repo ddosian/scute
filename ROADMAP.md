@@ -23,15 +23,15 @@ and testable.
 | 5 | Runtime | **Complete** (historical object model; executor retired) |
 | 6 | Native code generation | **Complete** (native backend and platform runtimes) |
 | 7 | Python compatibility | **Complete** (native language parity; measured subset) |
-| 8 | Optimisation | **In progress** (core IR passes; now unblocked by Phase 7) |
-| 9 | Production readiness | **In progress** (scaffolding; blocked on Phase 8) |
+| 8 | Optimisation | **Complete** (folding, analysis reuse, local elimination, inlining, loop rotation, inline caches, fuzzing) |
+| 9 | Production readiness | **In progress** (scaffolding; now unblocked by Phase 8) |
 
-**Current milestone:** Phase 8 — Optimisation.
-**State:** Phases 0–7 are complete. The frontend and verified IR exist, the
+**Current milestone:** Phase 9 — Production Readiness.
+**State:** Phases 0–8 are complete. The frontend and verified IR exist, the
 native backend emits textual LLVM IR linked with per-target hand-written
-assembly runtimes, and the Phase 7 compatibility surface is closed by the
-77-fixture conformance suite and the 20-program corpus. Phase 8 (optimisation)
-is now unblocked.
+assembly runtimes, the Phase 7 compatibility surface is closed by the 77-fixture
+conformance suite and the 20-program corpus, and Phase 8's deterministic IR
+optimiser and inline caches are complete. Phase 9 is now unblocked.
 
 ---
 
@@ -1320,9 +1320,7 @@ requires the large differential corpus and the close-out report from P7.34.
 
 ## Phase 8 — Optimisation
 
-**Status:** In progress (folding, analysis reuse, local elimination and
-corpus-wide equivalence landed; loop rotation, inline caches, selective inlining
-and optimiser fuzzing remain)
+**Status:** Complete
 
 **Objectives:** make compiled programs faster without changing observable
 behaviour.
@@ -1346,11 +1344,16 @@ behaviour.
 - [x] Control-flow simplification: constant branches, jump threading through
       empty trampolines, trivial single-predecessor block merging (exception
       regions must match)
-- [ ] Loop rotation
+- [x] Loop rotation (single-block safe natural loops with exact exception
+      regions and condition evaluation)
 - [x] Local variable and temporary elimination (dead stores, redundant locals)
-- [ ] Inline caches for attribute/subscript/global lookup with correct
-      invalidation under monkey patching
-- [ ] Selective inlining of small functions where semantics allow
+- [x] Inline caches for attribute and dictionary-subscript lookup with global
+      epoch invalidation under monkey patching (globals already use direct
+      slots)
+- [x] Selective inlining of small non-raising direct functions where semantics
+      allow
+- [x] Optimiser fuzzing with a deterministic programmatic IR generator, fuzz
+      targets and bounded corpus invariants
 - [x] Equivalence testing: optimised vs unoptimised native execution for the
       native-supported fixture subset (`internal/optimizer`)
 - [x] Corpus-wide optimised vs unoptimised equivalence (all 77 differential
@@ -1375,15 +1378,18 @@ behaviour.
 
 ### Notes
 
-The phase stays **In progress**. Phase 8 wave 1 landed folding completion
-(big integers within the runtime cap, complete string literals via the shared
-`internal/literal` decoder, exact float/mixed operations), per-run analysis
-reuse with explicit invalidation, deterministic opt-in pass tracing, liveness
-based local/temporary elimination, and corpus-wide optimised/unoptimised
-equivalence. Wave 2 remains: loop rotation, inline caches with invalidation
-under monkey patching, selective inlining, and an optimiser fuzz campaign.
-Fuzzing is still deferred until the IR grows a textual or programmatic
-generator; pass unit tests and the verifier remain the safety net.
+Phase 8 is **Complete** for the documented scope. The pipeline is constant
+folding/propagation, local elimination, selective inlining, control-flow
+simplification, loop rotation and dead-code elimination, with per-run analysis
+reuse, deterministic opt-in pass tracing, verifier checks after every pass, and
+generated-IR fuzz coverage. Native codegen also has inline caches for instance,
+class, module attribute reads and dict subscripts with a global cache epoch
+invalidated on every mutation path. Limits are explicit: inlining is restricted
+to bounded non-raising direct calls without closures/defaults/exceptions; loop
+rotation handles single-block-condition natural loops with dedicated exits;
+cache invalidation is coarse (any dict/slot mutation invalidates all sites) and
+descriptors/properties/hooks are never cached. The fuzz corpus is bounded by
+input size and fixed structural limits.
 
 ### Dependencies
 

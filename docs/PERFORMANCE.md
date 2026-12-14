@@ -22,7 +22,7 @@ contract it preserves is documented in [IR.md](IR.md).
 | Item | Value |
 |------|-------|
 | Date | 2026-12-14 |
-| Commit | `38f96ec` (Phase 8 wave 1: equivalence, folding, analysis reuse, local elimination) |
+| Commit | `d89b984` (Phase 8 complete: folding, analysis reuse, local elimination, inlining, loop rotation, inline caches, fuzzing) |
 | Host | macOS 27.0.1 (26A434), Apple M4, arm64 |
 | Go | go1.27.4 darwin/arm64 |
 | clang | Apple clang 21.0.0 (clang-2100.4.1.1), target arm64-apple-darwin27.0.0 |
@@ -49,10 +49,14 @@ across passes and invalidated explicitly after mutations:
 3. **constant folding again** — folds expressions enabled by propagation;
 4. **local elimination** — liveness-based removal of dead local stores with
    non-raising right-hand sides and forwarding/removal of redundant local loads;
-5. **control-flow simplification** — constant branches become jumps, jumps are
+5. **selective inlining** — bounded non-raising direct function calls with
+   simple positional parameters, inlined by cloning blocks with fresh IDs;
+6. **control-flow simplification** — constant branches become jumps, jumps are
    threaded through empty trampolines, and trivial single-predecessor blocks are
    merged when exception regions match;
-6. **dead-code elimination** — unreachable blocks and unused `CONST`/`NOP`
+7. **loop rotation** — single-block safe natural loops become guarded
+   bottom-tested loops with exact exception-region preservation;
+8. **dead-code elimination** — unreachable blocks and unused `CONST`/`NOP`
    instructions are removed.
 
 Measured IR instruction/block counts:
@@ -61,7 +65,10 @@ Measured IR instruction/block counts:
 |---------|------------:|----------:|
 | `native_fold.py` | 134 instr / 12 blocks | 61 instr / 5 blocks |
 | `native_fold_extended.py` | 297 instr / 1 block | 156 instr / 1 block |
-| `native_basics.py` | 70 instr / 6 blocks | 68 instr / 5 blocks |
+| `native_inline.py` | 97 instr / 12 blocks, 21 CALL | 101 instr / 14 blocks, 13 CALL |
+| `native_loop_rotation.py` | 61 instr / 13 blocks | 63 instr / 9 blocks |
+| `native_basics.py` | 70 instr / 6 blocks | 71 instr / 4 blocks |
+| `native_bench.py` | 29 instr / 5 blocks | 26 instr / 3 blocks |
 | `hello.py` | 5 instr / 1 block | 4 instr / 1 block |
 
 The optimiser deliberately does **not** fold or remove instructions that can
@@ -96,20 +103,19 @@ Median of three runs (200 iterations each) on the recorded host:
 
 | Program | Unoptimised | Optimised | Optimiser overhead |
 |---------|------------:|----------:|-------------------:|
-| `hello.py` | 4.28 µs/op | 12.35 µs/op | +8.07 µs/op (2.88×) |
-| `native_basics.py` | 44.85 µs/op | 199.07 µs/op | +154.22 µs/op (4.44×) |
-| `native_fold.py` | 85.51 µs/op | 436.83 µs/op | +351.32 µs/op (5.11×) |
+| `hello.py` | 4.35 µs/op | 17.37 µs/op | +13.02 µs/op (3.99×) |
+| `native_basics.py` | 45.55 µs/op | 409.65 µs/op | +364.10 µs/op (8.99×) |
+| `native_fold.py` | 87.29 µs/op | 682.07 µs/op | +594.78 µs/op (7.81×) |
 
-Allocations (median run): `hello` 105 → 180 allocs/op; `native_basics` 681 →
-1960 allocs/op; `native_fold` 1213 → 4331 allocs/op.
+Allocations (median run): `hello` 105 → 212 allocs/op; `native_basics` 681 →
+3406 allocs/op; `native_fold` 1213 → 6351 allocs/op.
 
 The host was shared with other builds during measurement; repeated runs vary by
 roughly ±10%. The overhead is absolute hundreds of microseconds per file and is
-dominated by fixed-point rounds and IR verification, not by clang. Analysis
-reuse removed repeated map construction across passes, but the verifier
-`ir.Verify` after every pass remains the main cost. This is an honest cost of a
+dominated by fixed-point rounds, loop rotation/inlining cloning, and
+`ir.Verify` after every pass, not by clang. This is an honest cost of a
 verifier-checked optimiser and a target for future work (skipping redundant
-verification after no-change passes), not a hidden claim of "free"
+verification after no-change passes); it is not a hidden claim of "free"
 optimisation.
 
 A full native build adds clang assembly and linking:
@@ -181,6 +187,19 @@ The `hello` and `native_basics` fixtures do not change measurably: their work is
 I/O and dynamic control flow, and the optimiser's effect on them is structural
 (fewer blocks and instructions), not a runtime speed-up.
 
+### Inline caches
+
+The native emitter caches instance/class/module attribute reads and dict
+subscripts per site using a global cache epoch invalidated on every dict/slot
+mutation. A lookup-heavy loop (`c.x + c.value() + table["a"]`, 200,000
+iterations) measured across 10 runs dropped from roughly 1.54 s baseline to
+0.20 s with caches enabled (about 7.5× including process startup). The committed
+`BenchmarkNativeInlineCacheLookup` reports roughly 24 ms/op over 10 iterations.
+Attribute cache hits still verify the receiver kind/pointer and type; bound
+methods are re-bound on every hit; descriptors/properties/slots/hooks are not
+cached. Invalidation is deliberately coarse: any dict or slot mutation bumps the
+epoch, so mutation-heavy loops fall back to the slow path and repopulate.
+
 ---
 
 ## 5. Reproduction and scope
@@ -191,10 +210,15 @@ and Apple clang installed. Benchmark output includes the Go version, `GOOS`,
 
 Not measured or not implemented yet:
 
-- **Loop rotation, inlining and inline caches**: deferred to the next Phase 8
-  wave. Attribute and subscript inline caches need a runtime object-model
-  invalidation contract.
-- **Selective inlining and corpus-wide optimiser fuzzing**: not started.
+- **Multi-block loop conditions and shared-exit rotation**: multi-block
+  conditions (`while a and b`, chained comparisons), shared exits with `break`
+  and suspension conditions are conservatively skipped.
+- **Broader inlining**: calls inside callees, raising callees (traceback-frame
+  preservation needs a synthetic frame mechanism), closures, defaults,
+  varargs/kwargs, generators/async and indirect calls are excluded.
+- **Descriptor/property/slot/hook caching and fine-grained cache invalidation**:
+  those lookups stay on the slow path; any dict/slot mutation invalidates all
+  cached sites.
 - **String multiply/modulo/membership and non-finite float folding**: retained
   at the runtime; only exact non-raising cases are folded.
 - **CI thresholds**: the measurements are informational. No performance number
@@ -202,8 +226,10 @@ Not measured or not implemented yet:
 
 Correctness evidence for the optimiser is in `internal/optimizer`:
 per-pass unit tests (including must-not-fire cases), fixed-point and determinism
-tests, `ir.Verify` after every pass, trace tests, and
-`TestOptimizedAndUnoptimizedNativeAgree`, which runs optimised and unoptimised
-native builds of all 77 differential fixtures plus the folding probes and the
-hello example. The real-world corpus is covered by
-`TestCorpusOptimizedAndUnoptimizedAgree` in `tests/corpus`.
+tests, `ir.Verify` after every pass, trace tests, generated-IR fuzz targets
+(`FuzzOptimizer`, `FuzzOptimizerPasses`) with bounded corpus invariants and
+native execution equivalence, and `TestOptimizedAndUnoptimizedNativeAgree`,
+which runs optimised and unoptimised native builds of all 77 differential
+fixtures plus the folding/inlining/loop-rotation probes and the hello example.
+The real-world corpus is covered by `TestCorpusOptimizedAndUnoptimizedAgree` in
+`tests/corpus`.
