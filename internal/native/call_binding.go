@@ -504,15 +504,16 @@ func (e *emitter) keywordDict(keywords []callKeyword) (string, error) {
 	return current, nil
 }
 
-// emitCallFailure terminates the current block with a runtime TypeError and
-// leaves an unreachable continuation label for the remaining instructions.
+// emitCallFailure records a binding TypeError on the cooperative channel and
+// rejoins the normal path, where the post-CALL pending check unwinds to the
+// caller's handler or function boundary.
 func (e *emitter) emitCallFailure(message string) {
 	errorLabel := e.label("callerr")
 	okLabel := e.label("callok")
 	e.line("  br i1 false, label %%%s, label %%%s", okLabel, errorLabel)
 	e.line("%s:", errorLabel)
-	e.line("  call void @scute_rt_error(ptr %s)", e.str(message))
-	e.line("  unreachable")
+	e.line("  call void @scute_raise(ptr %s)", e.str(message))
+	e.line("  br label %%%s", okLabel)
 	e.line("%s:", okLabel)
 }
 

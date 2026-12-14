@@ -249,8 +249,8 @@ bad_target:
   %%is_str = icmp eq i64 %%tag, 4
   %%msg0 = select i1 %%is_str, ptr %s, ptr %s
   %%msg = select i1 %%is_tuple, ptr %s, ptr %%msg0
-  call void @scute_rt_error(ptr %%msg)
-  unreachable
+  call void @scute_raise(ptr %%msg)
+  ret void
 ok:
   %%live = call i64 @scute_list_resolve(i64 %%list)
   %%itag = and i64 %%index, 7
@@ -270,6 +270,12 @@ slice_set:
   ret void
 set:
   %%raw = call i64 @scute_index_int(i64 %%index)
+  %%pending = load i64, ptr @.scute_pending_exception
+  %%raised = icmp ne i64 %%pending, 0
+  br i1 %%raised, label %%unwind_out, label %%checked
+unwind_out:
+  ret void
+checked:
   %%ptraddr = and i64 %%live, -8
   %%ptr = inttoptr i64 %%ptraddr to ptr
   %%len = load i64, ptr %%ptr
@@ -286,8 +292,8 @@ store:
   store i64 %%value, ptr %%p
   ret void
 range_bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret void
 }
 
 `, m.appendTarget, m.strAssign, m.assignGeneric, m.tupleAssign, m.listIndex)
@@ -366,14 +372,14 @@ dict_slice:
   %%slicedict = call i64 @scute_dict_get(i64 %%svresolved, i64 %%index)
   ret i64 %%slicedict
 set_slice_bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 range_slice_ok:
   %%rsliced = call i64 @scute_range_slice(i64 %%svresolved, i64 %%index)
   ret i64 %%rsliced
 slice_not_sub:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 plain:
   %%tag = and i64 %%value, 7
   %%is_list = icmp eq i64 %%tag, 6
@@ -388,6 +394,12 @@ check_obj:
   br i1 %%is_obj, label %%object, label %%not_sub
 seq:
   %%raw = call i64 @scute_index_int(i64 %%index)
+  %%rawp = load i64, ptr @.scute_pending_exception
+  %%rawraised = icmp ne i64 %%rawp, 0
+  br i1 %%rawraised, label %%seq_index_bad, label %%seq_index_ok
+seq_index_bad:
+  ret i64 3
+seq_index_ok:
   %%live = call i64 @scute_list_resolve(i64 %%value)
   %%ptraddr = and i64 %%live, -8
   %%ptr = inttoptr i64 %%ptraddr to ptr
@@ -407,8 +419,8 @@ seq_ok:
   ret i64 %%elem
 seq_bad:
   %%msg = select i1 %%is_list, ptr %s, ptr %s
-  call void @scute_rt_error(ptr %%msg)
-  unreachable
+  call void @scute_raise(ptr %%msg)
+  ret i64 3
 object:
   %%resolved = call i64 @scute_resolve_boxed(i64 %%value)
   %%optraddr = and i64 %%resolved, -8
@@ -426,10 +438,16 @@ dict:
   %%dvalue = call i64 @scute_dict_get(i64 %%resolved, i64 %%index)
   ret i64 %%dvalue
 set_bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 range:
   %%rraw = call i64 @scute_index_int(i64 %%index)
+  %%rrawp = load i64, ptr @.scute_pending_exception
+  %%rrawraised = icmp ne i64 %%rrawp, 0
+  br i1 %%rrawraised, label %%range_index_bad, label %%range_index_ok
+range_index_bad:
+  ret i64 3
+range_index_ok:
   %%rlen = call i64 @scute_range_length(i64 %%resolved)
   %%rnegative = icmp slt i64 %%rraw, 0
   %%rshifted = add i64 %%rraw, %%rlen
@@ -450,10 +468,16 @@ range_ok:
   %%tagged = call i64 @scute_tag_int(i64 %%result)
   ret i64 %%tagged
 range_bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 string:
   %%sraw = call i64 @scute_str_index(i64 %%index)
+  %%srawp = load i64, ptr @.scute_pending_exception
+  %%srawraised = icmp ne i64 %%srawp, 0
+  br i1 %%srawraised, label %%str_index_bad, label %%str_index_ok
+str_index_bad:
+  ret i64 3
+str_index_ok:
   %%sptraddr = and i64 %%value, -8
   %%sptr = inttoptr i64 %%sptraddr to ptr
   %%slen = call i64 @scute_utf8_len(ptr %%sptr)
@@ -468,11 +492,11 @@ str_ok:
   %%char = call i64 @scute_str_char(i64 %%value, i64 %%suse)
   ret i64 %%char
 str_bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 not_sub:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 }
 
 `, containerKindDict, containerKindSet, m.setSubscript, m.notSubscript,

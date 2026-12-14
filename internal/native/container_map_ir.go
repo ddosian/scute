@@ -69,13 +69,13 @@ missing:
 
 define internal void @scute_dict_key_error(i64 %%key) {
 entry:
-  %%pos0 = call i64 @scute_repr_cstr(ptr %s, ptr @.scute_repr_buf, i64 0)
-  %%pos1 = call i64 @scute_repr_into(i64 %%key, i64 1, ptr @.scute_repr_buf, i64 %%pos0, i64 0)
-  %%endp = getelementptr i8, ptr @.scute_repr_buf, i64 %%pos1
-  store i8 0, ptr %%endp
-  %%base = getelementptr [%d x i8], ptr @.scute_repr_buf, i64 0, i64 0
-  call void @scute_rt_error(ptr %%base)
-  unreachable
+  %%namep = ptrtoint ptr %s to i64
+  %%name = or i64 %%namep, %d
+  %%args = call i64 @scute_tuple_new(i64 1)
+  call void @scute_tuple_init(i64 %%args, i64 0, i64 %%key)
+  %%exc = call i64 @scute_exception_new(i64 %%name, i64 %%args, i64 3)
+  store i64 %%exc, ptr @.scute_pending_exception
+  ret void
 }
 
 define internal i64 @scute_dict_get(i64 %%dict, i64 %%key) {
@@ -87,7 +87,7 @@ entry:
   br i1 %%missing, label %%absent, label %%found
 absent:
   call void @scute_dict_key_error(i64 %%key)
-  unreachable
+  ret i64 3
 found:
   %%addr = and i64 %%resolved, -8
   %%ptr = inttoptr i64 %%addr to ptr
@@ -179,7 +179,7 @@ entry:
   br i1 %%missing, label %%absent, label %%shift
 absent:
   call void @scute_dict_key_error(i64 %%key)
-  unreachable
+  ret void
 shift:
   %%lenp = getelementptr i64, ptr %%ptr, i64 1
   %%len = load i64, ptr %%lenp
@@ -407,7 +407,7 @@ deep_error:
 }
 
 `, containerKindDict,
-		m.keyError, containerReprBytes,
+		e.str("KeyError"), tagStr,
 		containerKindMoved,
 		containerDepthLimit, m.orderRecursion,
 		containerDepthLimit, open, comma, colon, close, m.recursion)

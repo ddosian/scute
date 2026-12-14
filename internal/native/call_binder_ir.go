@@ -31,6 +31,7 @@ import (
 // so the binder stays small and no signature metadata has to live on the
 // function object.
 func (e *emitter) functionBinder(index int, fn *ir.Function, layout paramLayout) error {
+	unwind := e.label("binder_unwind")
 	e.line("define internal i64 @scute_bind_%d(i32 %%argc, ptr %%argv, i64 %%kwdict, i64 %%closure) {", index)
 	e.line("entry:")
 	argc := e.temp()
@@ -117,6 +118,17 @@ func (e *emitter) functionBinder(index int, fn *ir.Function, layout paramLayout)
 			nameValue(param.Name), defaultValue, hasDefault, out)
 	}
 
+	// A duplicate keyword detected by a binding helper sets the pending
+	// exception without writing its output slot. Stop before any slot is read
+	// so a malformed binding cannot reach the function body.
+	pending := e.temp()
+	e.line("  %s = load i64, ptr @.scute_pending_exception", pending)
+	raised := e.temp()
+	e.line("  %s = icmp ne i64 %s, 0", raised, pending)
+	bindOK := e.label("binder_bind_ok")
+	e.line("  br i1 %s, label %%%s, label %%%s", raised, unwind, bindOK)
+	e.line("%s:", bindOK)
+
 	tooMany := e.temp()
 	e.line("  %s = icmp sgt i64 %s, %d", tooMany, argc, positional)
 	if layout.varArg == nil {
@@ -124,8 +136,8 @@ func (e *emitter) functionBinder(index int, fn *ir.Function, layout paramLayout)
 		ok := e.label("binder_arity_ok")
 		e.line("  br i1 %s, label %%%s, label %%%s", tooMany, fail, ok)
 		e.line("%s:", fail)
-		e.line("  call void @scute_rt_error(ptr %s)", e.msgs.indirectArity)
-		e.line("  unreachable")
+		e.line("  call void @scute_raise(ptr %s)", e.msgs.indirectArity)
+		e.line("  ret i64 3")
 		e.line("%s:", ok)
 	}
 
@@ -229,8 +241,8 @@ func (e *emitter) functionBinder(index int, fn *ir.Function, layout paramLayout)
 		ok := e.label("binder_kw_ok")
 		e.line("  br i1 %s, label %%%s, label %%%s", extra, fail, ok)
 		e.line("%s:", fail)
-		e.line("  call void @scute_rt_error(ptr %s)", e.msgs.unexpectedKeyword)
-		e.line("  unreachable")
+		e.line("  call void @scute_raise(ptr %s)", e.msgs.unexpectedKeyword)
+		e.line("  ret i64 3")
 		e.line("%s:", ok)
 	}
 
@@ -258,8 +270,8 @@ func (e *emitter) functionBinder(index int, fn *ir.Function, layout paramLayout)
 		ok := e.label("binder_pos_ok")
 		e.line("  br i1 %s, label %%%s, label %%%s", positionalMissing, fail, ok)
 		e.line("%s:", fail)
-		e.line("  call void @scute_rt_error(ptr %s)", e.msgs.missingArgs)
-		e.line("  unreachable")
+		e.line("  call void @scute_raise(ptr %s)", e.msgs.missingArgs)
+		e.line("  ret i64 3")
 		e.line("%s:", ok)
 	}
 	var requiredKeywords []int
@@ -290,14 +302,16 @@ func (e *emitter) functionBinder(index int, fn *ir.Function, layout paramLayout)
 		ok := e.label("binder_kw_ok")
 		e.line("  br i1 %s, label %%%s, label %%%s", condition, fail, ok)
 		e.line("%s:", fail)
-		e.line("  call void @scute_rt_error(ptr %s)", e.msgs.missingKeywordOnly)
-		e.line("  unreachable")
+		e.line("  call void @scute_raise(ptr %s)", e.msgs.missingKeywordOnly)
+		e.line("  ret i64 3")
 		e.line("%s:", ok)
 	}
 
 	size32 := e.temp()
 	e.line("  %s = trunc i64 %s to i32", size32, size)
 	e.assignFunctionResult(fn, size32, layoutPtr)
+	e.line("%s:", unwind)
+	e.line("  ret i64 3")
 	e.line("}")
 	e.line("")
 	return nil

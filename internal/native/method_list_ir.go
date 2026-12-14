@@ -51,6 +51,12 @@ finish:
 define internal i64 @scute_m_list_insert(i64 %%recv, i64 %%a0, i64 %%a1, i64 %%argc) {
 entry:
   %%raw = call i64 @scute_index_int(i64 %%a0)
+  %%ip = load i64, ptr @.scute_pending_exception
+  %%ir = icmp ne i64 %%ip, 0
+  br i1 %%ir, label %%insert_bad, label %%insert_ok
+insert_bad:
+  ret i64 3
+insert_ok:
   %%live = call i64 @scute_list_resolve(i64 %%recv)
   %%addr = and i64 %%live, -8
   %%ptr = inttoptr i64 %%addr to ptr
@@ -68,7 +74,7 @@ entry:
   %%nptr = inttoptr i64 %%naddr to ptr
   br label %%shift
 shift:
-  %%i = phi i64 [ %%len, %%entry ], [ %%iprev, %%shift_body ]
+  %%i = phi i64 [ %%len, %%insert_ok ], [ %%iprev, %%shift_body ]
   %%cond = icmp sgt i64 %%i, %%use
   br i1 %%cond, label %%shift_body, label %%place
 shift_body:
@@ -106,12 +112,18 @@ no_arg:
   br label %%have_index
 with_arg:
   %%raw = call i64 @scute_index_int(i64 %%a0)
+  %%pp = load i64, ptr @.scute_pending_exception
+  %%pr = icmp ne i64 %%pp, 0
+  br i1 %%pr, label %%pop_bad, label %%pop_ok
+pop_bad:
+  ret i64 3
+pop_ok:
   %%negative = icmp slt i64 %%raw, 0
   %%shifted = add i64 %%raw, %%len
   %%use0 = select i1 %%negative, i64 %%shifted, i64 %%raw
   br label %%have_index
 have_index:
-  %%use = phi i64 [ %%last, %%no_arg ], [ %%use0, %%with_arg ]
+  %%use = phi i64 [ %%last, %%no_arg ], [ %%use0, %%pop_ok ]
   %%empty = icmp eq i64 %%len, 0
   br i1 %%empty, label %%empty_bad, label %%check_range
 check_range:

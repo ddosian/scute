@@ -29,10 +29,11 @@ import (
 // `raise` resolves its operand through scute_exception_resolve, which converts
 // a class to an instance with no arguments and turns any other value into a
 // TypeError with CPython's message. The resolved instance's cause is stored,
-// the uncaught report is rendered (type name plus str(args), with a simple
-// two-exception chain for `raise ... from ...`) and the assembly runtime's
-// scute_rt_uncaught writes it to stderr and exits 1. Raised exceptions never
-// go through scute_rt_error; that entry stays the internal diagnostics path.
+// then the exception is published on the cooperative channel: a protected block
+// branches to its handler, otherwise the function returns to its unwind edge
+// and main renders the uncaught report through scute_rt_uncaught. Raised
+// exceptions never go through scute_rt_error; that entry stays the internal
+// diagnostics path.
 
 // builtinException describes one built-in exception class and its immediate
 // base. The table is immutable and iterated in source order only.
@@ -70,11 +71,12 @@ var builtinExceptions = [...]builtinException{
 }
 
 const (
-	uncaughtReportHeader   = "Traceback (most recent call last):\n"
-	uncaughtCauseSeparator = "\n\nThe above exception was the direct cause of the following exception:\n\n"
-	raiseTypeMessage       = "exceptions must derive from BaseException"
-	raiseCauseMessage      = "exception causes must derive from BaseException"
-	exceptionArgsName      = "args"
+	uncaughtReportHeader     = "Traceback (most recent call last):\n"
+	uncaughtCauseSeparator   = "\n\nThe above exception was the direct cause of the following exception:\n\n"
+	raiseTypeMessage         = "exceptions must derive from BaseException"
+	raiseCauseMessage        = "exception causes must derive from BaseException"
+	noActiveExceptionMessage = "RuntimeError: No active exception to reraise"
+	exceptionArgsName        = "args"
 )
 
 // nativeException reports whether name is a statically lowered built-in
@@ -102,7 +104,7 @@ func exceptionBase(name string) (string, bool) {
 // name. Each load allocates a fresh class object; P7.12 does not rely on class
 // identity and the singleton table can arrive with the type work in P7.08.
 func (e *emitter) exceptionClassValue(name string) string {
-	base := fmt.Sprintf("i64 %d", tagNone)
+	base := fmt.Sprintf("%d", tagNone)
 	if parent, ok := exceptionBase(name); ok && parent != "" {
 		base = e.taggedString(parent)
 	}
@@ -144,9 +146,10 @@ func (e *emitter) exceptionArgs(values []string) string {
 }
 
 // raise lowers OpRaise: resolve/normalise the operand, store an explicit cause
-// when present, and hand the rendered report to scute_rt_uncaught. OpRaise is a
-// terminator, so the emitted block ends in unreachable.
-func (e *emitter) raise(instr *ir.Instruction) error {
+// when present, and hand the exception to the cooperative channel. Inside a
+// protected block the terminator branches to the innermost handler; otherwise
+// it branches to the function's unwind edge so the caller (or main) reports it.
+func (e *emitter) raise(block *ir.Block, instr *ir.Instruction) error {
 	if len(instr.Args) < 1 || instr.Args[0] == nil {
 		return fmt.Errorf("native: RAISE has no exception")
 	}
@@ -198,16 +201,83 @@ func (e *emitter) raise(instr *ir.Instruction) error {
 	finalCause := e.temp()
 	e.line("  %s = load i64, ptr %s", finalCause, causeSlot)
 	e.line("  call void @scute_exception_set_cause(i64 %s, i64 %s)", finalTarget, finalCause)
-	report := e.temp()
-	e.line("  %s = call i64 @scute_uncaught_report(i64 %s, ptr %s, ptr %s)",
-		report, finalTarget, e.str(uncaughtReportHeader), e.str(uncaughtCauseSeparator))
-	reportAddr := e.temp()
-	e.line("  %s = and i64 %s, -8", reportAddr, report)
-	reportPtr := e.temp()
-	e.line("  %s = inttoptr i64 %s to ptr", reportPtr, reportAddr)
-	e.line("  call void @scute_rt_uncaught(ptr %s)", reportPtr)
-	e.line("  unreachable")
+	if e.genSpill {
+		// Generator bodies do not participate in the cooperative channel yet
+		// (P7.21); keep the immediate uncaught report so they cannot emit a
+		// return of the wrong shape.
+		e.emitUncaughtReport(finalTarget)
+		return nil
+	}
+	e.line("  store i64 %s, ptr @.scute_pending_exception", finalTarget)
+	e.emitPropagate(block)
 	return nil
+}
+
+// catch lowers OpCatch, the first instruction of an exception handler: it
+// takes the pending exception, clears the flag and records the current
+// exception for a bare RERAISE.
+func (e *emitter) catch(instr *ir.Instruction) error {
+	value := e.temp()
+	e.line("  %s = load i64, ptr @.scute_pending_exception", value)
+	e.line("  store i64 0, ptr @.scute_pending_exception")
+	e.line("  store i64 %s, ptr @.scute_current_exception", value)
+	e.assign(instr, "i64 "+value)
+	return nil
+}
+
+// matchException lowers the MATCH_EXCEPTION terminator. Matching walks the
+// caught exception's built-in base chain, so `except LookupError` catches an
+// IndexError. Tuples of classes are supported; matching by a user-defined class
+// waits for inheritance (P7.08).
+func (e *emitter) matchException(instr *ir.Instruction) error {
+	if len(instr.Args) != 2 || len(instr.Blocks) != 2 {
+		return fmt.Errorf("native: MATCH_EXCEPTION needs an exception, a type and two blocks")
+	}
+	exc, err := e.value(instr.Args[0])
+	if err != nil {
+		return err
+	}
+	typ, err := e.value(instr.Args[1])
+	if err != nil {
+		return err
+	}
+	matched := e.temp()
+	e.line("  %s = call i64 @scute_exception_matches(i64 %s, i64 %s)", matched, exc, typ)
+	cond := e.temp()
+	e.line("  %s = icmp ne i64 %s, 0", cond, matched)
+	e.line("  br i1 %s, label %%b%d, label %%b%d", cond, instr.Blocks[0].ID, instr.Blocks[1].ID)
+	return nil
+}
+
+// reraise lowers the RERAISE terminator: it restores the current exception into
+// the pending slot and unwinds. A bare reraise with no active exception is a
+// RuntimeError, matching CPython.
+func (e *emitter) reraise(block *ir.Block) error {
+	current := e.temp()
+	e.line("  %s = load i64, ptr @.scute_current_exception", current)
+	missing := e.temp()
+	e.line("  %s = icmp eq i64 %s, 0", missing, current)
+	have := e.label("reraise")
+	none := e.label("reraise_none")
+	e.line("  br i1 %s, label %%%s, label %%%s", missing, none, have)
+	e.line("%s:", none)
+	e.line("  call void @scute_raise(ptr %s)", e.str(noActiveExceptionMessage))
+	e.emitPropagate(block)
+	e.line("%s:", have)
+	e.line("  store i64 %s, ptr @.scute_pending_exception", current)
+	e.emitPropagate(block)
+	return nil
+}
+
+// emitPropagate ends a raising terminator by branching to the innermost
+// exception handler for block, or to the function unwind edge. main reports a
+// pending exception that reaches the module boundary.
+func (e *emitter) emitPropagate(block *ir.Block) {
+	if n := len(block.ExceptionRegions); n > 0 {
+		e.line("  br label %%b%d", block.ExceptionRegions[n-1].Handler.ID)
+		return
+	}
+	e.line("  br label %%%s", e.unwind)
 }
 
 // emitExceptionSupport emits the compiled exception object helpers. The
@@ -339,7 +409,14 @@ checkone:
 single:
   %ep = getelementptr i64, ptr %aptr, i64 1
   %value = load i64, ptr %ep
-  %singlepos = call i64 @scute_repr_into(i64 %value, i64 0, ptr %buf, i64 %pos, i64 0)
+  %enamep = getelementptr i64, ptr %ptr, i64 2
+  %ename = load i64, ptr %enamep
+  %keyp = ptrtoint ptr @@KEYNAME@@ to i64
+  %keyname = or i64 %keyp, 4
+  %iskey = call i64 @scute_equal_value(i64 %ename, i64 %keyname)
+  %keyrepr = icmp ne i64 %iskey, 0
+  %flag = select i1 %keyrepr, i64 1, i64 0
+  %singlepos = call i64 @scute_repr_into(i64 %value, i64 %flag, ptr %buf, i64 %pos, i64 0)
   ret i64 %singlepos
 many:
   %manypos = call i64 @scute_repr_into(i64 %args, i64 0, ptr %buf, i64 %pos, i64 0)
@@ -481,6 +558,7 @@ finish:
 `
 	replacer := strings.NewReplacer(
 		"@@KIND@@", fmt.Sprintf("%d", containerKindException),
+		"@@KEYNAME@@", e.str("KeyError"),
 		"@@SEP@@", e.str(": "),
 		"@@COMMA@@", e.str(", "),
 		"@@KEYWORDERR@@", m.exceptionKeyword,

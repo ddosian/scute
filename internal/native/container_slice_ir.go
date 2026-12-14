@@ -391,8 +391,8 @@ convert:
   %%raw = ashr i64 %%value, 3
   ret i64 %%raw
 bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 0
 }
 
 `, m.sliceIndexType, m.sliceStepZero, m.strIndexType)

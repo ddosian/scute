@@ -262,16 +262,37 @@ exception_attr:
   %%erolep = getelementptr i64, ptr %%ptr, i64 1
   %%erole = load i64, ptr %%erolep
   %%eisinst = icmp eq i64 %%erole, 1
-  br i1 %%eisinst, label %%exc_args, label %%bad
-exc_args:
+  br i1 %%eisinst, label %%exc_instance, label %%exc_class
+exc_instance:
   %%argsptr = ptrtoint ptr %s to i64
   %%argskey = or i64 %%argsptr, %d
   %%isargs = icmp eq i64 %%key, %%argskey
-  br i1 %%isargs, label %%exc_args_ok, label %%missing_attr
+  br i1 %%isargs, label %%exc_args_ok, label %%exc_cause_check
 exc_args_ok:
   %%excargsp = getelementptr i64, ptr %%ptr, i64 3
   %%excargs = load i64, ptr %%excargsp
   ret i64 %%excargs
+exc_cause_check:
+  %%causeptr = ptrtoint ptr %s to i64
+  %%causekey = or i64 %%causeptr, %d
+  %%iscause = icmp eq i64 %%key, %%causekey
+  br i1 %%iscause, label %%exc_cause_ok, label %%missing_attr
+exc_cause_ok:
+  %%causep = getelementptr i64, ptr %%ptr, i64 4
+  %%exc_cause = load i64, ptr %%causep
+  ret i64 %%exc_cause
+exc_class:
+  %%isclassrole = icmp eq i64 %%erole, 0
+  br i1 %%isclassrole, label %%exc_class_name, label %%bad
+exc_class_name:
+  %%nameptr = ptrtoint ptr %s to i64
+  %%namekey = or i64 %%nameptr, %d
+  %%isname = icmp eq i64 %%key, %%namekey
+  br i1 %%isname, label %%exc_name_ok, label %%bad
+exc_name_ok:
+  %%classnamep = getelementptr i64, ptr %%ptr, i64 2
+  %%classname = load i64, ptr %%classnamep
+  ret i64 %%classname
 checkproperty:
   %%isprop = icmp eq i64 %%kind, %d
   br i1 %%isprop, label %%property_attr, label %%bad
@@ -337,20 +358,22 @@ type_descriptor:
 type_plain:
   ret i64 %%value2
 missing_attr:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 gen_attr:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 }
 `,
 		containerKindInstance, containerKindType, containerKindGenerator,
 		containerKindException, containerKindModule,
-		e.str(exceptionArgsName), tagStr, containerKindProperty,
-		tagNone, m.attrMissing,
+		e.str(exceptionArgsName), tagStr,
+		e.str("__cause__"), tagStr,
+		e.str("__name__"), tagStr,
+		containerKindProperty, tagNone, m.attrMissing,
 		m.genAttr, m.attrMissing)
 }
 
@@ -414,8 +437,8 @@ type_set:
   store i64 %%tlive, ptr %%tdp
   ret void
 bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret void
 }
 `,
 		e.str("__setattr__"), tagStr, containerKindInstance, containerKindType,
@@ -486,11 +509,11 @@ do_type_delete:
   call void @scute_dict_delete(i64 %%tdict, i64 %%key)
   ret void
 missing_delete:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret void
 bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret void
 }
 `,
 		e.str("__delattr__"), tagStr, containerKindInstance, containerKindType,
@@ -518,8 +541,8 @@ check_init:
   %%isfunc = icmp eq i64 %%ikind, %d
   br i1 %%isfunc, label %%build_args, label %%not_callable
 not_callable:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 build_args:
   %%n32 = add i32 %%argc, 1
   %%n64 = sext i32 %%n32 to i64
@@ -548,16 +571,16 @@ invoke:
   %%isnone = icmp eq i64 %%result, %d
   br i1 %%isnone, label %%ok, label %%bad_return
 bad_return:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 ok:
   ret i64 %%inst
 no_init:
   %%hasargs = icmp sgt i32 %%argc, 0
   br i1 %%hasargs, label %%too_many, label %%ok
 too_many:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 }
 `,
 		e.str("__init__"), tagStr, containerKindFunc, m.notCallable,
@@ -565,8 +588,10 @@ too_many:
 }
 
 func (e *emitter) emitTypeOf(m containerMessages) {
-	fmt.Fprintf(&e.out, `; scute_type_of implements the one-argument type() builtin for user objects.
-; type(C) is the singleton "type" object; type(instance) is the instance's class.
+	fmt.Fprintf(&e.out, `; scute_type_of implements the one-argument type() builtin for user objects and
+; exception instances. type(C) is the singleton "type" object; type(instance) is
+; the instance's class, and type(exception) synthesises the built-in exception
+; class value from the instance's recorded name.
 define internal i64 @scute_type_of(i64 %%value) {
 entry:
   %%tag = and i64 %%value, 7
@@ -580,7 +605,21 @@ check:
   br i1 %%isinst, label %%instance, label %%checktype
 checktype:
   %%istype = icmp eq i64 %%kind, %d
-  br i1 %%istype, label %%class, label %%unsupported
+  br i1 %%istype, label %%class, label %%checkexc
+checkexc:
+  %%isexc = icmp eq i64 %%kind, %d
+  br i1 %%isexc, label %%exception, label %%unsupported
+exception:
+  %%erolep = getelementptr i64, ptr %%ptr, i64 1
+  %%erole = load i64, ptr %%erolep
+  %%eisinst = icmp eq i64 %%erole, 1
+  br i1 %%eisinst, label %%exc_type, label %%class
+exc_type:
+  %%enamep = getelementptr i64, ptr %%ptr, i64 2
+  %%ename = load i64, ptr %%enamep
+  %%ebase = call i64 @scute_exception_base(i64 %%ename)
+  %%eclass = call i64 @scute_exception_class(i64 %%ename, i64 %%ebase)
+  ret i64 %%eclass
 instance:
   %%tp = getelementptr i64, ptr %%ptr, i64 1
   %%type = load i64, ptr %%tp
@@ -605,7 +644,7 @@ unsupported:
   unreachable
 }
 `,
-		containerKindInstance, containerKindType, e.str("type"), tagStr,
+		containerKindInstance, containerKindType, containerKindException, e.str("type"), tagStr,
 		m.typeUnsupported)
 }
 

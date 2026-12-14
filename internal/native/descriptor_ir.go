@@ -410,8 +410,8 @@ call:
   %%result = call i64 @scute_call_hook(i64 %%hook, i32 2, ptr %%argv)
   ret i64 %%result
 missing:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 }
 
 ; scute_instance_setattr_hook runs __setattr__(instance, name, value).

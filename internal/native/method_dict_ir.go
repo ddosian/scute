@@ -118,7 +118,7 @@ default:
   ret i64 %%a1
 key_bad:
   call void @scute_dict_key_error(i64 %%a0)
-  unreachable
+  ret i64 3
 hit:
   %%addr = and i64 %%recv, -8
   %%ptr = inttoptr i64 %%addr to ptr

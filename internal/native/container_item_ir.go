@@ -14,6 +14,12 @@ func (e *emitter) emitItemMutationSupport(m containerMessages) {
 entry:
   %%live = call i64 @scute_list_resolve(i64 %%list)
   %%raw = call i64 @scute_index_int(i64 %%index)
+  %%pending = load i64, ptr @.scute_pending_exception
+  %%raised = icmp ne i64 %%pending, 0
+  br i1 %%raised, label %%unwind_out, label %%checked
+unwind_out:
+  ret void
+checked:
   %%ptraddr = and i64 %%live, -8
   %%ptr = inttoptr i64 %%ptraddr to ptr
   %%len = load i64, ptr %%ptr
@@ -25,7 +31,7 @@ entry:
   %%out = or i1 %%below, %%above
   br i1 %%out, label %%range_bad, label %%loop
 loop:
-  %%i = phi i64 [ %%use, %%entry ], [ %%inext, %%next ]
+  %%i = phi i64 [ %%use, %%checked ], [ %%inext, %%next ]
   %%last = sub i64 %%len, 1
   %%done = icmp sge i64 %%i, %%last
   br i1 %%done, label %%finish, label %%body
@@ -45,8 +51,8 @@ finish:
   store i64 %%newlen, ptr %%ptr
   ret void
 range_bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret void
 }
 
 ; scute_item_set and scute_item_delete dispatch STORE_ITEM/DELETE_ITEM over
@@ -73,8 +79,8 @@ dict:
 object_bad:
   %%is_set = icmp eq i64 %%kind, %d
   %%omsg = select i1 %%is_set, ptr %s, ptr %s
-  call void @scute_rt_error(ptr %%omsg)
-  unreachable
+  call void @scute_raise(ptr %%omsg)
+  ret void
 list:
   call void @scute_list_set(i64 %%container, i64 %%index, i64 %%value)
   ret void
@@ -83,8 +89,8 @@ scalar:
   %%is_str = icmp eq i64 %%tag, 4
   %%msg0 = select i1 %%is_str, ptr %s, ptr %s
   %%msg = select i1 %%is_tuple, ptr %s, ptr %%msg0
-  call void @scute_rt_error(ptr %%msg)
-  unreachable
+  call void @scute_raise(ptr %%msg)
+  ret void
 }
 
 define internal void @scute_item_delete(i64 %%container, i64 %%index) {
@@ -108,8 +114,8 @@ dict:
 object_bad:
   %%is_set = icmp eq i64 %%kind, %d
   %%omsg = select i1 %%is_set, ptr %s, ptr %s
-  call void @scute_rt_error(ptr %%omsg)
-  unreachable
+  call void @scute_raise(ptr %%omsg)
+  ret void
 list:
   %%itag = and i64 %%index, 7
   %%index_obj = icmp eq i64 %%itag, 0
@@ -124,8 +130,8 @@ maybe_slice:
   %%is_slice = icmp eq i64 %%ikind, %d
   br i1 %%is_slice, label %%slice_bad, label %%plain
 slice_bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret void
 plain:
   call void @scute_list_delete(i64 %%container, i64 %%index)
   ret void
@@ -134,8 +140,8 @@ scalar:
   %%is_str = icmp eq i64 %%tag, 4
   %%msg0 = select i1 %%is_str, ptr %s, ptr %s
   %%msg = select i1 %%is_tuple, ptr %s, ptr %%msg0
-  call void @scute_rt_error(ptr %%msg)
-  unreachable
+  call void @scute_raise(ptr %%msg)
+  ret void
 }
 
 `, m.listDelete, containerKindDict, containerKindSet, m.setAssign, m.assignGeneric,

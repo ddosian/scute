@@ -31,7 +31,7 @@ missing:
   br i1 %%should_raise, label %%key_bad, label %%done
 key_bad:
   call void @scute_dict_key_error(i64 %%value)
-  unreachable
+  ret i64 3
 shift:
   %%i = phi i64 [ %%index, %%entry ], [ %%inext, %%shift_body ]
   %%last = sub i64 %%len, 1

@@ -91,6 +91,8 @@ func (e *emitter) checkGeneratorOps(fn *ir.Function) error {
 				return fmt.Errorf("native: yield from is not supported yet (P7.21)")
 			case ir.OpAwait:
 				return fmt.Errorf("native: await in a generator is not supported yet (P7.23)")
+			case ir.OpRaise, ir.OpReraise, ir.OpCatch, ir.OpMatchException:
+				return fmt.Errorf("native: exceptions in generators are not supported yet (P7.21)")
 			}
 		}
 	}
@@ -270,12 +272,33 @@ func (e *emitter) generatorBlock(fn *ir.Function, block *ir.Block, resumes map[g
 		case ir.OpReturn:
 			return e.emitGeneratorReturn()
 		default:
-			if err := e.instruction(fn, instr); err != nil {
+			if err := e.instruction(fn, block, instr); err != nil {
 				return err
+			}
+			if checksPending(instr) {
+				e.generatorPendingCheck()
 			}
 		}
 	}
 	return nil
+}
+
+// generatorPendingCheck stops a generator body when a converted helper raised.
+// Generator exception propagation (yield from suspension frames, next() raising
+// at the caller) is P7.21, so the bootstrap reports the exception immediately
+// instead of leaving the pending flag set across resumes. This is the only
+// place the channel is deliberately not wired to a handler.
+func (e *emitter) generatorPendingCheck() {
+	pending := e.temp()
+	e.line("  %s = load i64, ptr @.scute_pending_exception", pending)
+	set := e.temp()
+	e.line("  %s = icmp ne i64 %s, 0", set, pending)
+	raised := e.label("gen_raise")
+	cont := e.label("gen_ok")
+	e.line("  br i1 %s, label %%%s, label %%%s", set, raised, cont)
+	e.line("%s:", raised)
+	e.emitUncaughtReport(pending)
+	e.line("%s:", cont)
 }
 
 func (e *emitter) emitGeneratorYield(instr *ir.Instruction, nextState int) error {

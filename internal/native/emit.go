@@ -61,6 +61,11 @@ type emitter struct {
 	// while a generator resume body is being emitted.
 	genFrame *generatorFrame
 	genSpill bool
+
+	// unwind is the label of the current function's unwind edge (see
+	// docs/decisions/0012-cooperative-error-channel.md). A converted raising
+	// instruction whose block has no exception region branches there.
+	unwind string
 }
 
 func emit(program *ir.Program) (string, error) {
@@ -333,6 +338,8 @@ func (e *emitter) function(index int, fn *ir.Function, m containerMessages) erro
 		return e.generatorFunction(index, fn)
 	}
 	e.beginPlainFunction()
+	unwind := e.label("unwind")
+	e.unwind = unwind
 	e.line("define i64 @scute_fn_%d(i32 %%argc, ptr %%argv, i64 %%closure) {", index)
 	e.line("entry:")
 	for i, slot := range fn.Slots {
@@ -362,6 +369,8 @@ func (e *emitter) function(index int, fn *ir.Function, m containerMessages) erro
 			return err
 		}
 	}
+	e.line("%s:", unwind)
+	e.line("  ret i64 %d", tagNone)
 	e.line("}")
 	e.line("")
 	return nil
@@ -373,14 +382,54 @@ func (e *emitter) block(fn *ir.Function, block *ir.Block) error {
 		return fmt.Errorf("native: empty block b%d", block.ID)
 	}
 	for _, instr := range block.Instructions {
-		if err := e.instruction(fn, instr); err != nil {
+		if err := e.instruction(fn, block, instr); err != nil {
 			return err
+		}
+		if checksPending(instr) {
+			e.pendingCheck(block)
 		}
 	}
 	return nil
 }
 
-func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
+// checksPending reports whether the emitter must test the pending-exception
+// slot after instr. It is the single source of truth for the emitter rule
+// required by ADR-0012: every instruction in a converted raising family is
+// followed by a pending check, so a helper that raises can never escape a
+// protected block. Instructions whose helpers still call scute_rt_error are
+// deliberately absent; see docs and the helper comments.
+func checksPending(instr *ir.Instruction) bool {
+	if instr == nil {
+		return false
+	}
+	switch instr.Op {
+	case ir.OpCall,
+		ir.OpLoadItem, ir.OpStoreItem, ir.OpDeleteItem,
+		ir.OpLoadAttr, ir.OpStoreAttr, ir.OpDeleteAttr:
+		return true
+	}
+	return false
+}
+
+// pendingCheck branches to the innermost exception handler protecting block,
+// or to the function's unwind edge when the block is unprotected. The
+// continuation keeps emitting the rest of the block, so the non-raising path
+// pays one load, one compare and one branch.
+func (e *emitter) pendingCheck(block *ir.Block) {
+	target := e.unwind
+	if n := len(block.ExceptionRegions); n > 0 {
+		target = fmt.Sprintf("b%d", block.ExceptionRegions[n-1].Handler.ID)
+	}
+	pending := e.temp()
+	e.line("  %s = load i64, ptr @.scute_pending_exception", pending)
+	set := e.temp()
+	e.line("  %s = icmp ne i64 %s, 0", set, pending)
+	cont := e.label("pending")
+	e.line("  br i1 %s, label %%%s, label %%%s", set, target, cont)
+	e.line("%s:", cont)
+}
+
+func (e *emitter) instruction(fn *ir.Function, block *ir.Block, instr *ir.Instruction) error {
 	switch instr.Op {
 	case ir.OpNop:
 		return nil
@@ -501,7 +550,13 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 	case ir.OpBuildClass:
 		return e.buildClass(fn, instr)
 	case ir.OpRaise:
-		return e.raise(instr)
+		return e.raise(block, instr)
+	case ir.OpReraise:
+		return e.reraise(block)
+	case ir.OpCatch:
+		return e.catch(instr)
+	case ir.OpMatchException:
+		return e.matchException(instr)
 	case ir.OpMakeFunction:
 		if instr.Func == nil {
 			return fmt.Errorf("native: MAKE_FUNCTION has no function")
@@ -828,9 +883,31 @@ func (e *emitter) main() {
 	name := e.taggedString("__main__")
 	e.line("  store i64 %s, ptr %s", name, e.global("__name__"))
 	e.line("  %%result = call i64 @scute_fn_%d(i32 0, ptr null, i64 0)", index)
+	e.line("  %%pending = load i64, ptr @.scute_pending_exception")
+	e.line("  %%raised = icmp ne i64 %%pending, 0")
+	e.line("  br i1 %%raised, label %%uncaught, label %%done")
+	e.line("uncaught:")
+	e.emitUncaughtReport("%pending")
+	e.line("done:")
 	e.line("  ret i32 0")
 	e.line("}")
 	e.line("")
+}
+
+// emitUncaughtReport renders and reports the exception in the given register
+// through scute_rt_uncaught, which writes the report and exits 1. The list form
+// of `raise` still reaches this path inside generator bodies; everything else
+// lets the pending slot travel to the module boundary in main.
+func (e *emitter) emitUncaughtReport(value string) {
+	report := e.temp()
+	e.line("  %s = call i64 @scute_uncaught_report(i64 %s, ptr %s, ptr %s)",
+		report, value, e.str(uncaughtReportHeader), e.str(uncaughtCauseSeparator))
+	reportAddr := e.temp()
+	e.line("  %s = and i64 %s, -8", reportAddr, report)
+	reportPtr := e.temp()
+	e.line("  %s = inttoptr i64 %s to ptr", reportPtr, reportAddr)
+	e.line("  call void @scute_rt_uncaught(ptr %s)", reportPtr)
+	e.line("  unreachable")
 }
 
 func (e *emitter) finish() string {

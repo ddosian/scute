@@ -132,6 +132,7 @@ func (e *emitter) containerHelpers(m containerMessages) {
 	e.emitOperatorSupport(m)
 	e.emitGeneratorSupport(m)
 	e.emitExceptionSupport(m)
+	e.emitErrorChannelSupport()
 	e.emitBoundMethodSupport(m)
 	e.emitStdlibSupport(m)
 	e.emitFormatSupport(m)
@@ -146,6 +147,12 @@ func (e *emitter) emitContainerData() {
 	// global record gives it a stable address, so identity checks and
 	// `is NotImplemented` work without allocating it lazily.
 	e.line("@.scute_notimplemented = internal global [1 x i64] [i64 %d], align 8", containerKindNotImplemented)
+	// Cooperative error channel (ADR-0012). Zero means no pending exception;
+	// any other value is a boxed exception instance (kind 18). The current slot
+	// keeps the exception being handled so a bare RERAISE can restore it after
+	// CATCH cleared the pending flag.
+	e.line("@.scute_pending_exception = internal global i64 0, align 8")
+	e.line("@.scute_current_exception = internal global i64 0, align 8")
 	e.line("@.scute_repr_buf = internal global [%d x i8] zeroinitializer, align 8", containerReprBytes)
 	e.line(`@.scute_hex = private unnamed_addr constant [17 x i8] c"0123456789abcdef\00", align 1`)
 	e.line("")
@@ -323,8 +330,8 @@ convert:
   %%raw = ashr i64 %%value, 3
   ret i64 %%raw
 bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 0
 }
 
 `, containerMaxIntValue, containerMinIntValue, m.intOverflow, m.indexType)

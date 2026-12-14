@@ -135,8 +135,8 @@ entry:
   %%dup = and i1 %%present, %%hasposb
   br i1 %%dup, label %%dup_err, label %%check_present
 dup_err:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret void
 check_present:
   br i1 %%present, label %%use_kw, label %%check_pos
 use_kw:
@@ -169,8 +169,8 @@ check_kw:
   %%present = icmp ne i64 %%has, 0
   br i1 %%present, label %%kw_err, label %%check_pos
 kw_err:
-  call void @scute_rt_error(ptr %%msg)
-  unreachable
+  call void @scute_raise(ptr %%msg)
+  ret void
 check_pos:
   %%hasposb = icmp ne i64 %%haspos, 0
   br i1 %%hasposb, label %%use_pos, label %%check_default
@@ -220,8 +220,8 @@ check:
   %%dup = icmp ne i64 %%has, 0
   br i1 %%dup, label %%bad, label %%ok
 bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret void
 ok:
   ret void
 }
@@ -278,8 +278,8 @@ invoke:
   %%result = call i64 %%codeptr(i32 %%argc, ptr %%argv, i64 %%kwdict, i64 %%callee)
   ret i64 %%result
 not_callable:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 }
 
 `, containerKindFunc, m.closureMissing, m.dupKeyword, m.dupKeyword,
