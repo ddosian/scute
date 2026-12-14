@@ -20,9 +20,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-15-intel is the surviving x86_64 macOS image; it exercises the
-        # darwin/amd64 runtime natively until Intel macOS runners retire (~2027).
-        os: [ubuntu-latest, macos-latest, macos-15-intel, windows-latest]
+        # Every supported host target is executed natively by the test job:
+        # linux/amd64, linux/arm64, darwin/arm64, darwin/amd64, windows/amd64
+        # and windows/arm64. macos-15-intel is the surviving x86_64 macOS image
+        # until Intel macOS runners retire (~2027).
+        os:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+          - macos-latest
+          - macos-15-intel
+          - windows-latest
+          - windows-11-arm
     steps:
       - uses: actions/checkout@v4
 
@@ -79,6 +87,10 @@ jobs:
           for script in scripts/*.sh; do
             sh -n "$script"
           done
+
+      - name: Support-claim audit
+        if: runner.os == 'Linux'
+        run: scripts/check-support-claims.sh
 
       - name: go vet
         run: go vet ./...
@@ -153,3 +165,58 @@ jobs:
           path: ${{ runner.temp }}/reports/corpus-report.md
           if-no-files-found: warn
           retention-days: 30
+
+  # Verify that a fresh clone can be built and tested using only the commands in
+  # README.md and DEVELOPMENT.md, without any pre-existing workspace state.
+  bootstrap:
+    name: clean checkout bootstrap
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+
+      - name: Build and check from a clean checkout
+        run: |
+          make build
+          ./bin/scute version
+          ./bin/scute check examples/hello.py
+          make check
+
+  # A release-shaped build runs on every change to prove the artifact matrix is
+  # reproducible before a tag exists. The release workflow repeats the same
+  # two-build checksum comparison and smoke-tests each artifact on its native
+  # runner before publishing.
+  release-readiness:
+    name: release build reproducibility
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install clang and LLVM lld
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+
+      - name: Build release artifacts twice and compare
+        run: |
+          scripts/release-build.sh 0.0.0-ci "$RUNNER_TEMP/dist"
+          scripts/release-build.sh 0.0.0-ci "$RUNNER_TEMP/dist-repro"
+          diff -u "$RUNNER_TEMP/dist/SHA256SUMS" "$RUNNER_TEMP/dist-repro/SHA256SUMS"
+          diff -u "$RUNNER_TEMP/dist/RELEASE.txt" "$RUNNER_TEMP/dist-repro/RELEASE.txt"
+          (cd "$RUNNER_TEMP/dist" && sha256sum -c SHA256SUMS)

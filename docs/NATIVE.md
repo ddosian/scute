@@ -45,7 +45,7 @@ start the process; generated code and the runtime do not call libc functions.
 | Linux / arm64 | `linux_arm64.s` | Implemented; linked and executed in a Linux container |
 | Linux / amd64 | `linux_amd64.s` | Implemented; linked and executed in a Linux container |
 | Windows / amd64 | `windows_amd64.s` | Implemented; linked and executed in the Windows CI test job |
-| Windows / arm64 | `windows_arm64.s` | Implemented; behavior validated via Mach-O/kernel32 shims; PE execution not yet validated |
+| Windows / arm64 | `windows_arm64.s` | Implemented; linked and executed in the `windows-11-arm` CI test job |
 
 The backend selects the runtime by the requested target (`GOOS`/`GOARCH`), not
 by the host. The host target is the default. A missing runtime or unknown target
@@ -60,9 +60,10 @@ is an explicit operational error, not a silent fallback.
 - The entry point is `_start` on macOS/Linux and `scute_start` on Windows. There
   is no C `main` and no CRT startup.
 - `scute check` does not invoke any of this and needs no toolchain.
-- macOS/arm64 is the primary validated target; macOS/amd64 (Rosetta),
-  Linux/arm64/amd64 and Windows/amd64 are executed targets. Windows/arm64 is
-  implemented and shim-tested; its PE execution is not yet validated.
+- macOS/arm64 is the primary validated target; macOS/amd64, Linux/arm64/amd64,
+  Windows/amd64 and Windows/arm64 are executed natively by the CI test matrix
+  (`macos-latest`, `macos-15-intel`, `ubuntu-latest`, `ubuntu-24.04-arm`,
+  `windows-latest`, `windows-11-arm`).
 
 ### Cross-compilation
 

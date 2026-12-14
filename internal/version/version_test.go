@@ -41,3 +41,17 @@ func TestStringIncludesAllFields(t *testing.T) {
 		}
 	}
 }
+
+func TestStringAndShortFormatting(t *testing.T) {
+	t.Parallel()
+	if got, want := version.Short(), "scute "+version.Version; got != want {
+		t.Errorf("Short() = %q, want %q", got, want)
+	}
+	want := "scute " + version.Version + "\n" +
+		"commit:  " + version.Commit + "\n" +
+		"built:   " + version.BuildDate + "\n" +
+		"go:      " + version.GoToolchain() + "\n"
+	if got := version.String(); got != want {
+		t.Errorf("String() = %q, want %q", got, want)
+	}
+}

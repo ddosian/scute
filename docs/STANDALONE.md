@@ -5,9 +5,9 @@
 > or a VM (ADR-0007). `scute build` and `scute compile` target a native executable
 > directly, and `scute run` builds a temporary executable and runs it.
 
-The native bootstrap currently targets a matrix of macOS/arm64, Linux/arm64,
-Linux/amd64, Windows/amd64 and Windows/arm64, with only macOS/arm64 validated so
-far. The produced executable links `libSystem` only for the dynamic loader on
+The native bootstrap targets macOS/arm64, macOS/amd64, Linux/arm64,
+Linux/amd64, Windows/amd64 and Windows/arm64; each host target is exercised by
+the CI test matrix and release smoke tests. The produced executable links `libSystem` only for the dynamic loader on
 macOS and does not call libc. It does not need `scute` installed at run time.
 
 Native executable support is implemented for the bootstrap subset documented in

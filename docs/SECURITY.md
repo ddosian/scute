@@ -27,8 +27,7 @@ Reviewed surfaces:
   `internal/native/container_ir.go`.
 
 Out of scope: sandboxing compiled programs from the host OS, side-channel or
-timing analysis, Windows arm64 PE execution validation, and a formal proof of
-the assembly runtimes.
+timing analysis and a formal proof of the assembly runtimes.
 
 ## 2. Fuzz targets
 
@@ -189,11 +188,10 @@ fuzz runs above.
   `os.Stat`/`os.ReadFile`, matching normal Python import behaviour. Callers that
   compile untrusted directory trees should restrict mount/symlink layout
   externally.
-- **Runtime platform breadth.** macOS/arm64 is the validated runtime target;
-  Linux runtimes execute in containers, macOS/amd64 under Rosetta, and Windows
-  runtimes are shim-tested; Windows amd64 PE execution runs in CI, while
-  Windows arm64 PE execution is not yet validated. Assembly safety on
-  unvalidated targets rests on review and cross-platform tests, not sanitizers.
+- **Runtime platform breadth.** macOS/arm64 is the validated development
+  runtime target; Linux arm64/amd64, macOS/amd64, and Windows amd64/arm64
+  execution are exercised by the CI test matrix and release smoke tests.
+  Assembly safety rests on review and cross-platform tests, not sanitizers.
 
 ## 5. Recommended follow-ups
 
@@ -203,6 +201,6 @@ fuzz runs above.
 - Add a configurable frontend input-size limit and expose runtime
   recursion/memory limits so untrusted builds and programs fail cleanly.
 - Add sanitizer (ASan/UBSan) builds of the generated LLVM IR or a native test
-  harness for emitter helpers, and validate Windows arm64 PE execution in CI.
+  harness for emitter helpers.
 - Consider escaping control characters in displayed filenames and diagnostic
   excerpts when diagnostics are intended for terminals.

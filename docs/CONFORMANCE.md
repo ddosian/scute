@@ -122,7 +122,7 @@ the command works from any directory and is easy to wire into CI.
 
 ### Corpus report
 
-The 20-program real-world corpus has a separate deterministic report:
+The 50-program real-world corpus has a separate deterministic report:
 
 ```sh
 SCUTE_PYTHON=python3.12 scripts/corpus-report.sh -out corpus-report.md
@@ -146,8 +146,9 @@ SCUTE_PYTHON=python3.12 scripts/publish-reports.sh -out reports
 This writes `reports/conformance-report.md` and `reports/corpus-report.md`.
 Both are deterministic for a given commit and toolchain and are deliberately not
 committed; regenerate them on demand for the commit under test. The README's
-"Published reports" section links the checked-in Phase 7 report
-(`docs/PHASE7_REPORT.md`) and the CI workflow.
+"Published reports" section links the checked-in Phase 7 close-out
+(`docs/PHASE7_REPORT.md`), the Phase 9 evidence (`docs/PHASE9_REPORT.md`) and
+the CI workflow.
 
 ### CI
 
@@ -170,9 +171,9 @@ tree would go stale and would be mistaken for a current measurement. Use
 
 - The fixture corpus measures the documented native subset: 77 fixtures across
   containers, functions/closures, the object model, exceptions, generators and
-  async, imports and the stdlib batches. The 20-program real-world corpus adds
-  composition coverage (16 exact matches, 4 documented boundaries, 0 defects).
-  Both are curated seed corpora, not a claim of Python-wide coverage.
+  async, imports and the stdlib batches. The 50-program real-world corpus adds
+  composition coverage (46 exact matches, 4 documented boundaries, 0 defects).
+  Both are curated measured corpora, not a claim of Python-wide coverage.
 - Unsupported features are listed in
   [LANGUAGE_SUPPORT.md](LANGUAGE_SUPPORT.md) and
   [COMPATIBILITY.md](COMPATIBILITY.md). They produce explicit diagnostics;
@@ -185,8 +186,9 @@ tree would go stale and would be mistaken for a current measurement. Use
   "unsupported" is a failure, not a skip.
 - Platform coverage is uneven: macOS/arm64 is the primary validated target,
   macOS/amd64 runs under Rosetta, Linux runtimes are executed in containers, and
-  Windows amd64 PE execution is exercised by CI; Windows arm64 PE execution is
-  not validated. A conformance report from one platform does not prove another.
+  all six host targets (macOS arm64/amd64, Linux arm64/amd64 and Windows
+  amd64/arm64) are exercised natively by the CI test matrix; a conformance
+  report from one platform does not prove another.
 - A green report means "no fixture regressed", not "Scute is Python-compatible".
 
 When the corpus grows, keep these rules:

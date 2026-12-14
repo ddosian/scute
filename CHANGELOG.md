@@ -11,6 +11,21 @@ All notable changes to Scute are recorded here. The format follows
 
 ### Added
 
+- Phase 9 production readiness completed: the curated real-world corpus grew
+  from 20 to 50 deterministic programs (46 exact CPython matches, 4 documented
+  boundaries, 0 defects; see `docs/PHASE9_REPORT.md`); `scripts/check-support-claims.sh`
+  mechanically audits every supported row in `docs/LANGUAGE_SUPPORT.md`; CI
+  now runs on all six native host targets plus clean-checkout bootstrap and
+  two-build release reproducibility jobs; and the release matrix covers all six
+  targets with per-runner artifact smoke tests.
+- Release metadata fallback and artifact smoke verification: `scute version`
+  now derives `Version` from Go build info and `Commit`/`BuildDate` from
+  embedded VCS metadata when `-X` link-time values are absent (for example
+  `go install ...@vX.Y.Z`), while preserving link-time precedence and the
+  development defaults. The release workflow adds a six-runner `smoke` job
+  matrix that verifies tag/commit metadata, `check examples/hello.py` and
+  `run examples/hello.py` output for every artifact before publishing, and the
+  release matrix now includes `windows/arm64` alongside the other five targets.
 - Cross-compilation (Phase 10, ADR-0014): `scute build`/`compile` accept
   `--target OS/ARCH` and the native backend can emit executables for
   `darwin/arm64`, `darwin/amd64`, `linux/arm64`, `linux/amd64`, `windows/amd64`

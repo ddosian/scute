@@ -11,13 +11,14 @@ overrides the sources of truth:
 - [STDLIB.md](STDLIB.md) — the pinned standard-library subset;
 - [CONFORMANCE.md](CONFORMANCE.md) — what the differential harness measures and
   what it does not prove;
-- [PHASE7_REPORT.md](PHASE7_REPORT.md) — current measured evidence.
+- [PHASE9_REPORT.md](PHASE9_REPORT.md) — current measured evidence;
+- [PHASE7_REPORT.md](PHASE7_REPORT.md) — Phase 7 close-out.
 
-**Measured baseline (Phase 7 close-out, macOS/arm64, CPython 3.12.16):**
-77/77 differential fixtures pass with 0 skips, and the 20-program curated corpus
-has 16 exact CPython matches, 4 documented boundaries and 0 defects. Those
+**Measured baseline (Phase 9, macOS/arm64, CPython 3.12.16):**
+77/77 differential fixtures pass with 0 skips, and the 50-program curated corpus
+has 46 exact CPython matches, 4 documented boundaries and 0 defects. Those
 numbers describe those suites on that host; they are not a compatibility
-percentage. See [PHASE7_REPORT.md](PHASE7_REPORT.md) for the full result and
+percentage. See [PHASE9_REPORT.md](PHASE9_REPORT.md) for the full result and
 reproduction commands.
 
 ---
@@ -90,9 +91,8 @@ Useful workflow for a migration attempt:
 1. `scute check program.py` first. This catches unsupported syntax/semantic
    issues without needing `clang`.
 2. `scute run program.py` on a validated target. macOS/arm64 is the primary
-   validated path; macOS/amd64 (Rosetta), Linux arm64/amd64 and Windows amd64
-   (PE, in CI) are exercised, while Windows arm64 PE execution is not yet
-   validated. To produce an executable for another target, use
+   validated path; macOS/amd64 (Rosetta), Linux arm64/amd64 and Windows
+   amd64/arm64 (PE, in CI) are exercised. To produce an executable for another target, use
    `scute build --target OS/ARCH` with clang and LLVM lld. See
    [NATIVE.md](NATIVE.md) and [RELEASES.md](RELEASES.md).
 3. Compare behavior against CPython 3.12 on the same inputs. The harness in
@@ -265,8 +265,8 @@ available name and gap. Highlights that commonly require code changes:
 - **Compilation model.** `scute build`/`compile`/`run` emit textual LLVM IR and
   invoke `clang` + the platform linker each time; expect a C-toolchain compile
   step per build. Optimised and unoptimised builds agree on all 77 fixtures and
-  20 corpus programs (see [PERFORMANCE.md](PERFORMANCE.md) and
-  [PHASE7_REPORT.md](PHASE7_REPORT.md)). `scute check` is pure Go and does not
+  50 corpus programs (see [PERFORMANCE.md](PERFORMANCE.md) and
+  [PHASE9_REPORT.md](PHASE9_REPORT.md)). `scute check` is pure Go and does not
   need the toolchain.
 - **Runtime speed.** The native backend compiles to machine code, but don't
   assume CPython-relative speedups: the assembly runtime helper layer, linear
@@ -301,9 +301,9 @@ available name and gap. Highlights that commonly require code changes:
 ## 7. Practical migration checklist
 
 1. **Confirm the target platform** is validated: macOS/arm64 is the primary
-   validated target; macOS/amd64 (Rosetta), Linux arm64/amd64 and Windows amd64
-   (PE, in CI) are executed; Windows arm64 PE execution is not validated yet.
-   Cross-target compilation is available with `--target OS/ARCH`.
+   validated target; macOS/amd64 (Rosetta), Linux arm64/amd64 and Windows
+   amd64/arm64 (PE, in CI) are executed. Cross-target compilation is available
+   with `--target OS/ARCH`.
 2. **Run `scute check` first** on each entry module and fix `SRC`/`LEX`/`PAR`/
    `SEM`/`IMP` diagnostics. Compilation is static across local imports, so
    fix the whole import graph.

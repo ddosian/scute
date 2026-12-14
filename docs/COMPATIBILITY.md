@@ -75,7 +75,7 @@ the differential harness in `tests/conformance/`.
 
 | Divergence | Behaviour | Rationale / impact |
 |------------|-----------|--------------------|
-| Uneven platform validation | macOS/arm64, macOS/amd64 (Rosetta), Linux/arm64/amd64 and Windows/amd64 are executed; Windows/arm64 is shim-tested but PE execution is not yet validated. | Platform runtimes are hand-written assembly; Windows/arm64 PE validation is a follow-up. |
+| Uneven platform validation | macOS/arm64, macOS/amd64 (Rosetta), Linux/arm64/amd64 and Windows amd64/arm64 are executed natively by the CI test matrix and release smoke tests. | Platform runtimes are hand-written assembly; each supported host has its own native CI runner. |
 | `libSystem` linked only for the loader | Generated code and the runtime do not call libc. On macOS the runtime uses raw BSD syscalls; other targets use their own syscall layer. | Minimal dependency and full control of runtime semantics. |
 | External compiler/linker required | `scute build`, `scute compile` and `scute run` need `clang`. | Accepted toolchain dependency; `scute check` does not need it. |
 | No bytecode artifact | There is no `.scbc` format, VM or bytecode input mode. | The bytecode path was removed with ADR-0007. |

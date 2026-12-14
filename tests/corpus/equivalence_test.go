@@ -19,9 +19,8 @@ import (
 // corpus twice — once with the default optimised pipeline and once with
 // optimisation disabled — and compares stdout, stderr and exit status.
 //
-// Coverage: every program listed in manifest.json (20 at Phase 7 close:
-// 12 passing programs, 4 regression programs originally recorded as defects but
-// now fixed, and 4 pinned expected-boundary failures). Expected failures must
+// Coverage: every program listed in manifest.json (50 at Phase 9: 46 passing
+// programs and 4 pinned expected-boundary failures). Expected failures must
 // keep showing their pinned exit/diagnostic contract under both builds, while
 // the optimised and unoptimised results must be byte-identical; the test never
 // requires a boundary program to exit 0.

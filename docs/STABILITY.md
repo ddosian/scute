@@ -19,9 +19,9 @@ internal implementation detail. The binding decision is
 - **Python source behaviour for the documented subset.** Behaviour for the
   Python 3.12 subset in [LANGUAGE_SUPPORT.md](LANGUAGE_SUPPORT.md) is measured
   against CPython 3.12 by the differential harness described in
-  [CONFORMANCE.md](CONFORMANCE.md). Current evidence is the Phase 7 close-out
-  in [PHASE7_REPORT.md](PHASE7_REPORT.md): 77/77 differential fixtures pass with
-  no skips, and the 20-program corpus has 16 exact CPython matches, 4 documented
+  [CONFORMANCE.md](CONFORMANCE.md). Current evidence is the Phase 9 report
+  in [PHASE9_REPORT.md](PHASE9_REPORT.md): 77/77 differential fixtures pass with
+  no skips, and the 50-program corpus has 46 exact CPython matches, 4 documented
   boundaries and 0 defects on the recorded host/toolchain. That is a measured
   property of those suites on the tested platform, not a compatibility
   percentage or a promise for every Python program.
@@ -38,8 +38,10 @@ internal implementation detail. The binding decision is
   does not need Scute, CPython or a runtime library at execution time. The
   target matrix and validation status are in [NATIVE.md](NATIVE.md) and
   [RELEASES.md](RELEASES.md). `build`/`compile --target OS/ARCH` can
-  cross-compile all six targets when clang and LLVM lld are available;
-  Windows/arm64 PE execution is not yet validated.
+  cross-compile all six targets when clang and LLVM lld are available. The CI
+  test matrix covers all six supported host targets, and the release workflow
+  smoke-tests every release artifact on its matching native runner before
+  publishing; no tagged release has been published yet.
 
 ## What may change without notice
 

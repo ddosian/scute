@@ -68,10 +68,10 @@ esac
 rm -rf "$out"
 mkdir -p "$out"
 
-# Platform matrix. Windows is built for evaluation only until PE execution is
-# validated; windows/arm64 is intentionally absent. Keep this list in sync with
-# the matrix table in docs/RELEASES.md.
-targets="darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64"
+# Platform matrix: all six supported native targets. The release workflow
+# smoke-tests each artifact on a matching native runner before publishing.
+# Keep this list in sync with the matrix table in docs/RELEASES.md.
+targets="darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64"
 
 ldflags="-s -w"
 ldflags="$ldflags -X github.com/ddosian/scute/internal/version.Version=$version"
@@ -114,7 +114,7 @@ fi
 		[ "$goos" = "windows" ] && ext=.exe
 		printf '  - %s/%s: scute_%s_%s_%s%s\n' "$goos" "$goarch" "$version" "$goos" "$goarch" "$ext"
 	done
-	printf 'notes: windows/amd64 is build-only; PE execution is not validated\n'
+	printf 'notes: all six target artifacts are smoke-tested on matching native runners by the release workflow before publishing\n'
 } >"$out/RELEASE.txt"
 
 # Print the embedded metadata for the host artifact when one was produced, so a

@@ -36,8 +36,8 @@ func TestLoadCheckedInManifest(t *testing.T) {
 	if problems := validateManifest(config); len(problems) > 0 {
 		t.Fatalf("checked-in manifest is invalid:\n  %s", strings.Join(problems, "\n  "))
 	}
-	if len(config.Programs) != 20 {
-		t.Errorf("checked-in manifest has %d programs, want 20", len(config.Programs))
+	if len(config.Programs) != 50 {
+		t.Errorf("checked-in manifest has %d programs, want 50", len(config.Programs))
 	}
 }
 

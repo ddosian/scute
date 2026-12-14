@@ -41,10 +41,10 @@ integrated behaviour, not by lines of code or aspirational documentation.
 
 The frontend and typed CFG IR exist: source loading and encoding validation,
 structured diagnostics, a complete Python 3.12 tokenizer, parser and AST,
-semantic analysis, and a verified IR. Phases 0–8 are complete. The native
+semantic analysis, and a verified IR. Phases 0–10 are complete. The native
 backend emits textual LLVM IR and links hand-written assembly runtimes for
-macOS/arm64, macOS/amd64 and Linux/arm64/amd64; Windows runtimes are implemented
-but PE execution is pending CI.
+macOS/arm64, macOS/amd64, Linux/arm64/amd64 and Windows/amd64/arm64; all six
+host targets are executed natively by the CI test matrix.
 
 Phase 7 (Python compatibility) closed the measured native subset: module code,
 containers and slicing, comprehensions and lazy generator expressions,
@@ -66,8 +66,10 @@ reuse with invalidation, opt-in pass tracing, local/temporary elimination,
 selective inlining of small non-raising direct functions, single-block loop
 rotation, CFG simplification/DCE, generated-IR fuzzing, corpus-wide
 optimised/unoptimised equivalence, and inline caches for attribute and
-dict-subscript lookup with epoch invalidation under monkey patching. Phase 9 is
-now the current milestone and remains production-readiness scaffolding only.
+dict-subscript lookup with epoch invalidation under monkey patching. Phase 9
+(production readiness) and Phase 10 (cross-compilation) are complete: measured
+corpus and support-claim auditing, six-host CI, reproducible six-target release
+builds and artifact smoke tests are in place (`docs/PHASE9_REPORT.md`).
 
 Not yet supported, and rejected with explicit errors where possible:
 `__traceback__` objects and source-line echo, custom `__await__`, a scheduler/

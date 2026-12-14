@@ -99,9 +99,130 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  smoke:
+    name: smoke (${{ matrix.target }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: linux/amd64
+          - runner: ubuntu-24.04-arm
+            target: linux/arm64
+          - runner: macos-latest
+            target: darwin/arm64
+          - runner: macos-15-intel
+            target: darwin/amd64
+          - runner: windows-latest
+            target: windows/amd64
+          - runner: windows-11-arm
+            target: windows/arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: dist
+
+      - name: Install clang (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+
+      - name: Install LLVM (Windows)
+        if: runner.os == 'Windows'
+        run: choco install llvm -y --no-progress
+
+      - name: Add LLVM to PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: echo "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+
+      - name: Smoke test artifact (Unix)
+        if: runner.os != 'Windows'
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${VERSION#v}"
+          target="${{ matrix.target }}"
+          artifact="dist/scute_${version}_${target%/*}_${target#*/}"
+          if [ ! -x "$artifact" ]; then
+            echo "missing executable artifact $artifact" >&2
+            exit 1
+          fi
+          commit="${GITHUB_SHA:0:12}"
+          metadata=$("$artifact" version)
+          printf '%s\n' "$metadata"
+          printf '%s\n' "$metadata" | grep -Fx "scute ${version}"
+          printf '%s\n' "$metadata" | grep -Fx "commit:  ${commit}"
+          if printf '%s\n' "$metadata" | grep -Fx "built:   unknown"; then
+            echo "artifact is missing build date metadata" >&2
+            exit 1
+          fi
+          "$artifact" check examples/hello.py
+          output=$("$artifact" run examples/hello.py)
+          if [ "$output" != "Hello, Scute!" ]; then
+            echo "unexpected run output: $output" >&2
+            exit 1
+          fi
+
+      - name: Smoke test artifact (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = $env:VERSION -replace '^v', ''
+          $parts = "${{ matrix.target }}".Split("/")
+          $artifact = "dist\scute_${version}_$($parts[0])_$($parts[1]).exe"
+          if (-not (Test-Path $artifact)) {
+            Write-Error "missing executable artifact $artifact"
+            exit 1
+          }
+          $commit = $env:GITHUB_SHA.Substring(0, 12)
+          $metadata = & $artifact version
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "scute version failed with exit code $LASTEXITCODE"
+            exit 1
+          }
+          $metadata | ForEach-Object { Write-Host $_ }
+          if (-not ($metadata -contains "scute $version")) {
+            Write-Error "version metadata is missing scute $version"
+            exit 1
+          }
+          if (-not ($metadata -contains "commit:  $commit")) {
+            Write-Error "version metadata is missing commit:  $commit"
+            exit 1
+          }
+          if ($metadata -contains "built:   unknown") {
+            Write-Error "artifact is missing build date metadata"
+            exit 1
+          }
+          & $artifact check examples/hello.py
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "scute check failed with exit code $LASTEXITCODE"
+            exit 1
+          }
+          $output = & $artifact run examples/hello.py
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "scute run failed with exit code $LASTEXITCODE"
+            exit 1
+          }
+          if (($output -join "`n") -ne "Hello, Scute!") {
+            Write-Error "unexpected run output: $output"
+            exit 1
+          }
+
   publish:
     name: publish GitHub release
-    needs: build
+    needs: smoke
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -129,15 +250,18 @@ jobs:
 
           | Artifact | Status |
           |----------|--------|
-          | `darwin_arm64` | Validated target (local and CI) |
-          | `darwin_amd64` | Executed under Rosetta; CI runner is `macos-15-intel` |
-          | `linux_amd64` | Runtime executed; CI test job runs on `ubuntu-latest` |
-          | `linux_arm64` | Runtime executed in a Linux container; not in CI |
-          | `windows_amd64` | Build only: PE linking and execution are **not** validated |
+          | `darwin_arm64` | Smoke-tested on `macos-latest` by this workflow |
+          | `darwin_amd64` | Smoke-tested on `macos-15-intel` by this workflow |
+          | `linux_amd64` | Smoke-tested on `ubuntu-latest` by this workflow |
+          | `linux_arm64` | Smoke-tested on `ubuntu-24.04-arm` by this workflow |
+          | `windows_amd64` | Smoke-tested on `windows-latest` by this workflow |
+          | `windows_arm64` | Smoke-tested on `windows-11-arm` by this workflow |
 
-          The Windows binary is published for evaluation. Do not assume that
-          `scute build`, `scute compile` or `scute run` work on Windows until a
-          release notes entry says they are validated.
+          Smoke testing runs `scute version`, `scute check examples/hello.py` and
+          `scute run examples/hello.py` on the matching native runner for every
+          artifact before this release is published. It is not a broad
+          compatibility claim; see docs/LANGUAGE_SUPPORT.md for the tested
+          language subset.
 
           Verify downloads with `sha256sum -c SHA256SUMS` (or
           `shasum -a 256 -c SHA256SUMS` on macOS).

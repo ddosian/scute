@@ -16,43 +16,46 @@ interpreter, a VM or a C runtime.
 
 ## Status
 
-**Phases 0–8 complete. Phase 9 (production readiness) is the current
-milestone and is still scaffolding.** Scute builds a native backend that emits
-textual LLVM IR and links a per-target assembly runtime with `clang`. The
-bytecode backend, `.scbc` format, bytecode VM, IR reference executor and Go
-runtime were deleted. Bytecode is not part of the compiler or the product.
+**Phases 0–10 complete.** Scute builds a native backend that emits textual
+LLVM IR and links a per-target assembly runtime with `clang`. The bytecode
+backend, `.scbc` format, bytecode VM, IR reference executor and Go runtime were
+deleted. Bytecode is not part of the compiler or the product.
 
 Phase 8 added the deterministic IR optimiser (constant folding for big integers,
 full string literals and exact float/mixed operations; constant propagation;
 analysis reuse; local/temporary elimination; selective inlining; loop rotation;
 DCE/CFG simplification; opt-in pass tracing; generated-IR fuzzing) and inline
 caches for attribute and dict-subscript lookups with epoch invalidation under
-monkey patching. Production-readiness scaffolding exists: reproducible
-conformance reports, a tag-driven release procedure, issue templates and
-versioned benchmark snapshots with comparison tooling. None of the Phase 9
-acceptance criteria are met, and there are no tagged releases yet.
-Cross-compilation support (`--target OS/ARCH`, Phase 10) emits all six native
-targets from any supported host using clang and LLVM lld.
+monkey patching. Phase 9 added production readiness: reproducible conformance
+and corpus reports, automated support-claim auditing, full-pipeline fuzzing and
+security review, machine-readable diagnostics, versioned benchmark snapshots,
+clean-checkout bootstrap verification, and a six-target reproducible release
+workflow with per-runner artifact smoke tests. Cross-compilation support
+(`--target OS/ARCH`, Phase 10) emits all six native targets from any supported
+host using clang and LLVM lld. No tagged release has been published yet.
 
 Phase 7 closed the compatibility milestone for the measured native subset:
 classes, inheritance and metaclasses; descriptors/properties/slots;
 exceptions with `try`/`except`/`finally`, chaining, groups and CPython-shaped
 tracebacks; generators and generator expressions; single-shot coroutines and
 async iteration; `match`; decorators; imports, packages and pinned pure-Python
-stdlib batches; big integers and exact numeric semantics. The final evidence is
-the 77/77 differential fixture suite, the 20-program real-world corpus in
-`tests/corpus/` (16 exact matches, 4 documented boundaries, 0 defects) and
+stdlib batches; big integers and exact numeric semantics. The final fixture
+evidence is the 77/77 differential suite; the real-world corpus in
+`tests/corpus/` now has 50 deterministic programs (46 exact CPython matches, 4
+documented boundaries, 0 defects) documented in
+[docs/PHASE9_REPORT.md](docs/PHASE9_REPORT.md), with the Phase 7 close-out in
 [docs/PHASE7_REPORT.md](docs/PHASE7_REPORT.md). macOS/arm64, macOS/amd64
-(Rosetta), Linux/arm64/amd64 and Windows amd64 (PE, in the Windows CI test
-job) are executed targets; the Windows arm64 runtime is implemented but not yet
-executed in CI. Compatibility is a measured property of the tested subset, not
-a claim about Python as a whole.
+(Rosetta), Linux/arm64/amd64 and Windows amd64/arm64 (PE) are executed targets
+in the six-runner CI test matrix; the release workflow smoke-tests each of the
+six target artifacts on its matching runner before publishing, and no tagged
+release has been published yet. Compatibility is a measured property of the
+tested subset, not a claim about Python as a whole.
 
 The earlier C prototype files were removed. Generated code is textual LLVM IR;
 the runtime is hand-written assembly with raw syscalls and no libc calls.
-macOS/arm64, macOS/amd64 (Rosetta), Linux/arm64/amd64 and Windows amd64 are
-executed targets. The Windows arm64 runtime is implemented and shim-tested, but
-its PE artifacts are not executed in CI.
+macOS/arm64, macOS/amd64 (Rosetta), Linux/arm64/amd64 and Windows amd64/arm64
+are executed targets in the six-runner CI test matrix, and the release workflow
+smoke-tests the matching release artifact on each runner before publishing.
 
 What exists today:
 
@@ -68,11 +71,11 @@ What exists today:
 | Native code generation (textual LLVM IR + `clang`) | Working; Phase 7 compatibility surface and Phase 8 optimiser integrated |
 | Deterministic IR optimiser | Working, tested: folding, analysis reuse, local/temporary elimination, selective inlining, loop rotation, CFG simplification/DCE, pass tracing and equivalence/fuzz tests |
 | Inline caches | Working, tested for attribute reads and dict subscripts with epoch invalidation under monkey patching |
-| Assembly runtime and native ABI | macOS/arm64, macOS/amd64 and Linux/arm64/amd64 executed; Windows shim-tested |
+| Assembly runtime and native ABI | All six supported targets executed in the CI test matrix; the release workflow smoke-tests each target artifact on its matching runner |
 | CLI (`check`, `build`, `compile`, `run`, `version`, `help`) | Working; `build`/`compile` produce native executables, `run` builds and executes, `check` needs no toolchain |
 | Cross-compilation | `build`/`compile --target OS/ARCH` emits all six supported targets from any supported host with clang + LLVM lld |
 | Native differential subset | all 77 fixtures match CPython 3.12; none are skipped |
-| Real-world corpus | 20 deterministic programs: 16 exact CPython matches, 4 documented boundaries, 0 defects; see [docs/PHASE7_REPORT.md](docs/PHASE7_REPORT.md) |
+| Real-world corpus | 50 deterministic programs: 46 exact CPython matches, 4 documented boundaries, 0 defects; see [docs/PHASE9_REPORT.md](docs/PHASE9_REPORT.md) |
 | Multi-module compilation and imports | Local modules, packages, relative imports and a pinned stdlib subset compile into the artifact |
 | Memory management | Not implemented; the bootstrap runtime does not reclaim |
 | Bytecode backend, `.scbc` format, VM, IR executor, Go runtime, C runtime | Removed with the native-target decision |
@@ -99,19 +102,19 @@ hidden.
 
 ### Remaining capabilities
 
-Phase 9 (production readiness) is the active milestone. The following do not
-yet exist or are not yet complete and are tracked in [ROADMAP.md](ROADMAP.md):
+Phases 0–10 are complete for the measured scope. The following remain outside
+the supported surface or await the first release tag and are tracked in
+[ROADMAP.md](ROADMAP.md):
 
 - A memory-management strategy for the assembly runtime and documented lifetime
   semantics.
 - A scheduler/event loop, custom `__await__`, and file I/O or standard-library
   modules outside the documented subset.
-- Cross-platform validation across the full target matrix: Windows amd64 PE
-  execution runs in the CI test job, while Windows arm64 execution and release
-  artifacts remain unverified.
-- A larger published conformance programme and expanded real-world corpus
-  beyond the current 77-fixture / 20-program seed.
-- Reproducible tagged releases, prebuilt binaries and verified checksums.
+- The first tagged release: the release workflow builds and smoke-tests all six
+  artifacts before publishing, but no tag has been pushed and checksums are
+  unsigned.
+- Further conformance and real-world corpus growth beyond the 77-fixture /
+  50-program measured suites.
 
 ---
 
@@ -158,13 +161,17 @@ Or install into your Go bin directory:
 make install
 ```
 
-The compiler itself is pure Go. Producing or running a program requires a
-working `clang` and platform linker; cross-target builds additionally require
-the LLVM lld linkers (`ld.lld`, `ld64.lld`, `lld-link`) on `PATH`. macOS/arm64
-is currently validated as the primary host target, and Windows PE execution is
-validated by the Windows CI test job; see [docs/NATIVE.md](docs/NATIVE.md) for
-the target matrix. `scute check` does not need the toolchain. CPython is only
-needed for the conformance tests, not to use Scute.
+Once a version is tagged, `go install github.com/ddosian/scute/cmd/scute@v<version>`
+also works; without linker flags, `scute version` derives the version and
+available VCS metadata from Go build info. The compiler itself is pure Go.
+Producing or running a program requires a working `clang` and platform linker;
+cross-target builds additionally require the LLVM lld linkers (`ld.lld`,
+`ld64.lld`, `lld-link`) on `PATH`. macOS/arm64 is the primary local development
+target; the CI test matrix covers all six supported host targets and the
+release workflow smoke-tests each target artifact on its matching runner before
+publishing. See [docs/NATIVE.md](docs/NATIVE.md) for the target matrix.
+`scute check` does not need the toolchain. CPython is only needed for the
+conformance tests, not to use Scute.
 
 ---
 
@@ -272,8 +279,9 @@ measurements.
   [docs/PHASE7_REPORT.md](docs/PHASE7_REPORT.md).
 - **Local reports** — `SCUTE_PYTHON=python3.12 scripts/publish-reports.sh -out reports`
   writes `reports/conformance-report.md` and `reports/corpus-report.md` (the
-  20-program corpus summary). Both are deterministic for a given commit and
-  toolchain; see [scripts/README.md](scripts/README.md).
+  50-program corpus summary). Both are deterministic for a given commit and
+  toolchain; see [scripts/README.md](scripts/README.md). The measured Phase 9
+  evidence is summarised in [docs/PHASE9_REPORT.md](docs/PHASE9_REPORT.md).
 - **Performance snapshots** — the checked-in baseline is
   [benchmarks/snapshots/baseline.json](benchmarks/snapshots/baseline.json).
   `scripts/bench-snapshot.sh record` and `compare` provide versioned recording

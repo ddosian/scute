@@ -457,8 +457,8 @@ backend error.
 
 **Package:** the per-target assembly runtime under `internal/native/runtime/`,
 assembled and linked into each executable. macOS/arm64 and macOS/amd64,
-Linux/arm64/amd64 and Windows/amd64 are executed; Windows/arm64 is
-behavior-tested through shims but its PE execution is not yet validated.
+Linux/arm64/amd64 and Windows/amd64/arm64 are executed natively by the CI test
+matrix.
 
 Input: a native executable, program arguments and standard streams.
 

@@ -111,8 +111,7 @@ C3 MRO/`super()`, introspection, operator overloading, exceptions with chaining/
 groups/tracebacks, `with`, `match`, generators and async iteration, local
 modules/packages, big integers/exact numerics and the pinned native and
 pure-Python standard-library subsets. macOS/arm64, macOS/amd64 (Rosetta),
-Linux/arm64/amd64 and Windows/amd64 (PE, in CI) are executed targets; Windows
-arm64 execution is not yet validated.
+Linux/arm64/amd64 and Windows/amd64/arm64 (PE, in CI) are executed targets.
 `docs/NATIVE.md` documents the contract; `docs/PHASE7_REPORT.md` and
 `docs/PERFORMANCE.md` record the measured surface and performance. Unsupported
 constructs fail explicitly.
@@ -450,8 +449,8 @@ during implementation:
 - `id()` values are runtime handles, not CPython addresses;
 - no CPython C-extension ABI;
 - standard library coverage is a compiled subset, not the full CPython library;
-- native executables are executed on macOS/arm64, macOS/amd64, Linux/arm64/amd64
-  and Windows/amd64; Windows/arm64 execution is not yet validated.
+- native executables are executed on macOS/arm64, macOS/amd64, Linux/arm64/amd64,
+  Windows/amd64 and Windows/arm64; all six host targets are exercised by CI.
 
 None of these are implemented yet. They are listed so that no future
 implementation accidentally claims otherwise.

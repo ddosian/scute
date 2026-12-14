@@ -52,6 +52,128 @@
       "multi_file": true
     },
     {
+      "name": "markdown_table",
+      "category": "text processing"
+    },
+    {
+      "name": "ini_parser",
+      "category": "text processing"
+    },
+    {
+      "name": "text_diff",
+      "category": "text processing"
+    },
+    {
+      "name": "priority_queue",
+      "category": "data structures and algorithms"
+    },
+    {
+      "name": "maze_bfs",
+      "category": "data structures and algorithms"
+    },
+    {
+      "name": "rpn_calculator",
+      "category": "data structures and algorithms"
+    },
+    {
+      "name": "binary_search_tree",
+      "category": "data structures and algorithms"
+    },
+    {
+      "name": "mro_mixins",
+      "category": "classes and inheritance"
+    },
+    {
+      "name": "descriptor_validation",
+      "category": "descriptors, properties and slots"
+    },
+    {
+      "name": "operator_rationals",
+      "category": "operator overloading"
+    },
+    {
+      "name": "metaclass_registry",
+      "category": "metaclasses and introspection"
+    },
+    {
+      "name": "resource_guard",
+      "category": "exceptions and context managers"
+    },
+    {
+      "name": "exception_groups",
+      "category": "exceptions and exception groups"
+    },
+    {
+      "name": "stream_merge",
+      "category": "generators and iterators"
+    },
+    {
+      "name": "tree_walk",
+      "category": "generators and iterators"
+    },
+    {
+      "name": "decorator_registry",
+      "category": "decorators and closures"
+    },
+    {
+      "name": "matrix_comprehensions",
+      "category": "comprehensions"
+    },
+    {
+      "name": "expression_parser",
+      "category": "match statements"
+    },
+    {
+      "name": "bigint_math",
+      "category": "numeric and big-integer math"
+    },
+    {
+      "name": "statistics_report",
+      "category": "numeric and float math"
+    },
+    {
+      "name": "json_todo",
+      "category": "standard library (json)"
+    },
+    {
+      "name": "regex_validate",
+      "category": "standard library (re)"
+    },
+    {
+      "name": "pathlib_assets",
+      "category": "standard library (pathlib)"
+    },
+    {
+      "name": "collections_events",
+      "category": "standard library (collections, itertools)"
+    },
+    {
+      "name": "dataclasses_orders",
+      "category": "standard library (dataclasses, functools)"
+    },
+    {
+      "name": "string_codec",
+      "category": "string methods and f-strings"
+    },
+    {
+      "name": "geometry_package",
+      "category": "imports and packages",
+      "multi_file": true
+    },
+    {
+      "name": "expense_package",
+      "category": "imports and packages",
+      "multi_file": true
+    },
+    {
+      "name": "async_batch",
+      "category": "async and coroutines"
+    },
+    {
+      "name": "async_tasks",
+      "category": "async and coroutines"
+    },
+    {
       "name": "boundary_format_spec",
       "category": "boundary: f-string format specs",
       "expected_failure": {

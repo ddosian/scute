@@ -18,9 +18,9 @@ Everything needed to build, test and change Scute.
 
 Scute itself is pure Go. `scute check` needs no native toolchain. Building or
 running a program requires `clang`; cross-target builds also need LLVM lld.
-macOS/arm64, macOS/amd64, Linux arm64/amd64 and Windows amd64 are executed;
-Windows arm64 PE execution is not yet validated. CPython is a test oracle, not
-part of the product.
+macOS/arm64, macOS/amd64, Linux arm64/amd64 and Windows amd64/arm64 are
+executed natively by the CI test matrix. CPython is a test oracle, not part of
+the product.
 
 ---
 
@@ -52,18 +52,21 @@ internal/ast/       syntax tree nodes, Walk and deterministic dump
 internal/parser/    recursive-descent parser and AST builder
 internal/semantic/  scopes, symbol tables, bindings and validation
 internal/ir/        typed CFG IR, dumper and verifier
+internal/optimizer/ deterministic IR optimizer passes and fuzz targets
 internal/native/    textual LLVM IR emitter and clang invocation
-internal/native/runtime/  per-target hand-written assembly runtimes (darwin_arm64.s)
+internal/native/runtime/  per-target hand-written assembly runtimes
 pkg/diagnostics/    structured diagnostics, bags, rendering
 tests/integration/  builds the binary and exercises it as a user would
 tests/conformance/  differential harness against CPython
+tests/corpus/       real-world corpus programs and differential runner
 tests/fixtures/     Python programs + exact CPython stdout goldens
+scripts/            report, release, benchmark and audit tooling
 docs/               architecture, pipeline, language support, ADRs, research
 ```
 
-The optimizer is still a planned package; it is described in
-[docs/COMPILER_PIPELINE.md](COMPILER_PIPELINE.md) and is created when Phase 8
-starts. The native backend is documented in [docs/NATIVE.md](NATIVE.md).
+The optimizer and pipeline are described in
+[docs/COMPILER_PIPELINE.md](COMPILER_PIPELINE.md); the native backend and
+runtime ABI are documented in [docs/NATIVE.md](docs/NATIVE.md).
 
 ---
 
@@ -147,9 +150,11 @@ silently ignored. The tokenizer differential suite
 and in-memory layout cases; the parser and semantic acceptance corpora
 (`parser_differential_test.go`, `semantic_differential_test.go`) compare Scute
 with CPython, and the 3.12 standard library is parsed, analysed, lowered and
-verified as a broad accept-only corpus. The execution differential runs
-`tests/fixtures/semantics/native_basics.py` against CPython 3.12; other fixtures
-are skipped with their explicit unsupported backend diagnostic.
+verified as a broad accept-only corpus. The execution differential runs every
+fixture in `tests/fixtures/` against CPython 3.12; a fixture is skipped only
+when the backend reports an explicit unsupported-construct diagnostic. The
+real-world corpus in `tests/corpus/` is run with
+`SCUTE_PYTHON=python3.12 go test ./tests/corpus -run TestRealWorldCorpus -v -count=1`.
 
 Regenerate goldens only when you intend to change the reference output:
 
@@ -167,15 +172,31 @@ Rules for fixtures:
 
 ### Fuzzing
 
-The lexer, parser and semantic analyser have fuzz targets:
+Fuzz targets cover the lexer, parser, semantic analysis, optimizer, full
+pipeline/LLVM emission, import resolution, IR verifier and diagnostics
+rendering (see [docs/SECURITY.md](SECURITY.md)):
 
 ```sh
 go test ./internal/lexer -run=^$ -fuzz=FuzzLex -fuzztime=60s
 go test ./internal/parser -run=^$ -fuzz=FuzzParse -fuzztime=60s
 go test ./internal/semantic -run=^$ -fuzz=FuzzAnalyze -fuzztime=60s
+go test ./internal/optimizer -run=^$ -fuzz=FuzzOptimizer -fuzztime=60s
+go test ./internal/compiler -run=^$ -fuzz=FuzzPipeline -fuzztime=60s
+go test ./internal/ir -run=^$ -fuzz=FuzzVerify -fuzztime=60s
 ```
 
 Fuzz targets must assert no panic, no unbounded loop, and forward progress.
+
+### Support-claim audit
+
+`docs/LANGUAGE_SUPPORT.md` is checked mechanically:
+
+```sh
+scripts/check-support-claims.sh
+```
+
+Every row in the native backend status table marked supported must cite
+existing tests or fixtures as evidence. CI runs the audit on every change.
 
 ### What to test
 
@@ -220,12 +241,16 @@ Codes are stable. Renaming one is a user-facing change.
 `.github/workflows/ci.yml` runs on pushes to `main`, pull requests and manual
 dispatch:
 
-- **test** job on Ubuntu, macOS and Windows: gofmt check, `go vet`,
-  `go test -count=1 ./...`, `go build ./...`; native execution tests run only
-  where a matching runtime and `clang` are available (macOS/arm64);
-- **conformance** job on macOS/arm64 with CPython 3.12 for native execution, plus
-  parser/lexer/semantic differentials that can run anywhere. It is informational
-  while the native subset is small.
+- **test** job on all six host targets (`ubuntu-latest`, `ubuntu-24.04-arm`,
+  `macos-latest`, `macos-15-intel`, `windows-latest`, `windows-11-arm`):
+  gofmt check, shell syntax, support-claim audit, `go vet`,
+  `go test -count=1 ./...`, race detector on Linux and `go build ./...`;
+- **conformance** job on Linux with CPython 3.12: generates and publishes the
+  deterministic conformance and corpus reports and uploads artifacts;
+- **bootstrap** job: builds and runs `make check` from a clean checkout using
+  only the documented commands;
+- **release-readiness** job: builds the release artifact matrix twice and
+  requires identical checksums.
 
 CI must stay green on `main`. If a job is flaky, fix or remove the flake; do
 not retry until green.
@@ -238,8 +263,9 @@ not retry until green.
   in-process; add a focused test instead of a shell loop.
 - Rendered diagnostics: write a temporary Go test using `diagnostics.Render`,
   or pipe a broken file into `scute check -`.
-- Compiler pipeline: the driver returns `UnimplementedError` with the stage and
-  roadmap milestone, which tells you where wiring stops.
+- Compiler pipeline: lower invalid IR or unsupported constructs fail with the
+  stage-specific error or `native: ... not supported yet`; add a focused test in
+  `internal/compiler` for wiring issues.
 - Build metadata: `make build VERSION=0.1.0-dev` overrides link-time values.
 - Race detector: conformance and integration tests should also pass with
   `-race` once they exercise concurrent code.

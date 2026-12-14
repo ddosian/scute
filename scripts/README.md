@@ -32,6 +32,29 @@ scripts/conformance-report.sh -python python3.12
 
 CI runs this script and uploads the report as the `conformance-report` artifact.
 
+## `check-support-claims.sh`
+
+Audits the Native backend status table in `docs/LANGUAGE_SUPPORT.md` so every
+`Tested` or `Fully supported` row cites evidence that exists in the repository.
+
+```sh
+scripts/check-support-claims.sh
+scripts/check-support-claims.sh -doc docs/LANGUAGE_SUPPORT.md
+```
+
+- Parses the Markdown table deterministically, including escaped pipes and
+  variable column widths.
+- Evidence cells list comma-separated, backticked repository-relative paths,
+  globs (which must match at least one regular file), or `*_test.go::TestName`
+  references naming an existing `Test...`/`Fuzz...` function.
+- Missing or malformed evidence, unknown statuses, missing paths and missing
+  test functions exit 1 with line-specific diagnostics.
+- Implementation: `scripts/support-audit/main.go` (`go run`). See the
+  "Support-claim audit" section of
+  [docs/LANGUAGE_SUPPORT.md](../docs/LANGUAGE_SUPPORT.md).
+
+CI runs this script.
+
 ## `bench-report.sh`
 
 Renders existing Go benchmark output as a Markdown table.
@@ -112,7 +135,9 @@ scripts/release-build.sh 0.1.0 dist
   `RELEASE.txt`.
 - Building twice into different directories must produce identical checksums;
   the release workflow enforces this before publishing.
-- Builds `windows/amd64` for evaluation only; PE execution is not validated.
+- Builds all six supported target artifacts, including `windows/amd64` and
+  `windows/arm64`; the release workflow smoke-tests each artifact on a matching
+  native runner before publishing.
 - See [docs/RELEASES.md](../docs/RELEASES.md) for the release procedure.
 
 ---

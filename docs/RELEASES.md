@@ -22,7 +22,9 @@ Scute uses [Semantic Versioning](https://semver.org/) with the pre-1.0 caveat:
 - Tags are never moved or force-updated. A bad release is superseded by a new
   patch release and the old one is marked as such.
 - The embedded metadata is `Version`, `Commit` and `BuildDate`, printed by
-  `scute version`.
+  `scute version`. Release builds set all three with `-X` linker flags;
+  metadata-free builds fall back to Go build info and then to the development
+  defaults (see [`go install`](#6-go-install)).
 
 ---
 
@@ -34,22 +36,20 @@ requirement does not apply to `scute check`.
 
 | GOOS / GOARCH | Artifact | Validation status |
 |---------------|----------|-------------------|
-| `darwin/arm64` | `scute_<version>_darwin_arm64` | Validated target: linked and executed locally and on the macOS CI runner |
-| `darwin/amd64` | `scute_<version>_darwin_amd64` | Linked and executed under Rosetta locally; exercised by the `macos-15-intel` CI runner |
-| `linux/amd64` | `scute_<version>_linux_amd64` | Runtime executed in a Linux container; exercised by the `ubuntu-latest` CI test job |
-| `linux/arm64` | `scute_<version>_linux_arm64` | Runtime executed in a Linux container; no CI runner |
-| `windows/amd64` | `scute_<version>_windows_amd64.exe` | Windows CI test job links and executes PE; release artifacts not yet smoke-tested |
-| `windows/arm64` | not published | Runtime exists but no artifact is shipped until PE execution is validated |
+| `darwin/arm64` | `scute_<version>_darwin_arm64` | Locally validated target; CI test job and release smoke job run on `macos-latest` |
+| `darwin/amd64` | `scute_<version>_darwin_amd64` | Linked and executed under Rosetta locally; CI test job and release smoke job run on `macos-15-intel` |
+| `linux/amd64` | `scute_<version>_linux_amd64` | Runtime executed in a Linux container; CI test job and release smoke job run on `ubuntu-latest` |
+| `linux/arm64` | `scute_<version>_linux_arm64` | Runtime executed in a Linux container; CI test job and release smoke job run on `ubuntu-24.04-arm` |
+| `windows/amd64` | `scute_<version>_windows_amd64.exe` | PE linked and executed by the CI test job; release smoke job runs on `windows-latest` |
+| `windows/arm64` | `scute_<version>_windows_arm64.exe` | PE linked and executed by the CI test job; release smoke job runs on `windows-11-arm` |
 
-Only macOS/arm64 is the locally validated development target. Linux/arm64 is
-not exercised by a CI runner; Windows arm64 is not executed in CI, and the
-release workflow has not yet smoke-tested a Windows release artifact.
-
-The Windows rows are deliberately cautious. Windows/amd64 PE linking and
-execution pass the Windows CI test job, but the release workflow does not yet
-run that smoke test and Windows/arm64 execution is unvalidated. Until release
-artifacts are verified, Windows builds are published for evaluation only and no
-release note may claim that Windows releases are validated.
+Only macOS/arm64 is the locally validated development target. The CI test
+matrix covers all six supported host targets, and the release workflow's
+`smoke` job downloads every built artifact and runs it on the matching runner:
+it asserts the `version` output contains the tag version and commit, runs
+`scute check examples/hello.py`, and checks that `scute run examples/hello.py`
+prints `Hello, Scute!`. No tagged release has been published yet, so this table
+records the configured validation path rather than a completed release.
 
 The matrix is implemented in `scripts/release-build.sh`. Keep this table and the
 script's `targets` list in sync.
@@ -58,8 +58,8 @@ The compiled `scute` binary can also cross-compile Python programs for all six
 native targets from any supported host with `scute build --target OS/ARCH` or
 `scute compile --target OS/ARCH`. Cross-target builds need clang and the LLVM
 lld linkers (`ld.lld`, `ld64.lld`, `lld-link`) on `PATH`, but no target SDK.
-That capability is independent of the release-artifact validation table above;
-it does not upgrade unvalidated target claims.
+All six native targets are also release artifacts; artifact smoke tests cover
+the compiler binary itself, not every cross-target program combination.
 
 ---
 
@@ -140,13 +140,14 @@ responsible for the review that precedes the tag.
    scripts/release-build.sh <version> dist
    (cd dist && sha256sum -c SHA256SUMS)
    ```
-   On a validated host, also check:
+   For the host target, also check:
    ```sh
    dist/scute_<version>_<goos>_<goarch> version
    dist/scute_<version>_<goos>_<goarch> check examples/hello.py
    dist/scute_<version>_<goos>_<goarch> run examples/hello.py
    ```
-   `run` needs `clang`; do not run the smoke test for an unvalidated platform.
+   `run` needs `clang`. The release workflow repeats these checks for every
+   artifact on all six matching native runners before publishing.
 7. Commit the changelog and documentation updates.
 8. Create an annotated tag on the reviewed commit:
    ```sh
@@ -159,10 +160,16 @@ responsible for the review that precedes the tag.
 The tag triggers:
 
 1. `verify`: `make check`, the race detector and the differential tests.
-2. `build`: artifacts, checksums, checksum verification, and a second build
-   whose checksums must match.
-3. `publish`: `gh release create` with the artifacts, `SHA256SUMS`,
-   `RELEASE.txt` and notes that state the platform caveats.
+2. `build`: artifacts for all six targets, checksums, checksum verification, and
+   a second build whose checksums and `RELEASE.txt` must match.
+3. `smoke`: a six-runner matrix that downloads the artifacts and, for the
+   matching host artifact, checks the tag version and commit metadata, runs
+   `scute check examples/hello.py`, and verifies `scute run examples/hello.py`
+   prints `Hello, Scute!`. The job installs `clang` (apt on Linux, system clang
+   on macOS, LLVM via Chocolatey on Windows).
+4. `publish`: `gh release create` with the artifacts, `SHA256SUMS`,
+   `RELEASE.txt` and notes that state the smoke-tested platform status. It
+   depends on `smoke`, so nothing is published unless every target passes.
 
 If any step fails, no release is published. Fix the problem on `main` and tag a
 new patch version; do not retag or force-push.
@@ -195,18 +202,32 @@ go install github.com/ddosian/scute/cmd/scute@v<version>
 ```
 
 This installs the compiler only; it does not install `clang` or a C toolchain.
-`go install` binaries do not carry the linker-set version metadata, so
-`scute version` reports the development defaults. Use the release artifacts when
-the exact build metadata matters.
+`go install` does not pass Scute's `-X` linker flags, so `scute version` uses
+the fallback in `internal/version`: `Version` comes from Go build info
+(`Main.Version`, with a leading `v` stripped; empty or `(devel)` is ignored),
+`Commit` comes from `vcs.revision` shortened to 12 characters, and `BuildDate`
+comes from `vcs.time` when Go embeds them. A tagged `module@version` install
+normally carries the version but not VCS settings, so `Commit` and `BuildDate`
+remain `none` and `unknown`. Local VCS-stamped builds (`go build`,
+`go install ./...`) remain development builds: Go may synthesize a VCS version
+or pseudo-version in build info, which is ignored for `Version`; VCS stamps are
+still used for `Commit` and `BuildDate` when present, and with no metadata at
+all the defaults are `0.0.0-dev`, `none` and `unknown`. Link-time `-X` values
+always take precedence. Use the release artifacts when exact metadata and the
+smoke-tested binary matter.
 
 ---
 
 ## 7. Known gaps
 
-- No release has been produced or verified end to end.
-- Windows/arm64 PE execution and Windows release artifacts are unvalidated, so
-  no broad Windows release support claim is made.
+- No release has been produced or verified end to end; the six-runner release
+  smoke workflow is configured but has not yet run for a published tag.
 - Checksums are not signed.
-- `go install` does not reproduce the release metadata.
+- `go install` derives `Version` from Go build info when tagged, but module
+  installs generally lack VCS commit/build-date metadata and do not produce the
+  reproducible, smoke-tested release artifact bytes.
+- Local `go build`/`go install ./...` builds keep the development `Version`
+  even when Go synthesizes a VCS-derived version for the main module; use
+  `make build` or `-X` linker flags for explicit metadata.
 - There is no automatic update or package-manager distribution (Homebrew,
   Scoop, apt, OCI image).

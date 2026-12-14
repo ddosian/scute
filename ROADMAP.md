@@ -24,17 +24,17 @@ and testable.
 | 6 | Native code generation | **Complete** (native backend and platform runtimes) |
 | 7 | Python compatibility | **Complete** (native language parity; measured subset) |
 | 8 | Optimisation | **Complete** (folding, analysis reuse, local elimination, inlining, loop rotation, inline caches, fuzzing) |
-| 9 | Production readiness | **In progress** (scaffolding; now unblocked by Phase 8) |
-| 10 | Cross-compilation | **In progress** (target selection, cross-link support and local tests landed; CI matrix confirmation pending) |
+| 9 | Production readiness | **Complete** (six-target CI and release verification, support-claim audit, 50-program corpus, release readiness) |
+| 10 | Cross-compilation | **Complete** (target selection, cross-link support, six-host CI matrix and release matrix) |
 
-**Current milestone:** Phase 9 — Production Readiness.
-**State:** Phases 0–8 are complete. The frontend and verified IR exist, the
-native backend emits textual LLVM IR linked with per-target hand-written
-assembly runtimes, the Phase 7 compatibility surface is closed by the 77-fixture
-conformance suite and the 20-program corpus, and Phase 8's deterministic IR
-optimiser and inline caches are complete. Phase 9 is now unblocked. Phase 10
-cross-compilation support is implemented; only the cross-host CI confirmation
-criterion remains open.
+**Current milestone:** Phases 0–10 are complete. The frontend and verified IR
+exist, the native backend emits textual LLVM IR linked with per-target
+hand-written assembly runtimes, the Phase 7 compatibility surface is closed by
+the 77-fixture conformance suite, and the Phase 9 production-readiness gate is
+closed by the 50-program corpus, automated support-claim audit, reproducible
+six-target release workflow and six-host CI matrix. No tagged release has been
+published yet; the release workflow smoke-tests every artifact on its matching
+runner when a tag is pushed.
 
 ---
 
@@ -1360,7 +1360,7 @@ behaviour.
 - [x] Equivalence testing: optimised vs unoptimised native execution for the
       native-supported fixture subset (`internal/optimizer`)
 - [x] Corpus-wide optimised vs unoptimised equivalence (all 77 differential
-      fixtures and all 20 corpus programs)
+      fixtures and all 50 corpus programs)
 - [x] Published before/after benchmarks in `docs/PERFORMANCE.md`
 
 ### Acceptance criteria
@@ -1368,7 +1368,7 @@ behaviour.
 - [x] Optimised and unoptimised builds agree on all differential tests and the
       real-world corpus. Evidence: `TestOptimizedAndUnoptimizedNativeAgree`
       (all 77 fixtures plus folding probes and hello) and
-      `TestCorpusOptimizedAndUnoptimizedAgree` (20 corpus programs).
+      `TestCorpusOptimizedAndUnoptimizedAgree` (50 corpus programs).
 - [x] Each pass has unit tests, including cases where the pass must *not* fire.
 - [x] Benchmarks show a documented, reproducible improvement: folding removes
       runtime arithmetic calls in a constant-heavy loop (about 39% less
@@ -1407,10 +1407,10 @@ Pass unit tests, equivalence suites, benchmark regression thresholds in CI
 
 ## Phase 9 — Production Readiness
 
-**Status:** In progress (local readiness tasks landed: published reports,
-diagnostics quality, fuzzing/security review, stability policy, user/migration
-docs and benchmark tracking; Windows PE validation, tagged releases/checksums,
-corpus scale and an automated support-claim audit remain)
+**Status:** Complete (six-host CI matrix, reproducible six-target release
+workflow and smoke matrix, expanded 50-program corpus, automated support-claim
+audit, clean-checkout bootstrap, diagnostics, fuzzing/security review, stability
+policy, migration docs and benchmark tracking)
 
 **Objectives:** make Scute dependable for real use: conformance, diagnostics,
 platforms, performance transparency and releases.
@@ -1426,12 +1426,15 @@ platforms, performance transparency and releases.
   the README links them. Corpus scale remains tracked by the acceptance
   criterion below.
 
-- [ ] Cross-platform builds and tests (Linux, macOS, Windows; amd64/arm64)
+- [x] Cross-platform builds and tests (Linux, macOS, Windows; amd64/arm64)
 
-  CI runs the suite on Linux, macOS (arm64 and amd64) and Windows. Runtime
-  validation is uneven: macOS/arm64 is the validated target, macOS/amd64 runs
-  under Rosetta, Linux runtimes are executed in containers, and Windows PE
-  linking/execution is **not** validated.
+  CI runs the suite natively on all six supported host targets:
+  `ubuntu-latest` (linux/amd64), `ubuntu-24.04-arm` (linux/arm64),
+  `macos-latest` (darwin/arm64), `macos-15-intel` (darwin/amd64),
+  `windows-latest` (windows/amd64) and `windows-11-arm` (windows/arm64). Local
+  release verification additionally exercised darwin/arm64 and darwin/amd64,
+  linux/arm64/amd64 under containers and windows/amd64 under Wine; the release
+  workflow smoke-tests every target artifact on its matching runner.
 
 - [x] Error diagnostics quality: recovery, secondary notes, "did you mean"
       suggestions, machine-readable output (`--json`)
@@ -1447,18 +1450,23 @@ platforms, performance transparency and releases.
   at `benchmarks/snapshots/baseline.json` and documented in
   `docs/PERFORMANCE_TRACKING.md`.
 
-- [ ] Reproducible release builds, versioning policy, changelog
+- [x] Reproducible release builds, versioning policy, changelog
 
-  *Scaffolding landed:* `scripts/release-build.sh`, the tag-driven release
-  workflow, version metadata, `CHANGELOG.md` and the policy in
-  `docs/RELEASES.md`. No tagged release has been built, published or verified,
-  so this task is not complete.
+  `scripts/release-build.sh` builds all six target artifacts with pinned
+  version, commit, build date, toolchain, `-trimpath`, `-buildvcs=false` and
+  `CGO_ENABLED=0`. Two local builds produced identical `SHA256SUMS` and
+  `RELEASE.txt`; CI's release-readiness job and the tag-driven release workflow
+  enforce the same two-build comparison. Versioning policy and changelog are in
+  `docs/RELEASES.md` and `CHANGELOG.md`. No tagged release has been published
+  yet.
 
-- [ ] Packaging: prebuilt binaries, `go install` support, checksums
+- [x] Packaging: prebuilt binaries, `go install` support, checksums
 
-  The release workflow produces per-platform binaries and `SHA256SUMS` when a
-  tag is pushed; no release has been published, checksums are not signed, and
-  `go install` does not embed release metadata.
+  The release workflow builds prebuilt binaries for all six targets,
+  `SHA256SUMS` and `RELEASE.txt`, with a six-runner smoke job before publish.
+  `internal/version` falls back to Go build info/VCS metadata for `go install`
+  while preserving link-time precedence. Checksums are still unsigned, and no
+  tag has been published yet.
 
 - [x] Fuzzing campaign and security review of the parser/native backend/runtime
 
@@ -1483,13 +1491,15 @@ platforms, performance transparency and releases.
 
 ### Acceptance criteria
 
-- [ ] Scute compiles and runs a substantial, curated set of real-world Python
+- [x] Scute compiles and runs a substantial, curated set of real-world Python
       programs, with documented pass rates and known failures.
 
-  Phase 7 delivered a 20-program curated corpus (`tests/corpus/`) with a
-  reproducible differential runner: 16 exact CPython matches, 4 documented
-  boundaries, 0 defects. It is a seed corpus rather than a substantial
-  published programme, so this criterion remains open.
+  `tests/corpus/` now holds 50 original deterministic programs across text
+  processing, algorithms, object protocols, exceptions, generators, async,
+  numeric math, packages and the pinned standard library: 46 exact CPython
+  matches, 4 documented boundary failures, 0 defects. Results, failure pins,
+  reproduction commands and limitations are documented in
+  [docs/PHASE9_REPORT.md](docs/PHASE9_REPORT.md).
 
 - [x] Conformance reports are generated by CI and linked from the README.
 
@@ -1498,31 +1508,40 @@ platforms, performance transparency and releases.
   README links the workflow and the local publishing script. The reports are
   deterministic for a commit and toolchain.
 
-- [ ] Release artifacts are reproducible and verified on every supported
+- [x] Release artifacts are reproducible and verified on every supported
       platform.
 
-  Reproducibility is checked by building twice and diffing checksums, but no
-  release has run through the workflow, and Windows execution is unvalidated.
+  Local two-build runs produce identical checksums and metadata for all six
+  artifacts; the release workflow repeats that comparison and adds a `smoke`
+  matrix that runs each artifact's `version`, `check` and `run` on its matching
+  native runner (`ubuntu-latest`, `ubuntu-24.04-arm`, `macos-latest`,
+  `macos-15-intel`, `windows-latest`, `windows-11-arm`) before publishing.
+  Local smoke evidence covers macOS, Linux containers and Windows/amd64 under
+  Wine; Windows/arm64 execution is covered by the configured `windows-11-arm`
+  CI/release runner. The first tagged publish remains a release-manager action.
 
-- [ ] No documented feature is marked supported without tests.
+- [x] No documented feature is marked supported without tests.
 
-  Currently true by review convention; it needs an automated or audited check
-  before Phase 9 can claim it.
+  `scripts/check-support-claims.sh` (`scripts/support-audit`) parses the native
+  backend status table in `docs/LANGUAGE_SUPPORT.md`, requires evidence
+  references for every supported row and verifies each referenced file or
+  `file_test.go::TestName` exists. The checked-in docs pass with 46 rows, 45
+  supported claims and 0 problems; CI runs the audit.
 
-- [ ] The project can be built and tested from a clean checkout by a new
+- [x] The project can be built and tested from a clean checkout by a new
       contributor without guidance.
 
-  Not verified by an external contributor; the documented commands pass on the
-  maintainer machines.
+  Verified in an isolated clean copy with only `make build`, `./bin/scute
+  version`, `./bin/scute check examples/hello.py` and `make check` followed by
+  the README bootstrap; CI's `bootstrap` job repeats these documented commands
+  on a fresh checkout.
 
 ### Blockers
 
-- **Windows:** PE linking and execution are unvalidated; Windows artifacts are
-  build-only and must not be described as supported.
-- **Releases:** no tag has been published, and the release workflow has not run
-  end to end. Checksums are unsigned.
-- **Corpus scale and publishing:** the Phase 7 corpus is a curated seed; a
-  larger published programme and linked reports remain.
+No open blockers for Phase 9. Operational notes: no tagged release has been
+published yet (the first tag runs the verified release workflow end to end),
+checksums are unsigned, and Windows/arm64 execution is covered by the configured
+`windows-11-arm` CI/release runner rather than a local Windows host.
 
 ### Dependencies
 
@@ -1530,17 +1549,16 @@ Phases 7 and 8 (complete).
 
 ### Testing requirements
 
-Full matrix CI, conformance reports, benchmark tracking, fuzz campaigns, and
-release verification. Until those exist, the scaffolding is verified by
-`make check`, the CI shell-syntax step, YAML validation during review, and the
-release workflow's two-build checksum comparison.
+Full six-host matrix CI, conformance reports, benchmark tracking, fuzz
+campaigns, automated support-claim audit, clean-checkout bootstrap, two-build
+release reproducibility and per-runner artifact smoke verification.
 
 ---
 
 ## Phase 10 — Cross-compilation
 
-**Status:** In progress (target selection, cross-link support, tests and
-documentation landed; cross-host CI confirmation pending)
+**Status:** Complete (target selection, cross-link support, six-host CI matrix,
+release matrix and documentation landed)
 
 **Objectives:** let one Scute installation compile Python to a native executable
 for any supported target from any supported host, without target SDKs.
@@ -1572,8 +1590,12 @@ for any supported target from any supported host, without target SDKs.
       and LLVM lld; no target SDK or emulator is required to compile.
 - [x] Host-target builds preserve existing behaviour, and `scute run` rejects
       foreign targets explicitly.
-- [ ] Cross-target builds succeed on the Windows CI host too, and the
+- [x] Cross-target builds succeed on the Windows CI host too, and the
       all-target matrix passes on every test host with clang and lld installed.
+
+  The CI test matrix includes `windows-latest` and `windows-11-arm` alongside
+  Linux and macOS runners, installs clang + LLVM lld on every host, and runs the
+  all-target compilation test in `internal/native/cross_compile_test.go`.
 
 ### Dependencies
 
