@@ -257,6 +257,7 @@ func hostPlatform() string {
 // sqrt/floor/ceil/trunc so no libm symbol is required.
 func (e *emitter) emitStdlibSupport(m containerMessages) {
 	badType := e.str("TypeError: must be real number")
+	domainError := e.str("ValueError: math domain error")
 
 	fmt.Fprintf(&e.out, `declare double @llvm.sqrt.f64(double)
 declare double @llvm.floor.f64(double)
@@ -296,9 +297,15 @@ entry:
 define internal i64 @scute_math_sqrt(i64 %%value) {
 entry:
   %%number = call double @scute_math_arg(i64 %%value)
+  %%negative = fcmp olt double %%number, 0.0
+  br i1 %%negative, label %%domain, label %%ok
+ok:
   %%result = call double @llvm.sqrt.f64(double %%number)
   %%tagged = call i64 @scute_math_float(double %%result)
   ret i64 %%tagged
+domain:
+  call void @scute_rt_error(ptr %s)
+  unreachable
 }
 
 define internal i64 @scute_math_fabs(i64 %%value) {
@@ -383,7 +390,7 @@ entry:
   %%tagged = call i64 @scute_math_float(double %%result)
   ret i64 %%tagged
 }
-`, badType, e.str("OverflowError: math result is not a finite integer"))
+`, badType, domainError, e.str("OverflowError: math result is not a finite integer"))
 
 	arityError := e.str("TypeError: math function called with the wrong arguments")
 	for _, spec := range mathFunctions {

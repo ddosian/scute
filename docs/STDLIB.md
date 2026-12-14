@@ -44,7 +44,7 @@ sources.
 |------|-------------------|
 | `__name__` | `"sys"` |
 | `version` | `"3.12.0 (Scute native)"` |
-| `version_info` | `(3, 12, 0, "final", 0)` |
+| `version_info` | `(3, 12, 0, "final", 0)` as a plain tuple (not a named tuple) |
 | `platform` | `"darwin"`, `"linux"` or `"win32"` for the build host |
 | `maxsize` | `9223372036854775807` as a boxed big integer |
 | `byteorder` | `"little"` |
@@ -71,7 +71,8 @@ Constants: `pi`, `e`, `tau`, `inf`, `nan`.
 | `copysign(x, y)` | Magnitude of `x` with the sign of `y` |
 
 Arguments accept `int`, `bool` and `float`; other types raise
-`TypeError: must be real number`. `floor`, `ceil` and `trunc` raise
+`TypeError: must be real number`. `sqrt` of a negative value raises
+`ValueError: math domain error`. `floor`, `ceil` and `trunc` raise
 `OverflowError` when the result is non-finite or outside the tagged integer
 range. The functions are ordinary first-class function values: they can be
 aliased, stored, passed and imported with `from math import sqrt`.

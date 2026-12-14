@@ -106,6 +106,11 @@ func TestNativeStdlibErrors(t *testing.T) {
 			source:  "import math\nmath.sqrt(\"4\")\n",
 			message: "must be real number",
 		},
+		{
+			name:    "math domain error",
+			source:  "import math\nmath.sqrt(-1.0)\n",
+			message: "math domain error",
+		},
 	}
 
 	for _, test := range cases {
