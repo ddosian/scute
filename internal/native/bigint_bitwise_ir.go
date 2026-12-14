@@ -168,8 +168,8 @@ sign:
   %packed = call i64 @scute_bigint_pack_words(ptr %tr, i64 %n, i64 %negraw)
   ret i64 %packed
 bad_op:
-  call void @scute_rt_error(ptr @@OPERAND@@)
-  unreachable
+  call void @scute_raise(ptr @@OPERAND@@)
+  ret i64 3
 }
 
 ; scute_bigint_invert computes ~x, which is exactly -x-1 for Python integers.

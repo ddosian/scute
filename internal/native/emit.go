@@ -406,7 +406,9 @@ func checksPending(instr *ir.Instruction) bool {
 	case ir.OpCall,
 		ir.OpLoadItem, ir.OpStoreItem, ir.OpDeleteItem,
 		ir.OpLoadAttr, ir.OpStoreAttr, ir.OpDeleteAttr,
-		ir.OpWithEnter, ir.OpWithExit:
+		ir.OpWithEnter, ir.OpWithExit,
+		ir.OpBinary, ir.OpInPlaceBinary, ir.OpUnary, ir.OpCompare,
+		ir.OpUnpack, ir.OpGetIter, ir.OpIterNext:
 		return true
 	}
 	return false

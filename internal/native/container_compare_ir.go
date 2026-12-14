@@ -13,8 +13,8 @@ entry:
   %%deep = icmp sge i64 %%depth, %d
   br i1 %%deep, label %%seq_deep, label %%seq_body
 seq_deep:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 0
 seq_body:
   %%livea = call i64 @scute_list_resolve(i64 %%a)
   %%liveb = call i64 @scute_list_resolve(i64 %%b)
@@ -93,8 +93,8 @@ entry:
   %%deep = icmp sge i64 %%depth, %d
   br i1 %%deep, label %%eq_deep, label %%check_identity
 eq_deep:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 0
 check_identity:
   %%identical = icmp eq i64 %%a, %%b
   br i1 %%identical, label %%true, label %%check_instance
@@ -206,8 +206,8 @@ true:
 false:
   ret i64 0
 big_float_error:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 0
 }
 
 `, containerDepthLimit, m.orderRecursion, containerDepthLimit, m.orderRecursion,
@@ -355,11 +355,11 @@ found_block:
 not_found:
   ret i64 0
 string_bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 0
 bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 0
 }
 
 `, containerKindDict, containerKindSet, containerKindInstance, m.stringMember, m.membership)
@@ -377,8 +377,8 @@ entry:
   %%too_deep = icmp sge i64 %%depth, %d
   br i1 %%too_deep, label %%deep_error, label %%order_body
 deep_error:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 0
 order_body:
   %%at = and i64 %%a, 7
   %%bt = and i64 %%b, 7
@@ -441,6 +441,29 @@ greater:
 equal:
   ret i64 0
 scalar:
+  ; Ordering is defined for two numbers (including floats, which the assembly
+  ; runtime promotes) and for two strings. Any other scalar pair is unorderable
+  ; and raises through the cooperative channel instead of exiting.
+  %%scalar_a_int = icmp eq i64 %%at, 1
+  %%scalar_a_bool = icmp eq i64 %%at, 2
+  %%scalar_a_float = icmp eq i64 %%at, 5
+  %%scalar_a_num0 = or i1 %%scalar_a_int, %%scalar_a_bool
+  %%scalar_a_num = or i1 %%scalar_a_num0, %%scalar_a_float
+  %%scalar_b_int = icmp eq i64 %%bt, 1
+  %%scalar_b_bool = icmp eq i64 %%bt, 2
+  %%scalar_b_float = icmp eq i64 %%bt, 5
+  %%scalar_b_num0 = or i1 %%scalar_b_int, %%scalar_b_bool
+  %%scalar_b_num = or i1 %%scalar_b_num0, %%scalar_b_float
+  %%scalar_both_num = and i1 %%scalar_a_num, %%scalar_b_num
+  %%scalar_a_str = icmp eq i64 %%at, 4
+  %%scalar_b_str = icmp eq i64 %%bt, 4
+  %%scalar_both_str = and i1 %%scalar_a_str, %%scalar_b_str
+  %%scalar_ok = or i1 %%scalar_both_num, %%scalar_both_str
+  br i1 %%scalar_ok, label %%scalar_compare, label %%scalar_error
+scalar_error:
+  call void @scute_raise(ptr %s)
+  ret i64 0
+scalar_compare:
   %%lt = call i64 @scute_rt_compare(i64 2, i64 %%a, i64 %%b)
   %%ltraw = ashr i64 %%lt, 3
   %%islt = icmp ne i64 %%ltraw, 0
@@ -460,11 +483,11 @@ bigint_check_float:
 bigint_order_result:
   ret i64 %%bigcmp
 big_order_error:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 0
 big_order_float:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 0
 }
 
 define internal i64 @scute_compare_value(i64 %%op, i64 %%a, i64 %%b) {
@@ -532,6 +555,33 @@ order_seq:
   %%otagged = or i64 %%oshifted, 2
   ret i64 %%otagged
 delegate:
+  ; Ordering on scalars is delegated to the assembly runtime only for pairs it
+  ; defines: two numbers (float promotion included) or two strings. Everything
+  ; else is unorderable and must raise instead of exiting.
+  %%delegate_order_low = icmp uge i64 %%op, 2
+  %%delegate_order_high = icmp sle i64 %%op, 5
+  %%delegate_ordering = and i1 %%delegate_order_low, %%delegate_order_high
+  br i1 %%delegate_ordering, label %%delegate_check_order, label %%delegate_call
+delegate_check_order:
+  %%delegate_at = and i64 %%a, 7
+  %%delegate_bt = and i64 %%b, 7
+  %%delegate_a_int = icmp eq i64 %%delegate_at, 1
+  %%delegate_a_bool = icmp eq i64 %%delegate_at, 2
+  %%delegate_a_float = icmp eq i64 %%delegate_at, 5
+  %%delegate_a_num0 = or i1 %%delegate_a_int, %%delegate_a_bool
+  %%delegate_a_num = or i1 %%delegate_a_num0, %%delegate_a_float
+  %%delegate_b_int = icmp eq i64 %%delegate_bt, 1
+  %%delegate_b_bool = icmp eq i64 %%delegate_bt, 2
+  %%delegate_b_float = icmp eq i64 %%delegate_bt, 5
+  %%delegate_b_num0 = or i1 %%delegate_b_int, %%delegate_b_bool
+  %%delegate_b_num = or i1 %%delegate_b_num0, %%delegate_b_float
+  %%delegate_both_num = and i1 %%delegate_a_num, %%delegate_b_num
+  %%delegate_a_str = icmp eq i64 %%delegate_at, 4
+  %%delegate_b_str = icmp eq i64 %%delegate_bt, 4
+  %%delegate_both_str = and i1 %%delegate_a_str, %%delegate_b_str
+  %%delegate_ok = or i1 %%delegate_both_num, %%delegate_both_str
+  br i1 %%delegate_ok, label %%delegate_call, label %%unorderable
+delegate_call:
   %%result = call i64 @scute_rt_compare(i64 %%op, i64 %%a, i64 %%b)
   ret i64 %%result
 member:
@@ -556,9 +606,9 @@ equal_impl:
   %%eqtagged = or i64 %%eqshifted, 2
   ret i64 %%eqtagged
 unorderable:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 2
 }
 
-`, containerDepthLimit, m.orderRecursion, m.unorderable, m.bigFloat, m.unorderable)
+`, containerDepthLimit, m.orderRecursion, m.unorderable, m.unorderable, m.bigFloat, m.unorderable)
 }

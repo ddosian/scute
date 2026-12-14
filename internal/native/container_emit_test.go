@@ -51,7 +51,7 @@ func TestEmitContainerHelpersAreDeterministic(t *testing.T) {
 		"define internal void @scute_list_slice_set(i64 %list, i64 %slice, i64 %value)",
 		"define internal i64 @scute_range_slice(i64 %range, i64 %slice)",
 		"define internal i64 @scute_iter_expected(i64 %value)",
-		"define internal void @scute_iter_check(i64 %expected, i64 %source)",
+		"define internal i64 @scute_iter_check(i64 %expected, i64 %source)",
 		"define internal i64 @scute_function_new(i64 %code, i64 %arity, i64 %simple, i64 %cellcount, i64 %required)",
 		"define internal i64 @scute_cell_new()",
 		"define internal ptr @scute_closure_cells(i64 %closure)",

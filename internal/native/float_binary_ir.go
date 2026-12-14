@@ -23,8 +23,8 @@ func (e *emitter) emitFloatBinary(typeError, zeroError, powError, nonFinite, sub
 
 type_error:
 `)
-	e.line("  call void @scute_rt_error(ptr %s)", typeError)
-	e.out.WriteString(`  unreachable
+	e.line("  call void @scute_raise(ptr %s)", typeError)
+	e.out.WriteString(`  ret i64 3
 
 convert:
   %zero_addr = ptrtoint ptr @.float_zero_double to i64
@@ -78,8 +78,8 @@ div_ok:
 
 zero_error:
 `)
-	e.line("  call void @scute_rt_error(ptr %s)", zeroError)
-	e.out.WriteString(`  unreachable
+	e.line("  call void @scute_raise(ptr %s)", zeroError)
+	e.out.WriteString(`  ret i64 3
 
 do_mod:
   %mod_zero = fcmp oeq double %r_val, 0.0
@@ -155,13 +155,13 @@ fd_ok:
 
 subnormal_divisor:
 `)
-	e.line("  call void @scute_rt_error(ptr %s)", subnormalDivisor)
-	e.out.WriteString(`  unreachable
+	e.line("  call void @scute_raise(ptr %s)", subnormalDivisor)
+	e.out.WriteString(`  ret i64 3
 
 nonfinite_error:
 `)
-	e.line("  call void @scute_rt_error(ptr %s)", nonFinite)
-	e.out.WriteString(`  unreachable
+	e.line("  call void @scute_raise(ptr %s)", nonFinite)
+	e.out.WriteString(`  ret i64 3
 
 ; Power uses repeated squaring with an integer exponent. It is not libm pow:
 ; results may differ from CPython by one ulp, overflow yields infinity instead
@@ -194,8 +194,8 @@ pow_dispatch:
 
 pow_error:
 `)
-	e.line("  call void @scute_rt_error(ptr %s)", powError)
-	e.out.WriteString(`  unreachable
+	e.line("  call void @scute_raise(ptr %s)", powError)
+	e.out.WriteString(`  ret i64 3
 
 pow_zero:
   %one = call i64 @scute_float_make(double 1.0)
@@ -375,8 +375,8 @@ different_types:
 
 unorderable:
 `)
-	e.line("  call void @scute_rt_error(ptr %s)", unorderable)
-	e.out.WriteString(`  unreachable
+	e.line("  call void @scute_raise(ptr %s)", unorderable)
+	e.out.WriteString(`  ret i64 2
 
 convert:
   %zero_addr = ptrtoint ptr @.float_zero_double to i64

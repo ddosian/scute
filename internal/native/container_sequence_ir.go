@@ -540,7 +540,7 @@ none:
   ret i64 -1
 }
 
-define internal void @scute_iter_check(i64 %%expected, i64 %%source) {
+define internal i64 @scute_iter_check(i64 %%expected, i64 %%source) {
 entry:
   %%tag = and i64 %%source, 7
   %%is_obj = icmp eq i64 %%tag, 0
@@ -569,10 +569,10 @@ compare:
   %%changed = icmp ne i64 %%current, %%expected
   br i1 %%changed, label %%fail, label %%ok
 fail:
-  call void @scute_rt_error(ptr %%msg)
-  unreachable
+  call void @scute_raise(ptr %%msg)
+  ret i64 1
 ok:
-  ret void
+  ret i64 0
 }
 
 define internal i64 @scute_get_iter(i64 %%value) {
@@ -621,8 +621,8 @@ make:
   %%addr = ptrtoint ptr %%ptr to i64
   ret i64 %%addr
 bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 }
 
 define internal { i64, i64 } @scute_iter_next(i64 %%iterator) {
@@ -655,8 +655,13 @@ cont:
   %%verify = icmp sge i64 %%expected, 0
   br i1 %%verify, label %%verify_block, label %%iter_body
 verify_block:
-  call void @scute_iter_check(i64 %%expected, i64 %%source)
-  br label %%iter_body
+  %%iter_changed = call i64 @scute_iter_check(i64 %%expected, i64 %%source)
+  %%iter_abort = icmp ne i64 %%iter_changed, 0
+  br i1 %%iter_abort, label %%iteration_error, label %%iter_body
+iteration_error:
+  %%err0 = insertvalue { i64, i64 } undef, i64 3, 0
+  %%err1 = insertvalue { i64, i64 } %%err0, i64 1, 1
+  ret { i64, i64 } %%err1
 iter_body:
   %%stag = and i64 %%source, 7
   %%src_list = icmp eq i64 %%stag, 6
@@ -775,8 +780,19 @@ exhausted:
   %%none1 = insertvalue { i64, i64 } %%none0, i64 1, 1
   ret { i64, i64 } %%none1
 bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  ; A caller that already raised (for example get_iter said the value is not
+  ; iterable) must keep its exception: report the pair as exhausted and leave
+  ; the pending slot untouched.
+  %%bad_pending = load i64, ptr @.scute_pending_exception
+  %%bad_raised = icmp ne i64 %%bad_pending, 0
+  br i1 %%bad_raised, label %%bad_done, label %%bad_raise
+bad_raise:
+  call void @scute_raise(ptr %s)
+  br label %%bad_done
+bad_done:
+  %%bad0 = insertvalue { i64, i64 } undef, i64 3, 0
+  %%bad1 = insertvalue { i64, i64 } %%bad0, i64 1, 1
+  ret { i64, i64 } %%bad1
 }
 
 `, containerKindDict, containerKindSet, containerKindDict, containerKindSet,

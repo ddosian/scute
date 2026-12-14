@@ -262,8 +262,8 @@ result:
   %p1 = insertvalue { i64, i64 } %p0, i64 %rres, 1
   ret { i64, i64 } %p1
 div_zero:
-  call void @scute_rt_error(ptr @@DIVZERO@@)
-  unreachable
+  call void @scute_raise(ptr @@DIVZERO@@)
+  ret { i64, i64 } { i64 3, i64 3 }
 }
 
 ; scute_bigint_abs returns |value| as a boxed big integer.

@@ -33,6 +33,8 @@ type containerMessages struct {
 	repeatCount    string
 	repeatTooLarge string
 	intOverflow    string
+	binaryType     string
+	unaryType      string
 	membership     string
 	stringMember   string
 	unorderable    string
@@ -177,6 +179,8 @@ func (e *emitter) containerMessages() containerMessages {
 		repeatCount:    e.str("TypeError: cannot multiply sequence by a non-integer"),
 		repeatTooLarge: e.str("OverflowError: sequence repetition is too large"),
 		intOverflow:    e.str("OverflowError: integer overflow"),
+		binaryType:     e.str("TypeError: unsupported operand type(s) for arithmetic"),
+		unaryType:      e.str("TypeError: bad operand type for unary operator"),
 		membership:     e.str("TypeError: argument is not iterable"),
 		stringMember:   e.str("TypeError: 'in <string>' requires string as left operand"),
 		unorderable:    e.str("TypeError: unorderable types"),

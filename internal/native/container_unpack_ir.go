@@ -93,14 +93,14 @@ scalar:
   %%m1 = select i1 %%is_bool, ptr %s, ptr %%m0
   %%m2 = select i1 %%is_none, ptr %s, ptr %%m1
   %%m3 = select i1 %%is_float, ptr %s, ptr %%m2
-  call void @scute_rt_error(ptr %%m3)
-  unreachable
+  call void @scute_raise(ptr %%m3)
+  ret i64 3
 check_obj:
   %%is_zero = icmp eq i64 %%value, 0
   br i1 %%is_zero, label %%null_obj, label %%object
 null_obj:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 object:
   %%oaddr = and i64 %%value, -8
   %%optr = inttoptr i64 %%oaddr to ptr
@@ -112,8 +112,8 @@ object:
 check_slice:
   %%is_slice = icmp eq i64 %%kind, 10
   %%omsg = select i1 %%is_slice, ptr %s, ptr %s
-  call void @scute_rt_error(ptr %%omsg)
-  unreachable
+  call void @scute_raise(ptr %%omsg)
+  ret i64 3
 ok:
   %%iter = call i64 @scute_get_iter(i64 %%value)
   ret i64 %%iter
@@ -150,8 +150,8 @@ close:
   %%endp = getelementptr i8, ptr @.scute_repr_buf, i64 %%pos5
   store i8 0, ptr %%endp
   %%base = getelementptr [%d x i8], ptr @.scute_repr_buf, i64 0, i64 0
-  call void @scute_rt_error(ptr %%base)
-  unreachable
+  call void @scute_raise(ptr %%base)
+  ret void
 }
 
 `, m.tooMany, m.notEnough, m.atLeast, m.gotValues, m.closeParen, containerReprBytes)
@@ -167,24 +167,36 @@ func (e *emitter) emitUnpackExact(shape unpackShape) {
 	fmt.Fprintf(&e.out, "define internal %s @%s(i64 %%value) {\n", structType, name)
 	e.line("entry:")
 	e.line("  %%iterator = call i64 @scute_unpack_iter(i64 %%value)")
+	e.line("  %%unpack_start = load i64, ptr @.scute_pending_exception")
+	e.line("  %%unpack_failed = icmp ne i64 %%unpack_start, 0")
+	e.line("  br i1 %%unpack_failed, label %%unpack_abort, label %%unpack_ready")
+	e.line("unpack_ready:")
 	for i := 0; i < count; i++ {
 		e.line("  %%pair%d = call { i64, i64 } @scute_iter_next(i64 %%iterator)", i)
+		e.line("  %%raisedp%d = load i64, ptr @.scute_pending_exception", i)
+		e.line("  %%raised%d = icmp ne i64 %%raisedp%d, 0", i, i)
+		e.line("  br i1 %%raised%d, label %%unpack_abort, label %%pair_ok%d", i, i)
+		e.line("pair_ok%d:", i)
 		e.line("  %%elem%d = extractvalue { i64, i64 } %%pair%d, 0", i, i)
 		e.line("  %%done%d = extractvalue { i64, i64 } %%pair%d, 1", i, i)
 		e.line("  %%over%d = icmp ne i64 %%done%d, 0", i, i)
 		e.line("  br i1 %%over%d, label %%short%d, label %%got%d", i, i, i)
 		e.line("short%d:", i)
 		e.line("  call void @scute_unpack_error(i64 0, i64 %d, i64 %d)", count, i)
-		e.line("  unreachable")
+		e.line("  ret %s zeroinitializer", structType)
 		e.line("got%d:", i)
 	}
 	e.line("  %%peek = call { i64, i64 } @scute_iter_next(i64 %%iterator)")
+	e.line("  %%peek_pending = load i64, ptr @.scute_pending_exception")
+	e.line("  %%peek_raised = icmp ne i64 %%peek_pending, 0")
+	e.line("  br i1 %%peek_raised, label %%unpack_abort, label %%peek_ready")
+	e.line("peek_ready:")
 	e.line("  %%peek_done = extractvalue { i64, i64 } %%peek, 1")
 	e.line("  %%has_more = icmp eq i64 %%peek_done, 0")
 	e.line("  br i1 %%has_more, label %%too_many, label %%done")
 	e.line("too_many:")
 	e.line("  call void @scute_unpack_error(i64 1, i64 %d, i64 0)", count)
-	e.line("  unreachable")
+	e.line("  ret %s zeroinitializer", structType)
 	e.line("done:")
 	if count == 0 {
 		e.line("  ret i64 3")
@@ -195,6 +207,8 @@ func (e *emitter) emitUnpackExact(shape unpackShape) {
 		}
 		e.line("  ret %s %%s%d", structType, count-1)
 	}
+	e.line("unpack_abort:")
+	e.line("  ret %s zeroinitializer", structType)
 	e.line("}")
 	e.line("")
 }
@@ -211,21 +225,29 @@ func (e *emitter) emitUnpackStar(shape unpackShape) {
 	fmt.Fprintf(&e.out, "define internal %s @%s(i64 %%value) {\n", structType, name)
 	e.line("entry:")
 	e.line("  %%iterator = call i64 @scute_unpack_iter(i64 %%value)")
+	e.line("  %%unpack_start = load i64, ptr @.scute_pending_exception")
+	e.line("  %%unpack_failed = icmp ne i64 %%unpack_start, 0")
+	e.line("  br i1 %%unpack_failed, label %%unpack_abort, label %%unpack_ready")
+	e.line("unpack_ready:")
 	e.line("  %%cell = alloca i64")
 	e.line("  %%empty = call i64 @scute_list_new(i64 0)")
 	e.line("  store i64 %%empty, ptr %%cell")
 	for i := 0; i < before; i++ {
 		e.line("  %%pair%d = call { i64, i64 } @scute_iter_next(i64 %%iterator)", i)
+		e.line("  %%raisedp%d = load i64, ptr @.scute_pending_exception", i)
+		e.line("  %%raised%d = icmp ne i64 %%raisedp%d, 0", i, i)
+		e.line("  br i1 %%raised%d, label %%unpack_abort, label %%pair_ok%d", i, i)
+		e.line("pair_ok%d:", i)
 		e.line("  %%elem%d = extractvalue { i64, i64 } %%pair%d, 0", i, i)
 		e.line("  %%done%d = extractvalue { i64, i64 } %%pair%d, 1", i, i)
 		e.line("  %%over%d = icmp ne i64 %%done%d, 0", i, i)
 		e.line("  br i1 %%over%d, label %%short%d, label %%got%d", i, i, i)
 		e.line("short%d:", i)
 		e.line("  call void @scute_unpack_error(i64 2, i64 %d, i64 %d)", minimum, i)
-		e.line("  unreachable")
+		e.line("  ret %s zeroinitializer", structType)
 		e.line("got%d:", i)
 	}
-	predecessor := "entry"
+	predecessor := "unpack_ready"
 	if before > 0 {
 		predecessor = fmt.Sprintf("got%d", before-1)
 	}
@@ -233,6 +255,10 @@ func (e *emitter) emitUnpackStar(shape unpackShape) {
 	e.line("gather:")
 	e.line("  %%rest_count = phi i64 [ 0, %%%s ], [ %%rest_next, %%gather_cont ]", predecessor)
 	e.line("  %%rest_pair = call { i64, i64 } @scute_iter_next(i64 %%iterator)")
+	e.line("  %%rest_pending = load i64, ptr @.scute_pending_exception")
+	e.line("  %%rest_raised = icmp ne i64 %%rest_pending, 0")
+	e.line("  br i1 %%rest_raised, label %%unpack_abort, label %%rest_ready")
+	e.line("rest_ready:")
 	e.line("  %%rest_elem = extractvalue { i64, i64 } %%rest_pair, 0")
 	e.line("  %%rest_done = extractvalue { i64, i64 } %%rest_pair, 1")
 	e.line("  %%rest_stop = icmp ne i64 %%rest_done, 0")
@@ -247,7 +273,7 @@ func (e *emitter) emitUnpackStar(shape unpackShape) {
 	e.line("rest_short:")
 	e.line("  %%got_total = add i64 %%rest_count, %d", before)
 	e.line("  call void @scute_unpack_error(i64 2, i64 %d, i64 %%got_total)", minimum)
-	e.line("  unreachable")
+	e.line("  ret %s zeroinitializer", structType)
 	e.line("rest_ok:")
 	e.line("  %%keep = sub i64 %%rest_count, %d", after)
 	e.line("  %%rest_tagged = load i64, ptr %%cell")
@@ -283,6 +309,8 @@ func (e *emitter) emitUnpackStar(shape unpackShape) {
 		previous = next
 	}
 	e.line("  ret %s %%%s", structType, previous)
+	e.line("unpack_abort:")
+	e.line("  ret %s zeroinitializer", structType)
 	e.line("}")
 	e.line("")
 }

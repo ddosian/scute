@@ -10,11 +10,12 @@ import (
 // Runtime helpers that belong to a converted raising family do not call
 // scute_rt_error. They call scute_raise, which stores a boxed exception
 // instance in @.scute_pending_exception, and then return their documented
-// sentinel (usually None, tag 3). The emitter checks the slot after every
-// converted instruction and branches to the innermost ExceptionRegion.Handler
-// or, for unprotected blocks, to the function unwind edge. main reports a
-// pending exception that reaches the module boundary with the same
-// scute_uncaught_report path explicit raise used before the channel landed.
+// sentinel (usually None, tag 3, or a done pair for iterators). The emitter
+// checks the slot after every converted instruction and branches to the
+// innermost ExceptionRegion.Handler or, for unprotected blocks, to the
+// function unwind edge. main reports a pending exception that reaches the
+// module boundary with the same scute_uncaught_report path explicit raise used
+// before the channel landed.
 //
 // Converted raising families (P7.13):
 //
@@ -26,15 +27,29 @@ import (
 //     scute_attr_get/scute_attr_set/scute_attr_delete;
 //   - call failures: not-callable dispatch, direct-call binding errors,
 //     indirect binder arity/keyword/duplicate errors, class construction and
-//     exception-constructor keywords.
+//     exception-constructor keywords;
+//   - arithmetic and comparison (P7.13b): BINARY/INPLACE_BINARY/UNARY/COMPARE
+//     through scute_binary_value/scute_numeric_binary, the bigint division,
+//     shift, power and conversion helpers, scute_unary_value, the float
+//     arithmetic and comparison helpers, and the container equality, ordering
+//     and membership helpers. Division by zero, overflow, unsupported operand
+//     types and unorderable types set the pending slot and return the helper's
+//     sentinel;
+//   - unpacking and iteration (P7.13b): UNPACK/GET_ITER/ITER_NEXT through
+//     scute_unpack_iter, scute_unpack_error, scute_get_iter, scute_iter_next
+//     and scute_iter_check. Unpack count errors, non-iterable objects,
+//     non-iterator values and dict/set size changes during iteration set the
+//     pending slot; unpack helpers return a zero-initialised result, iterator
+//     helpers return None or an exhausted pair so callers stop iterating.
 //
 // Still calling scute_rt_error (converted by later packages, never silently
-// ignored): arithmetic and comparison overflow/type errors, unpack count and
-// iteration errors, slicing and string-format errors, container repr limits,
-// allocator exhaustion, unhashable keys, and unsupported stdlib/method
-// targets. They terminate the process with their historical message. A
-// generator body reports a converted helper's pending exception immediately
-// because generator unwinding is P7.21.
+// ignored): slicing and string-format errors, container repr limits, allocator
+// exhaustion, unhashable keys, operator-hook result validation, conversions
+// outside the bigint helpers, and unsupported stdlib/method targets. They
+// terminate the process with their historical message. A generator body
+// reports a converted helper's pending exception immediately because generator
+// unwinding is P7.21. Matrix multiplication and integer true division stay
+// explicit unsupported-construct diagnostics in the assembly runtimes.
 //
 // scute_raise accepts the interned "TypeName: message" diagnostics used by the
 // existing helpers and splits them at run time, so every message stays exactly

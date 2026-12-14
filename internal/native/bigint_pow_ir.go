@@ -61,7 +61,9 @@ body:
 multiply:
   %product = call i64 @scute_bigint_mul(i64 %acc, i64 %basev)
   call void @scute_bigint_check_size(i64 %product)
-  br label %square
+  %multiply_pending = load i64, ptr @.scute_pending_exception
+  %multiply_raised = icmp ne i64 %multiply_pending, 0
+  br i1 %multiply_raised, label %pow_abort, label %square
 square:
   %accnext = phi i64 [ %product, %multiply ], [ %acc, %body ]
   %remnext = lshr i64 %remaining, 1
@@ -70,18 +72,22 @@ square:
 squaring:
   %squared = call i64 @scute_bigint_mul(i64 %basev, i64 %basev)
   call void @scute_bigint_check_size(i64 %squared)
-  br label %step
+  %squaring_pending = load i64, ptr @.scute_pending_exception
+  %squaring_raised = icmp ne i64 %squaring_pending, 0
+  br i1 %squaring_raised, label %pow_abort, label %step
 step:
   %basenext = phi i64 [ %squared, %squaring ], [ %basev, %square ]
   br label %loop
 finish:
   ret i64 %acc
+pow_abort:
+  ret i64 3
 pow_negative:
-  call void @scute_rt_error(ptr @@POWNEG@@)
-  unreachable
+  call void @scute_raise(ptr @@POWNEG@@)
+  ret i64 3
 pow_too_large:
-  call void @scute_rt_error(ptr @@POWHUGE@@)
-  unreachable
+  call void @scute_raise(ptr @@POWHUGE@@)
+  ret i64 3
 }
 
 define internal void @scute_bigint_check_size(i64 %value) {
@@ -95,7 +101,7 @@ entry:
 ok:
   ret void
 full:
-  call void @scute_rt_error(ptr @@POWHUGE@@)
-  unreachable
+  call void @scute_raise(ptr @@POWHUGE@@)
+  ret void
 }
 `

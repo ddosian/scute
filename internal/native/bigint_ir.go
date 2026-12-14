@@ -149,8 +149,8 @@ promote:
   %promoted = call i64 @scute_bigint_from_raw(i64 %raw)
   ret i64 %promoted
 bad:
-  call void @scute_rt_error(ptr @@OPERAND@@)
-  unreachable
+  call void @scute_raise(ptr @@OPERAND@@)
+  ret i64 3
 }
 
 define internal i64 @scute_bigint_cmp_mag(ptr %a, i64 %alen, ptr %b, i64 %blen) {
@@ -603,17 +603,32 @@ invert:
   %inverted_demoted = call i64 @scute_bigint_demote(i64 %inverted)
   ret i64 %inverted_demoted
 unsupported:
-  call void @scute_rt_error(ptr @@OPERAND@@)
-  unreachable
+  call void @scute_raise(ptr @@OPERAND@@)
+  ret i64 3
 delegate:
-  %is_usub = icmp eq i64 %op, 3
-  br i1 %is_usub, label %check_usub, label %runtime
+  ; Unary plus/minus accept int, bool and float; inversion accepts int and
+  ; bool; anything else is a bad operand type. Small integers negate through
+  ; the exact integer layer so the result can promote to a big integer.
+  %unary_tag = and i64 %value, 7
+  %unary_int = icmp eq i64 %unary_tag, 1
+  %unary_bool = icmp eq i64 %unary_tag, 2
+  %unary_float = icmp eq i64 %unary_tag, 5
+  %unary_small = or i1 %unary_int, %unary_bool
+  %unary_number = or i1 %unary_small, %unary_float
+  %unary_neg_op = icmp eq i64 %op, 3
+  %unary_pos_op = icmp eq i64 %op, 2
+  %unary_arith_op = or i1 %unary_neg_op, %unary_pos_op
+  %unary_arith_ok = and i1 %unary_arith_op, %unary_number
+  %unary_invert_op = icmp eq i64 %op, 0
+  %unary_invert_ok = and i1 %unary_invert_op, %unary_small
+  %unary_ok = or i1 %unary_arith_ok, %unary_invert_ok
+  br i1 %unary_ok, label %check_usub, label %type_error
+type_error:
+  call void @scute_raise(ptr @@UNARYTYPE@@)
+  ret i64 3
 check_usub:
-  %tag = and i64 %value, 7
-  %is_int = icmp eq i64 %tag, 1
-  %is_bool = icmp eq i64 %tag, 2
-  %is_small = or i1 %is_int, %is_bool
-  br i1 %is_small, label %negate_small, label %runtime
+  %unary_small_neg = and i1 %unary_neg_op, %unary_small
+  br i1 %unary_small_neg, label %negate_small, label %runtime
 negate_small:
   %smallneg = call i64 @scute_numeric_binary(i64 1, i64 1, i64 %value)
   ret i64 %smallneg
@@ -625,5 +640,6 @@ runtime:
 `
 	text = strings.ReplaceAll(text, "@@ARENA@@", m.arena)
 	text = strings.ReplaceAll(text, "@@OPERAND@@", m.bigOperand)
+	text = strings.ReplaceAll(text, "@@UNARYTYPE@@", m.unaryType)
 	e.out.WriteString(text)
 }

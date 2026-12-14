@@ -155,7 +155,15 @@ small_unknown:
   ret i64 %delegated
 big:
   %ac = call i64 @scute_bigint_coerce(i64 %a)
+  %ac_pending = load i64, ptr @.scute_pending_exception
+  %ac_raised = icmp ne i64 %ac_pending, 0
+  br i1 %ac_raised, label %big_abort, label %coerce_b
+coerce_b:
   %bc = call i64 @scute_bigint_coerce(i64 %b)
+  %bc_pending = load i64, ptr @.scute_pending_exception
+  %bc_raised = icmp ne i64 %bc_pending, 0
+  br i1 %bc_raised, label %big_abort, label %big_dispatch
+big_dispatch:
   switch i64 %op, label %big_unknown [
     i64 0, label %b_add
     i64 1, label %b_sub
@@ -230,23 +238,25 @@ big_demote:
   %bres = phi i64 [ %r_add, %b_add ], [ %r_sub, %b_sub ], [ %r_mul, %b_mul ], [ %r_mod, %b_mod ], [ %r_div, %b_floordiv ], [ %r_or, %b_or ], [ %r_xor, %b_xor ], [ %r_and, %b_and ], [ %r_pow, %pow_small_exp ], [ %r_shl, %b_shl_go ], [ %r_shr, %b_shr_go ]
   %bdemoted = call i64 @scute_bigint_demote(i64 %bres)
   ret i64 %bdemoted
+big_abort:
+  ret i64 3
 big_unknown:
   %bigdelegated = call i64 @scute_rt_binary(i64 %op, i64 %a, i64 %b)
   ret i64 %bigdelegated
 div_zero:
-  call void @scute_rt_error(ptr @@DIVZERO@@)
-  unreachable
+  call void @scute_raise(ptr @@DIVZERO@@)
+  ret i64 3
 shift_negative:
-  call void @scute_rt_error(ptr @@SHIFTNEG@@)
-  unreachable
+  call void @scute_raise(ptr @@SHIFTNEG@@)
+  ret i64 3
 shift_too_large:
-  call void @scute_rt_error(ptr @@SHIFTHUGE@@)
-  unreachable
+  call void @scute_raise(ptr @@SHIFTHUGE@@)
+  ret i64 3
 pow_negative:
-  call void @scute_rt_error(ptr @@POWNEG@@)
-  unreachable
+  call void @scute_raise(ptr @@POWNEG@@)
+  ret i64 3
 pow_too_large:
-  call void @scute_rt_error(ptr @@POWHUGE@@)
-  unreachable
+  call void @scute_raise(ptr @@POWHUGE@@)
+  ret i64 3
 }
 `

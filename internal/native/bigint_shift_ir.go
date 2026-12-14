@@ -72,11 +72,11 @@ tail:
   %tagged = call i64 @scute_bigint_normalize(ptr %res)
   ret i64 %tagged
 bad_count:
-  call void @scute_rt_error(ptr @@SHIFTNEG@@)
-  unreachable
+  call void @scute_raise(ptr @@SHIFTNEG@@)
+  ret i64 3
 too_large:
-  call void @scute_rt_error(ptr @@SHIFTHUGE@@)
-  unreachable
+  call void @scute_raise(ptr @@SHIFTHUGE@@)
+  ret i64 3
 }
 
 ; scute_bigint_low_bits_nonzero reports whether any bit below bit
@@ -248,7 +248,7 @@ finish:
   %tagged = call i64 @scute_bigint_normalize(ptr %res)
   ret i64 %tagged
 bad_count:
-  call void @scute_rt_error(ptr @@SHIFTNEG@@)
-  unreachable
+  call void @scute_raise(ptr @@SHIFTNEG@@)
+  ret i64 3
 }
 `

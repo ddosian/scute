@@ -387,8 +387,17 @@ exhausted:
 use_default:
   ret i64 %%default
 raise:
+  ; next() raises StopIteration only when the iterator itself ended. If the
+  ; iterator helper already raised (a non-iterator or a dict/set size change),
+  ; its pending exception must travel to the caller instead.
+  %%next_pending = load i64, ptr @.scute_pending_exception
+  %%next_raised = icmp ne i64 %%next_pending, 0
+  br i1 %%next_raised, label %%propagate, label %%stop
+stop:
   call void @scute_rt_error(ptr %s)
   unreachable
+propagate:
+  ret i64 3
 }
 `, generatorHeaderWords, containerKindGenerator, generatorStateWord,
 		generatorFrameWord, generatorCodeWord, m.stopIteration)

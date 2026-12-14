@@ -137,11 +137,11 @@ empty_done:
   %%etagged = or i64 %%eaddr, %%tag
   ret i64 %%etagged
 bad_count:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 too_large:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 }
 
 define internal i64 @scute_binary_value(i64 %%op, i64 %%a, i64 %%b) {
@@ -278,10 +278,38 @@ repeat_str_b:
   %%str_repeated_b = call i64 @scute_str_repeat(i64 %%b, i64 %%a)
   ret i64 %%str_repeated_b
 delegate:
+  %%delegate_float_a = icmp eq i64 %%at, 5
+  %%delegate_float_b = icmp eq i64 %%bt, 5
+  %%delegate_either_float = or i1 %%delegate_float_a, %%delegate_float_b
+  %%delegate_float_add = icmp eq i64 %%op, 0
+  %%delegate_float_sub = icmp eq i64 %%op, 1
+  %%delegate_float_mul = icmp eq i64 %%op, 2
+  %%delegate_float_mod = icmp eq i64 %%op, 5
+  %%delegate_float_pow = icmp eq i64 %%op, 6
+  %%delegate_float_floor = icmp eq i64 %%op, 12
+  %%delegate_float_op0 = or i1 %%delegate_float_add, %%delegate_float_sub
+  %%delegate_float_op1 = or i1 %%delegate_float_mul, %%delegate_float_mod
+  %%delegate_float_op2 = or i1 %%delegate_float_pow, %%delegate_float_floor
+  %%delegate_float_op3 = or i1 %%delegate_float_op0, %%delegate_float_op1
+  %%delegate_float_op = or i1 %%delegate_float_op3, %%delegate_float_op2
+  %%delegate_route_float = and i1 %%delegate_either_float, %%delegate_float_op
+  %%delegate_truediv = icmp eq i64 %%op, 4
+  %%delegate_matmul = icmp eq i64 %%op, 3
+  %%delegate_feature = or i1 %%delegate_truediv, %%delegate_matmul
+  %%delegate_runtime = or i1 %%delegate_route_float, %%delegate_feature
+  br i1 %%delegate_runtime, label %%delegate_call, label %%delegate_type_error
+delegate_type_error:
+  ; No built-in rule applies and the assembly runtime cannot promote the
+  ; operands either, so the operand types are unsupported. The message is the
+  ; assembly runtime's historical text, now raised through the cooperative
+  ; channel.
+  call void @scute_raise(ptr %s)
+  ret i64 3
+delegate_call:
   %%result = call i64 @scute_rt_binary(i64 %%op, i64 %%a, i64 %%b)
   ret i64 %%result
 }
 
 `, m.repeatCount, m.repeatTooLarge, containerKindSet, containerKindSet,
-		containerKindDict, containerKindDict)
+		containerKindDict, containerKindDict, m.binaryType)
 }
