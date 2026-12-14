@@ -28,8 +28,7 @@ func TestFrontendLowersPython312Stdlib(t *testing.T) {
 			return err
 		}
 		if entry.IsDir() {
-			switch entry.Name() {
-			case "site-packages", "dist-packages":
+			if stdlibSkippedDir(entry.Name()) {
 				return filepath.SkipDir
 			}
 			return nil

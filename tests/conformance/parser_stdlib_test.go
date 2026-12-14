@@ -33,8 +33,7 @@ func TestFrontendAcceptsPython312Stdlib(t *testing.T) {
 			return err
 		}
 		if entry.IsDir() {
-			switch entry.Name() {
-			case "site-packages", "dist-packages":
+			if stdlibSkippedDir(entry.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -81,6 +80,19 @@ func TestFrontendAcceptsPython312Stdlib(t *testing.T) {
 		t.Fatalf("analysed only %d standard-library files; the corpus is unexpectedly small", parsed)
 	}
 	t.Logf("analysed %d CPython 3.12 standard-library files (%d skipped by earlier stages)", parsed, skipped)
+}
+
+// stdlibSkippedDir reports whether a directory in the CPython tree contains
+// packaging or interpreter test support rather than importable standard-library
+// modules. Full installers (including the Windows toolchain) ship Lib/test and
+// Lib/idlelib/idle_test, whose data directories contain intentionally invalid
+// Python 2 and malformed Python sources.
+func stdlibSkippedDir(name string) bool {
+	switch name {
+	case "site-packages", "dist-packages", "test", "tests", "idle_test":
+		return true
+	}
+	return false
 }
 
 // pythonIs312 reports whether the interpreter is CPython 3.12.x.

@@ -181,7 +181,8 @@ All notable changes to Scute are recorded here. The format follows
   probe needed by PE linking and stage `.exe` outputs explicitly, platform
   dependent fixtures use portable checks and `PurePosixPath`, Windows tests skip
   POSIX-only mode-bit and shell-script checks, and the CPython standard-library
-  lowering scan compiles single modules without resolving their import graphs.
+  scans skip interpreter test directories and lower single modules without
+  resolving their import graphs.
 - Triple-quoted and implicitly concatenated string literals now decode to their
   correct values; f-string literal chunks decode escapes and preserve embedded
   quote characters. Evidence: `string_literal_test.go`,
