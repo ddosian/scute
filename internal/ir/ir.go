@@ -262,6 +262,13 @@ type ModuleInfo struct {
 	// Exports lists the module-level names in deterministic order. The backend
 	// uses it to populate module objects and to expand from-import *.
 	Exports []string
+	// IsPackage marks a package: a module backed by __init__.py or by a
+	// directory portion (a namespace package). Package module objects expose
+	// __path__, the directories searched for submodules.
+	IsPackage bool
+	// PackagePath is the directory searched for a package's submodules. It is
+	// empty for plain modules.
+	PackagePath string
 }
 
 // ModuleGlobalName returns the IR global name that holds name in module.

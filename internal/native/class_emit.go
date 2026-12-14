@@ -2,6 +2,7 @@ package native
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/ddosian/scute/internal/ir"
 )
@@ -43,13 +44,42 @@ func (e *emitter) builtinShadowed(fn *ir.Function, name string) bool {
 	return e.shadowed[ir.ModuleGlobalName(e.moduleNameOf(fn), name)]
 }
 
-func (e *emitter) storeGlobal(instr *ir.Instruction) error {
+func (e *emitter) storeGlobal(fn *ir.Function, instr *ir.Instruction) error {
 	value, err := e.arg(instr, 0)
 	if err != nil {
 		return err
 	}
 	e.line("  store i64 %s, ptr %s", value, e.global(instr.Name))
+	e.syncModuleGlobal(fn, instr.Name, value)
 	return nil
+}
+
+// syncModuleGlobal mirrors a module global store into the module object, so an
+// import of that module while its body is still running observes the names
+// assigned so far. CPython exposes the module dictionary from the moment the
+// module starts executing; Scute builds it as the body runs and finalizes it
+// once the body ends.
+func (e *emitter) syncModuleGlobal(fn *ir.Function, name, value string) {
+	module := e.moduleNameOf(fn)
+	if module == "" || module == "__main__" {
+		return
+	}
+	prefix := module + "."
+	if !strings.HasPrefix(name, prefix) {
+		return
+	}
+	info := e.modules[module]
+	if info == nil || info.Function == nil {
+		return
+	}
+	index, ok := e.moduleIndex[info.Function]
+	if !ok {
+		return
+	}
+	object := e.temp()
+	e.line("  %s = load i64, ptr @.mobj%d", object, index)
+	e.line("  call void @scute_module_set_attr(i64 %s, i64 %s, i64 %s)",
+		object, e.taggedString(strings.TrimPrefix(name, prefix)), value)
 }
 
 // classNamespace reloads the class namespace from argv[0]. The tagged pointer

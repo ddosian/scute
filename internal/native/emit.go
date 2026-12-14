@@ -55,6 +55,7 @@ type emitter struct {
 	moduleValues  map[int]string
 	moduleSlots   map[*ir.Slot]string
 	moduleGlobals map[string]string
+	moduleIndex   map[*ir.Function]int
 
 	// genFrame and genSpill switch value storage to the generator heap frame
 	// while a generator resume body is being emitted.
@@ -87,11 +88,13 @@ func emit(program *ir.Program) (string, error) {
 		moduleValues:  make(map[int]string),
 		moduleSlots:   make(map[*ir.Slot]string),
 		moduleGlobals: make(map[string]string),
+		moduleIndex:   make(map[*ir.Function]int),
 	}
 	for i := range program.Modules {
 		info := &program.Modules[i]
 		e.modules[info.Name] = info
 		e.moduleNames[info.Function] = info.Name
+		e.moduleIndex[info.Function] = i
 	}
 	e.scan()
 	e.scanModuleValues()
@@ -190,10 +193,20 @@ func (e *emitter) scanModuleValues() {
 					continue
 				}
 				spec := instr.Imports[0]
-				if spec.Name != "" || len(instr.Results) == 0 || instr.Results[0] == nil {
+				if len(instr.Results) == 0 || instr.Results[0] == nil {
 					continue
 				}
-				e.moduleValues[instr.Results[0].ID] = spec.Module
+				if spec.Name == "" {
+					name := spec.Module
+					if dot := strings.IndexByte(name, '.'); dot >= 0 {
+						name = name[:dot]
+					}
+					e.moduleValues[instr.Results[0].ID] = name
+					continue
+				}
+				if e.isSubmoduleImport(spec) {
+					e.moduleValues[instr.Results[0].ID] = spec.Module + "." + spec.Name
+				}
 			}
 		}
 	}
@@ -399,12 +412,12 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 		}
 		return e.loadGlobal(fn, instr)
 	case ir.OpStoreGlobal:
-		return e.storeGlobal(instr)
+		return e.storeGlobal(fn, instr)
 	case ir.OpStoreName:
 		if fn.Kind == ir.ClassBodyUnit {
 			return e.classStoreName(instr)
 		}
-		return e.storeGlobal(instr)
+		return e.storeGlobal(fn, instr)
 	case ir.OpDeleteName:
 		if fn.Kind == ir.ClassBodyUnit {
 			return e.classDeleteName(instr)

@@ -91,6 +91,9 @@ func Verify(p *Program) error {
 		if info.Function == p.Module {
 			hasEntry = true
 		}
+		if info.IsPackage && info.PackagePath == "" {
+			return &VerifyError{Function: info.Function, Message: "package module " + info.Name + " has no __path__"}
+		}
 		for j, name := range info.Exports {
 			if name == "" {
 				return &VerifyError{Function: info.Function, Message: "module export has an empty name"}

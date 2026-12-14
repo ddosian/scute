@@ -287,3 +287,54 @@ func TestBinaryRunsLocalModuleImports(t *testing.T) {
 		t.Errorf("stdout = %q, want %q", stdout, want)
 	}
 }
+
+// writeIntegrationTree writes a package tree into dir. Slash-separated file
+// names create the intermediate directories.
+func writeIntegrationTree(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, source := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestBinaryRunsPackageImports(t *testing.T) {
+	dir := t.TempDir()
+	writeIntegrationTree(t, dir, map[string]string{
+		"main.py":         "import pkg\nfrom pkg import mod\nprint(pkg.VALUE)\nprint(mod.twice(3))\nprint(pkg.sub.VALUE)\n",
+		"pkg/__init__.py": "print('pkg init')\nVALUE = 7\nfrom . import sub\n",
+		"pkg/mod.py":      "def twice(x):\n    return x * 2\n",
+		"pkg/sub.py":      "from . import mod\nVALUE = mod.twice(5)\n",
+	})
+	stdout, stderr, exit := runCLI(t, "", "run", filepath.Join(dir, "main.py"))
+	if exit != 0 {
+		t.Fatalf("exit = %d, stderr = %s", exit, stderr)
+	}
+	if want := "pkg init\n7\n6\n10\n"; stdout != want {
+		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+}
+
+func TestBinaryReportsPackageDiagnosticsAgainstTheRightFile(t *testing.T) {
+	dir := t.TempDir()
+	writeIntegrationTree(t, dir, map[string]string{
+		"main.py":         "import pkg.mod\n",
+		"pkg/__init__.py": "",
+		"pkg/mod.py":      "from .. import VALUE\n",
+	})
+	_, stderr, exit := runCLI(t, "", "run", filepath.Join(dir, "main.py"))
+	if exit != 1 {
+		t.Errorf("exit = %d, want 1", exit)
+	}
+	for _, want := range []string{"error[IMP005]", "attempted relative import beyond top-level package",
+		filepath.Join("pkg", "mod.py") + ":1:1", "from .. import VALUE"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr missing %q:\n%s", want, stderr)
+		}
+	}
+}

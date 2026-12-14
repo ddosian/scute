@@ -129,7 +129,7 @@ func TestMissingImportedNameIsDiagnosed(t *testing.T) {
 	}
 }
 
-func TestDottedImportIsReservedForPackages(t *testing.T) {
+func TestMissingPackageIsDiagnosed(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	res, err := compileInDir(t, dir, "import pkg.sub\n")
@@ -137,10 +137,13 @@ func TestDottedImportIsReservedForPackages(t *testing.T) {
 		t.Fatalf("Compile returned an operational error: %v", err)
 	}
 	if !res.HasErrors() {
-		t.Fatal("Compile accepted a submodule import that P7.29 owns")
+		t.Fatal("Compile accepted a submodule import whose package does not exist")
 	}
-	if res.Diagnostics[0].Code != compiler.CodeImportUnsupported {
-		t.Fatalf("diagnostics = %+v, want IMP003", res.Diagnostics)
+	if res.Diagnostics[0].Code != compiler.CodeModuleNotFound {
+		t.Fatalf("diagnostics = %+v, want IMP001", res.Diagnostics)
+	}
+	if !strings.Contains(res.Diagnostics[0].Message, `cannot find module "pkg"`) {
+		t.Errorf("message = %q, want the missing parent package", res.Diagnostics[0].Message)
 	}
 }
 

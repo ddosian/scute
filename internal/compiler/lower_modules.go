@@ -10,14 +10,18 @@ import (
 )
 
 // moduleSource is one analysed module ready for lowering. The entry module is
-// named "__main__"; imported local modules keep their import name.
+// named "__main__"; imported local modules and packages keep their import name.
 type moduleSource struct {
-	name    string
-	file    *source.File
-	mod     *ast.Module
-	info    *semantic.Info
-	globals map[string]bool
-	exports []string
+	name string
+	file *source.File
+	mod  *ast.Module
+	info *semantic.Info
+	// isPackage marks packages. A namespace package has no source file or AST:
+	// it is a directory portion with no __init__.py, so its body is empty.
+	isPackage  bool
+	packageDir string
+	globals    map[string]bool
+	exports    []string
 }
 
 // lowerProgramModules lowers modules into one IR program. The first module is
@@ -58,27 +62,57 @@ func lowerProgramModules(modules []moduleSource) (prog *ir.Program, err error) {
 		if exports == nil {
 			exports = moduleExports(l.moduleGlobals)
 		}
-		name := "<module>"
-		qualname := "<module>"
-		if index > 0 {
-			qualname = unit.name
+		var module *ir.Function
+		if unit.mod == nil {
+			// A namespace package has no __init__.py. It still owns a module
+			// unit so the backend can create its module object (with __path__)
+			// and keep the once-only initialization contract uniform.
+			module = l.emptyModuleUnit(unit.name)
+		} else {
+			name := "<module>"
+			qualname := "<module>"
+			if index > 0 {
+				qualname = unit.name
+			}
+			module = l.newUnit(nil, ir.ModuleUnit, name, qualname, unit.mod.Span(), unit.info.Module, nil, false)
+			ctx := l.unitContextWithEntry(module, unit.info.Module)
+			l.lowerStmts(ctx, unit.mod.Body)
+			if ctx.block != nil {
+				l.terminateReturn(ctx, nil)
+			}
 		}
-		module := l.newUnit(nil, ir.ModuleUnit, name, qualname, unit.mod.Span(), unit.info.Module, nil, false)
 		if index == 0 {
 			l.prog.Module = module
 		}
 		l.prog.Modules = append(l.prog.Modules, ir.ModuleInfo{
-			Name:     unit.name,
-			Function: module,
-			Exports:  exports,
+			Name:        unit.name,
+			Function:    module,
+			Exports:     exports,
+			IsPackage:   unit.isPackage,
+			PackagePath: unit.packageDir,
 		})
-		ctx := l.unitContextWithEntry(module, unit.info.Module)
-		l.lowerStmts(ctx, unit.mod.Body)
-		if ctx.block != nil {
-			l.terminateReturn(ctx, nil)
-		}
 	}
 	return l.prog, nil
+}
+
+// emptyModuleUnit builds the module unit for a namespace package: a single
+// entry block that returns None. It bypasses newUnit because a namespace
+// package has no semantic scope or AST to derive slots from.
+func (l *lowerer) emptyModuleUnit(qualname string) *ir.Function {
+	fn := &ir.Function{
+		ID:       l.nextFunc,
+		Name:     "<module>",
+		Qualname: qualname,
+		Kind:     ir.ModuleUnit,
+	}
+	l.nextFunc++
+	l.prog.Functions = append(l.prog.Functions, fn)
+	block := &ir.Block{ID: l.nextBlock, Name: "entry", Function: fn}
+	l.nextBlock++
+	fn.Blocks = []*ir.Block{block}
+	fn.Entry = block
+	block.Instructions = []*ir.Instruction{{Op: ir.OpReturn}}
+	return fn
 }
 
 // moduleGlobals returns the set of names a module keeps in global slots:
@@ -100,6 +134,9 @@ func moduleGlobals(info *semantic.Info, extra []string) map[string]bool {
 
 func moduleGlobalsForAST(info *semantic.Info, mod *ast.Module, extra []string) map[string]bool {
 	globals := moduleGlobals(info, extra)
+	if mod == nil {
+		return globals
+	}
 	ast.Walk(mod, func(node ast.Node) bool {
 		if decl, ok := node.(*ast.Global); ok {
 			for _, name := range decl.Names {

@@ -301,15 +301,28 @@ func readSource(path string, stdin io.Reader) (*source.File, error) {
 	return source.Load(path)
 }
 
-// render writes diagnostics for file to stderr.
+// render writes diagnostics for file to stderr. Imported-module diagnostics
+// carry their own filename, so each diagnostic is rendered against its own
+// source text; the entry file is the fallback when the diagnostic has none.
 func (a *App) render(file *source.File, ds []diagnostics.Diagnostic) {
 	if len(ds) == 0 {
 		return
 	}
 	opts := diagnostics.RenderOptions{Filename: file.Name(), Color: a.env.Color}
-	// A write error on stderr cannot be reported more usefully; the exit code
-	// already signals failure.
-	_ = diagnostics.Render(a.env.Stderr, file.Text(), ds, opts)
+	for i, d := range ds {
+		if i > 0 {
+			fmt.Fprintln(a.env.Stderr)
+		}
+		src := file.Text()
+		if name := d.Filename; name != "" && name != file.Name() {
+			if data, err := os.ReadFile(name); err == nil {
+				src = data
+			}
+		}
+		// A write error on stderr cannot be reported more usefully; the exit
+		// code already signals failure.
+		_ = diagnostics.Render(a.env.Stderr, src, []diagnostics.Diagnostic{d}, opts)
+	}
 }
 
 // finish converts the outcome of a driver call into an exit code, reporting

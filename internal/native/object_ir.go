@@ -47,6 +47,68 @@ entry:
   ret i64 %%addr
 }
 
+; scute_module_set_attr adds or replaces one module dictionary entry. Imported
+; submodules attach themselves to their parent package through this helper, and
+; module finalization uses it so those attachments survive. Dictionaries may
+; grow by allocating a replacement, so the live pointer is written back.
+define internal void @scute_module_set_attr(i64 %%module, i64 %%key, i64 %%value) {
+entry:
+  %%tag = and i64 %%module, 7
+  %%isobj = icmp eq i64 %%tag, 0
+  br i1 %%isobj, label %%object, label %%bad
+object:
+  %%addr = and i64 %%module, -8
+  %%ptr = inttoptr i64 %%addr to ptr
+  %%kind = load i64, ptr %%ptr
+  %%ismodule = icmp eq i64 %%kind, %d
+  br i1 %%ismodule, label %%set, label %%bad
+set:
+  %%dp = getelementptr i64, ptr %%ptr, i64 2
+  %%dict = load i64, ptr %%dp
+  %%live = call i64 @scute_dict_put(i64 %%dict, i64 %%key, i64 %%value)
+  store i64 %%live, ptr %%dp
+  ret void
+bad:
+  call void @scute_rt_error(ptr %s)
+  unreachable
+}
+
+; scute_module_get_optional reads one module dictionary entry without raising.
+; The first result word is 1 when the key is present, 0 when absent; the second
+; is the value (None when absent). From-imports use it to try the package
+; attribute before importing a submodule of the same name.
+define internal { i64, i64 } @scute_module_get_optional(i64 %%module, i64 %%key) {
+entry:
+  %%tag = and i64 %%module, 7
+  %%isobj = icmp eq i64 %%tag, 0
+  br i1 %%isobj, label %%object, label %%bad
+object:
+  %%addr = and i64 %%module, -8
+  %%ptr = inttoptr i64 %%addr to ptr
+  %%kind = load i64, ptr %%ptr
+  %%ismodule = icmp eq i64 %%kind, %d
+  br i1 %%ismodule, label %%lookup, label %%bad
+lookup:
+  %%dp = getelementptr i64, ptr %%ptr, i64 2
+  %%dict = load i64, ptr %%dp
+  %%live = call i64 @scute_resolve_boxed(i64 %%dict)
+  %%idx = call i64 @scute_dict_find_index(i64 %%live, i64 %%key)
+  %%missing = icmp slt i64 %%idx, 0
+  br i1 %%missing, label %%absent, label %%found
+found:
+  %%value = call i64 @scute_dict_get(i64 %%live, i64 %%key)
+  %%p0 = insertvalue { i64, i64 } undef, i64 1, 0
+  %%p1 = insertvalue { i64, i64 } %%p0, i64 %%value, 1
+  ret { i64, i64 } %%p1
+absent:
+  %%a0 = insertvalue { i64, i64 } undef, i64 0, 0
+  %%a1 = insertvalue { i64, i64 } %%a0, i64 %d, 1
+  ret { i64, i64 } %%a1
+bad:
+  call void @scute_rt_error(ptr %s)
+  unreachable
+}
+
 define internal i64 @scute_type_new(i64 %%name, i64 %%bases, i64 %%dict) {
 entry:
   %%ptr = call ptr @scute_alloc_words(i64 4)
@@ -381,6 +443,8 @@ unsupported:
   unreachable
 }
 `, containerKindModule,
+		containerKindModule, e.str("TypeError: module attribute target is not a module"),
+		containerKindModule, tagNone, m.attrMissing,
 		containerKindType, containerKindInstance,
 		containerKindType, tagNone, m.notAType,
 		containerKindInstance, containerKindType, containerKindGenerator, containerKindException, containerKindModule,

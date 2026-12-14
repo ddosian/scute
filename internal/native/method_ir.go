@@ -177,11 +177,13 @@ func (e *emitter) loadAttr(instr *ir.Instruction) error {
 	}
 	name := instr.Name
 	if moduleName, isModule := e.moduleValues[instr.Args[0].ID]; isModule {
-		if mod, ok := stdlib.Lookup(moduleName); ok {
-			return e.loadStdlibAttr(mod, instr)
+		if e.modules[moduleName] == nil {
+			if mod, ok := stdlib.Lookup(moduleName); ok {
+				return e.loadStdlibAttr(mod, instr)
+			}
 		}
-		// Local module attributes always come from the module dictionary, even
-		// when the name is also a recognised built-in method.
+		// Local module and package attributes always come from the module
+		// dictionary, even when the name is also a recognised built-in method.
 		return e.loadObjectAttr(instr)
 	}
 	if !nativeMethod(name) {
