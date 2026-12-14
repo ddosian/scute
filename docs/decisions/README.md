@@ -40,6 +40,7 @@ dependencies.
 | [0009](0009-list-superseded-header.md) | List growth uses a negative-length superseded header | Accepted |
 | [0010](0010-general-allocator.md) | General chunked allocator for container storage | Accepted |
 | [0011](0011-indirect-call-binders.md) | Per-function binders for indirect calls | Accepted |
+| [0012](0012-cooperative-error-channel.md) | Cooperative error channel for catchable exceptions | Accepted |
 
 ## Template
 
