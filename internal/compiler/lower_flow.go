@@ -235,8 +235,34 @@ func (l *lowerer) lowerTry(ctx *lowerContext, n *ast.Try) {
 			if handler.Name != "" {
 				l.storeByName(ctx, handler.Name, caught, handler.Span())
 			}
+			// `except E as name` unbinds name on every exit path. The clause
+			// body is protected by a small handler that deletes the name and
+			// re-raises; transfers (return/break/continue) delete it through
+			// the cleanup stack.
+			cleanupLen := len(ctx.cleanups)
+			if handler.Name != "" {
+				bodyRegion := l.exceptNameRegion(ctx, handler.Name, handler.Span(), handlerRegions)
+				ctx.cleanups = append(ctx.cleanups, cleanup{
+					kind: cleanupExceptName,
+					name: handler.Name,
+					span: handler.Span(),
+				})
+				ctx.regions = append(append([]*ir.ExceptionRegion(nil), handlerRegions...), bodyRegion)
+				// matchBody was created before the region existed; update its
+				// protection so the first body statement is covered too.
+				matchBody.ExceptionRegions = append([]*ir.ExceptionRegion(nil), ctx.regions...)
+			}
+			ctx.excepts = append(ctx.excepts, caught)
 			l.lowerStmts(ctx, handler.Body)
+			ctx.excepts = ctx.excepts[:len(ctx.excepts)-1]
+			if handler.Name != "" {
+				ctx.cleanups = ctx.cleanups[:cleanupLen]
+				ctx.regions = handlerRegions
+			}
 			if ctx.block != nil {
+				if handler.Name != "" {
+					l.deleteByName(ctx, handler.Name, handler.Span())
+				}
 				if finallyBlock != nil {
 					l.storeLocal(ctx, reasonSlot, l.intConst(ctx, 0, handler.Span()), handler.Span())
 					l.terminateJump(ctx, finallyBlock, handler.Span())
@@ -290,6 +316,29 @@ func (l *lowerer) lowerTry(ctx *lowerContext, n *ast.Try) {
 		}
 	}
 	ctx.block = after
+}
+
+// exceptNameRegion builds the implicit handler that unbinds an `except ... as
+// name` target when the clause body raises. It catches the in-flight exception,
+// deletes the name and re-raises, so an outer handler observes the original
+// exception and the name is unbound afterwards.
+func (l *lowerer) exceptNameRegion(ctx *lowerContext, name string, span source.Range, outer []*ir.ExceptionRegion) *ir.ExceptionRegion {
+	handler := l.newBlock(ctx, "except.name.handler", span)
+	handler.ExceptionRegions = append([]*ir.ExceptionRegion(nil), outer...)
+	region := &ir.ExceptionRegion{ID: l.nextRegion, Handler: handler, Span: span}
+	l.nextRegion++
+	ctx.fn.Regions = append(ctx.fn.Regions, region)
+
+	savedBlock := ctx.block
+	savedRegions := ctx.regions
+	ctx.block = handler
+	ctx.regions = handler.ExceptionRegions
+	l.emitResult(ctx, ir.OpCatch, span, ir.DynType)
+	l.deleteByName(ctx, name, span)
+	l.terminateRaise(ctx, nil, nil, span, true)
+	ctx.block = savedBlock
+	ctx.regions = savedRegions
+	return region
 }
 
 func (l *lowerer) lowerTryStarHandlers(ctx *lowerContext, n *ast.Try, caught *ir.Value, handlerBlock, after, finallyBlock *ir.Block, reasonSlot *ir.Slot) {
@@ -400,6 +449,8 @@ func (l *lowerer) emitCleanups(ctx *lowerContext, cleanupLen int) bool {
 			l.resultFor(exit, ir.BoolType)
 		case cleanupFinally:
 			l.lowerStmts(ctx, action.body)
+		case cleanupExceptName:
+			l.deleteByName(ctx, action.name, action.span)
 		}
 		ctx.regions = original
 		ctx.cleanups = saved

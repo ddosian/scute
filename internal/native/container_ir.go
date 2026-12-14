@@ -526,7 +526,7 @@ check_set:
   br i1 %%is_set, label %%set, label %%check_type
 check_type:
   %%is_type = icmp eq i64 %%okind, %d
-  br i1 %%is_type, label %%bad_type, label %%check_exception
+  br i1 %%is_type, label %%type_repr, label %%check_exception
 check_exception:
   %%is_exception = icmp eq i64 %%okind, %d
   br i1 %%is_exception, label %%exception, label %%check_instance
@@ -664,9 +664,9 @@ range_done:
   %%rtailpos = phi i64 [ %%repos, %%range ], [ %%rsteppos, %%range_step ]
   %%rclosepos = call i64 @scute_repr_cstr(ptr %s, ptr %%buf, i64 %%rtailpos)
   ret i64 %%rclosepos
-bad_type:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+type_repr:
+  %%typepos = call i64 @scute_type_repr_into(i64 %%value, ptr %%buf, i64 %%pos)
+  ret i64 %%typepos
 bad_instance:
   call void @scute_rt_error(ptr %s)
   unreachable
@@ -689,5 +689,5 @@ deep_error:
 		openClass, closeClass,
 		containerDepthLimit, openList, openTuple, comma,
 		bareComma, closeList, closeTuple, rangeOpen, comma, comma, rangeClose,
-		m.typeRepr, m.instanceRepr, m.boundMethodRepr, m.iteratorRepr, m.recursion)
+		m.instanceRepr, m.boundMethodRepr, m.iteratorRepr, m.recursion)
 }

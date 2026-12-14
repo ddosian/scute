@@ -7,35 +7,54 @@ import (
 	"github.com/ddosian/scute/internal/ir"
 )
 
-// Exception values and explicit raise (P7.12).
+// Exception values, exception classes and explicit raise (P7.12/P7.14/P7.16).
 //
-// An exception value is a boxed object (tag 0) with logical kind 18. The layout
-// is six i64 words:
+// A built-in exception class is a real type object (kind 15) created lazily
+// through one interned accessor per name, so `ValueError` is a stable class
+// whose MRO is the built-in hierarchy followed by `object`. That is what lets
+// `class MyError(Exception)` build a normal type through the P7.08 MRO core,
+// and it is how except clauses, isinstance and issubclass share one matching
+// rule: walk the exception instance's class MRO.
 //
-//	[kind = 18][role][type name][payload][cause][traceback]
+// An exception instance is a boxed object (tag 0) with logical kind 18 and
+// seven words:
 //
-// role 0 is a built-in exception class and therefore a callable constructor:
-// `payload` names the immediate base class (a tagged string, or None for
-// BaseException) and `cause` is None. role 1 is an exception instance:
-// `payload` is the tagged tuple of positional constructor arguments and `cause`
-// is either None or another exception instance. `traceback` is None until the
-// value is raised (P7.16); scute_frame_capture replaces it with the tuple of
-// frame records current at the raise site.
+//	[kind = 18][role = 1][class][args][cause][traceback][dict]
 //
-// The class hierarchy is limited to the built-in names below. User-defined
-// exception classes inherit from Exception and therefore need the P7.08
-// inheritance core; P7.12 reports them as unsupported instead of pretending
-// they work. Catching, matching by MRO, implicit context, traceback frames and
-// exception groups are P7.13-P7.17.
+// `class` is the interned built-in class or the user-defined subclass type,
+// `args` is the tagged tuple of constructor arguments, `cause` is None or the
+// explicit `raise ... from` exception, `traceback` is None until the value is
+// raised (P7.16; scute_frame_capture replaces it with the tuple of frame
+// records current at the raise site), and `dict` holds user attributes set by
+// an __init__ override or later assignment. The role word stays 1 so older
+// kind-based checks keep a single meaning; the class role disappeared when
+// classes became type objects.
 //
-// `raise` resolves its operand through scute_exception_resolve, which converts
-// a class to an instance with no arguments and turns any other value into a
-// TypeError with CPython's message. The resolved instance's cause is stored,
-// then the exception is published on the cooperative channel: a protected block
+// `class` is the interned built-in class or the user-defined subclass type,
+// `args` is the tagged tuple of constructor arguments, `cause` is None or the
+// explicit `raise ... from` exception, and `dict` holds user attributes set by
+// an __init__ override or later assignment. The role word stays 1 so older
+// kind-based checks keep a single meaning; the class role disappeared when
+// classes became type objects.
+//
+// `raise` resolves its operand through scute_exception_resolve, which accepts
+// an instance or an exception class (constructed with no arguments) and turns
+// any other value into a TypeError with CPython's message. The resolved
+// instance's explicit cause is stored only when a `from` clause is present, so
+// re-raising an exception preserves an existing __cause__ as CPython does. The
+// exception is then published on the cooperative channel: a protected block
 // branches to its handler, otherwise the function returns to its unwind edge
 // and main renders the uncaught report through scute_rt_uncaught. Raised
 // exceptions never go through scute_rt_error; that entry stays the internal
 // diagnostics path.
+//
+// Direct construction of a built-in exception class uses scute_exception_new,
+// while scute_class_call routes every exception subclass through
+// scute_exception_construct, which pre-fills args from the constructor
+// arguments (as BaseException.__new__ does) and then runs the resolved
+// __init__. BaseException installs the built-in __init__ binder in its class
+// dictionary, so super().__init__(...), inherited construction and keyword
+// rejection all match CPython.
 
 // builtinException describes one built-in exception class and its immediate
 // base. The table is immutable and iterated in source order only.
@@ -44,10 +63,10 @@ type builtinException struct {
 	base string
 }
 
-// builtinExceptions is the supported BaseException hierarchy. Adding a name
-// here is the only registration needed: exception names resolve as statically
-// lowered builtins, constructors accept positional arguments, and the class
-// object records its base for the future MRO work.
+// builtinExceptions is the supported BaseException hierarchy in topological
+// order: an entry's base always appears before it. Adding a name here is the
+// only registration needed; the class accessor, the name lookup and the MRO
+// come from this table.
 var builtinExceptions = [...]builtinException{
 	{"BaseException", ""},
 	{"Exception", "BaseException"},
@@ -59,6 +78,7 @@ var builtinExceptions = [...]builtinException{
 	{"IndexError", "LookupError"},
 	{"AttributeError", "Exception"},
 	{"NameError", "Exception"},
+	{"UnboundLocalError", "NameError"},
 	{"RuntimeError", "Exception"},
 	{"ZeroDivisionError", "ArithmeticError"},
 	{"OverflowError", "ArithmeticError"},
@@ -81,6 +101,12 @@ const (
 	exceptionArgsName        = "args"
 )
 
+// exceptionClassAccessor returns the LLVM accessor that returns the interned
+// type object for a built-in exception name.
+func exceptionClassAccessor(name string) string {
+	return "scute_exception_type_" + name
+}
+
 // nativeException reports whether name is a statically lowered built-in
 // exception class.
 func nativeException(name string) bool {
@@ -102,17 +128,11 @@ func exceptionBase(name string) (string, bool) {
 	return "", false
 }
 
-// exceptionClassValue emits the runtime class value for a built-in exception
-// name. Each load allocates a fresh class object; P7.12 does not rely on class
-// identity and the singleton table can arrive with the type work in P7.08.
+// exceptionClassValue emits a call to the interned accessor for a built-in
+// exception class. Every load of the same name returns the same type object.
 func (e *emitter) exceptionClassValue(name string) string {
-	base := fmt.Sprintf("%d", tagNone)
-	if parent, ok := exceptionBase(name); ok && parent != "" {
-		base = e.taggedString(parent)
-	}
-	className := e.taggedString(name)
 	value := e.temp()
-	e.line("  %s = call i64 @scute_exception_class(i64 %s, i64 %s)", value, className, base)
+	e.line("  %s = call i64 @%s()", value, exceptionClassAccessor(name))
 	return value
 }
 
@@ -133,7 +153,7 @@ func (e *emitter) exceptionConstruct(instr *ir.Instruction, name string) error {
 	}
 	args := e.exceptionArgs(values)
 	e.assign(instr, fmt.Sprintf("call i64 @scute_exception_new(i64 %s, i64 %s, i64 %d)",
-		e.taggedString(name), args, tagNone))
+		e.exceptionClassValue(name), args, tagNone))
 	return nil
 }
 
@@ -164,22 +184,32 @@ func (e *emitter) raise(block *ir.Block, instr *ir.Instruction) error {
 	causeSlot := e.temp()
 	e.line("  %s = alloca i64", causeSlot)
 
-	typeName := e.taggedString("TypeError")
+	typeClass := e.exceptionClassValue("TypeError")
 	target := e.temp()
 	e.line("  %s = call i64 @scute_exception_resolve(i64 %s, i64 %s, ptr %s)",
-		target, exc, typeName, e.str(raiseTypeMessage))
+		target, exc, typeClass, e.str(raiseTypeMessage))
 	e.line("  store i64 %s, ptr %s", target, targetSlot)
 	e.line("  store i64 %d, ptr %s", tagNone, causeSlot)
+
+	// Resolving a class operand runs its __init__ with no arguments, which can
+	// itself raise. That pending exception wins, exactly as in CPython.
+	pending := e.temp()
+	e.line("  %s = load i64, ptr @.scute_pending_exception", pending)
+	set := e.temp()
+	e.line("  %s = icmp ne i64 %s, 0", set, pending)
+	resolved := e.label("raise_resolved")
+	e.line("  br i1 %s, label %%%s, label %%%s", set, e.pendingTarget(block), resolved)
+	e.line("%s:", resolved)
 
 	if len(instr.Args) > 1 && instr.Args[1] != nil {
 		cause, err := e.value(instr.Args[1])
 		if err != nil {
 			return err
 		}
-		resolved := e.temp()
-		e.line("  %s = call i64 @scute_exception_cause(i64 %s)", resolved, cause)
+		resolvedCause := e.temp()
+		e.line("  %s = call i64 @scute_exception_cause(i64 %s)", resolvedCause, cause)
 		invalid := e.temp()
-		e.line("  %s = icmp eq i64 %s, 0", invalid, resolved)
+		e.line("  %s = icmp eq i64 %s, 0", invalid, resolvedCause)
 		good := e.label("raise_cause")
 		bad := e.label("raise_cause_type")
 		merge := e.label("raise_ready")
@@ -189,20 +219,24 @@ func (e *emitter) raise(block *ir.Block, instr *ir.Instruction) error {
 		args := e.exceptionArgs([]string{message})
 		replacement := e.temp()
 		e.line("  %s = call i64 @scute_exception_new(i64 %s, i64 %s, i64 %d)",
-			replacement, typeName, args, tagNone)
+			replacement, typeClass, args, tagNone)
 		e.line("  store i64 %s, ptr %s", replacement, targetSlot)
 		e.line("  br label %%%s", merge)
 		e.line("%s:", good)
-		e.line("  store i64 %s, ptr %s", resolved, causeSlot)
+		e.line("  store i64 %s, ptr %s", resolvedCause, causeSlot)
 		e.line("  br label %%%s", merge)
 		e.line("%s:", merge)
 	}
 
 	finalTarget := e.temp()
 	e.line("  %s = load i64, ptr %s", finalTarget, targetSlot)
-	finalCause := e.temp()
-	e.line("  %s = load i64, ptr %s", finalCause, causeSlot)
-	e.line("  call void @scute_exception_set_cause(i64 %s, i64 %s)", finalTarget, finalCause)
+	// Only an explicit `raise ... from` touches __cause__; re-raising an
+	// exception object preserves the cause it already carries.
+	if len(instr.Args) > 1 && instr.Args[1] != nil {
+		finalCause := e.temp()
+		e.line("  %s = load i64, ptr %s", finalCause, causeSlot)
+		e.line("  call void @scute_exception_set_cause(i64 %s, i64 %s)", finalTarget, finalCause)
+	}
 	e.line("  call void @scute_frame_capture(i64 %s)", finalTarget)
 	if e.genSpill {
 		// Generator bodies do not participate in the cooperative channel yet
@@ -229,10 +263,11 @@ func (e *emitter) catch(instr *ir.Instruction) error {
 }
 
 // matchException lowers the MATCH_EXCEPTION terminator. Matching walks the
-// caught exception's built-in base chain, so `except LookupError` catches an
-// IndexError. Tuples of classes are supported; matching by a user-defined class
-// waits for inheritance (P7.08).
-func (e *emitter) matchException(instr *ir.Instruction) error {
+// caught instance's class MRO, so `except LookupError` catches an IndexError
+// and `except BaseException` catches a user subclass. Tuple targets are tested
+// in order; a non-exception class operand sets the pending TypeError and
+// propagates instead of silently failing to match.
+func (e *emitter) matchException(block *ir.Block, instr *ir.Instruction) error {
 	if len(instr.Args) != 2 || len(instr.Blocks) != 2 {
 		return fmt.Errorf("native: MATCH_EXCEPTION needs an exception, a type and two blocks")
 	}
@@ -246,18 +281,37 @@ func (e *emitter) matchException(instr *ir.Instruction) error {
 	}
 	matched := e.temp()
 	e.line("  %s = call i64 @scute_exception_matches(i64 %s, i64 %s)", matched, exc, typ)
+	pending := e.temp()
+	e.line("  %s = load i64, ptr @.scute_pending_exception", pending)
+	set := e.temp()
+	e.line("  %s = icmp ne i64 %s, 0", set, pending)
+	decide := e.label("match_exception")
+	e.line("  br i1 %s, label %%%s, label %%%s", set, e.pendingTarget(block), decide)
+	e.line("%s:", decide)
 	cond := e.temp()
 	e.line("  %s = icmp ne i64 %s, 0", cond, matched)
 	e.line("  br i1 %s, label %%b%d, label %%b%d", cond, instr.Blocks[0].ID, instr.Blocks[1].ID)
 	return nil
 }
 
-// reraise lowers the RERAISE terminator: it restores the current exception into
-// the pending slot and unwinds. A bare reraise with no active exception is a
+// reraise lowers the RERAISE terminator: it republishes the caught exception
+// and unwinds without recapturing its traceback, so a bare re-raise reports the
+// original raise frames. An optional operand names the exception the lowering
+// selected (the innermost handler's caught value); otherwise the runtime's
+// active-exception slot is used. A bare reraise with no active exception is a
 // RuntimeError, matching CPython.
-func (e *emitter) reraise(block *ir.Block) error {
-	current := e.temp()
-	e.line("  %s = load i64, ptr @.scute_current_exception", current)
+func (e *emitter) reraise(block *ir.Block, instr *ir.Instruction) error {
+	var current string
+	if len(instr.Args) > 0 && instr.Args[0] != nil {
+		value, err := e.value(instr.Args[0])
+		if err != nil {
+			return err
+		}
+		current = value
+	} else {
+		current = e.temp()
+		e.line("  %s = load i64, ptr @.scute_current_exception", current)
+	}
 	missing := e.temp()
 	e.line("  %s = icmp eq i64 %s, 0", missing, current)
 	have := e.label("reraise")
@@ -272,133 +326,44 @@ func (e *emitter) reraise(block *ir.Block) error {
 	return nil
 }
 
+// pendingTarget names the block a pending exception propagates to: the
+// innermost handler protecting block, or the function unwind edge. The current
+// block is skipped when it is that handler, which cannot happen for well-formed
+// regions but would otherwise emit a self-loop.
+func (e *emitter) pendingTarget(block *ir.Block) string {
+	for i := len(block.ExceptionRegions) - 1; i >= 0; i-- {
+		handler := block.ExceptionRegions[i].Handler
+		if handler != nil && handler.ID != block.ID {
+			return fmt.Sprintf("b%d", handler.ID)
+		}
+	}
+	return e.unwind
+}
+
 // emitPropagate ends a raising terminator by branching to the innermost
 // exception handler for block, or to the function unwind edge. main reports a
 // pending exception that reaches the module boundary.
 func (e *emitter) emitPropagate(block *ir.Block) {
-	if n := len(block.ExceptionRegions); n > 0 {
-		e.line("  br label %%b%d", block.ExceptionRegions[n-1].Handler.ID)
-		return
-	}
-	e.line("  br label %%%s", e.unwind)
+	e.line("  br label %%%s", e.pendingTarget(block))
 }
 
-// emitExceptionSupport emits the compiled exception object helpers. The
-// assembly runtimes only provide scute_rt_uncaught (write the report to stderr
-// and exit 1); everything above that lives here so targets cannot drift.
+// emitExceptionSupport emits the interned built-in exception classes, the
+// exception value constructors and the compiled rendering helpers. The assembly
+// runtimes only provide scute_rt_uncaught (write the report to stderr and exit
+// 1); everything above that lives in Go so targets cannot drift.
 func (e *emitter) emitExceptionSupport(m containerMessages) {
-	text := `define internal i64 @scute_exception_class(i64 %name, i64 %base) {
-entry:
-  %ptr = call ptr @scute_alloc_words(i64 6)
-  store i64 @@KIND@@, ptr %ptr
-  %rolep = getelementptr i64, ptr %ptr, i64 1
-  store i64 0, ptr %rolep
-  %namep = getelementptr i64, ptr %ptr, i64 2
-  store i64 %name, ptr %namep
-  %basep = getelementptr i64, ptr %ptr, i64 3
-  store i64 %base, ptr %basep
-  %causep = getelementptr i64, ptr %ptr, i64 4
-  store i64 3, ptr %causep
-  %tbp = getelementptr i64, ptr %ptr, i64 5
-  store i64 3, ptr %tbp
-  %addr = ptrtoint ptr %ptr to i64
-  ret i64 %addr
+	e.emitExceptionClassAccessors()
+	e.emitExceptionNameLookup()
+	e.emitExceptionConstruction(m)
+	e.emitExceptionRendering()
 }
 
-define internal i64 @scute_exception_new(i64 %name, i64 %args, i64 %cause) {
-entry:
-  %ptr = call ptr @scute_alloc_words(i64 6)
-  store i64 @@KIND@@, ptr %ptr
-  %rolep = getelementptr i64, ptr %ptr, i64 1
-  store i64 1, ptr %rolep
-  %namep = getelementptr i64, ptr %ptr, i64 2
-  store i64 %name, ptr %namep
-  %argsp = getelementptr i64, ptr %ptr, i64 3
-  store i64 %args, ptr %argsp
-  %causep = getelementptr i64, ptr %ptr, i64 4
-  store i64 %cause, ptr %causep
-  %tbp = getelementptr i64, ptr %ptr, i64 5
-  store i64 3, ptr %tbp
-  %addr = ptrtoint ptr %ptr to i64
-  ret i64 %addr
-}
-
-; scute_exception_resolve_raw returns the value unchanged when it is an
-; exception instance, constructs a fresh instance for a class, and returns 0 for
-; every other value.
-define internal i64 @scute_exception_resolve_raw(i64 %value) {
-entry:
-  %tag = and i64 %value, 7
-  %isobj = icmp eq i64 %tag, 0
-  br i1 %isobj, label %check, label %bad
-check:
-  %addr = and i64 %value, -8
-  %ptr = inttoptr i64 %addr to ptr
-  %kind = load i64, ptr %ptr
-  %isexc = icmp eq i64 %kind, @@KIND@@
-  br i1 %isexc, label %role, label %bad
-role:
-  %rolep = getelementptr i64, ptr %ptr, i64 1
-  %r = load i64, ptr %rolep
-  %isinst = icmp eq i64 %r, 1
-  br i1 %isinst, label %instance, label %checkclass
-checkclass:
-  %isclass = icmp eq i64 %r, 0
-  br i1 %isclass, label %class, label %bad
-instance:
-  ret i64 %value
-class:
-  %namep = getelementptr i64, ptr %ptr, i64 2
-  %name = load i64, ptr %namep
-  %empty = call i64 @scute_tuple_new(i64 0)
-  %made = call i64 @scute_exception_new(i64 %name, i64 %empty, i64 3)
-  ret i64 %made
-bad:
-  ret i64 0
-}
-
-; scute_exception_resolve always returns an exception instance. A non-exception
-; operand becomes TypeError(message), matching CPython's raise diagnostics.
-define internal i64 @scute_exception_resolve(i64 %value, i64 %typeName, ptr %message) {
-entry:
-  %resolved = call i64 @scute_exception_resolve_raw(i64 %value)
-  %bad = icmp eq i64 %resolved, 0
-  br i1 %bad, label %invalid, label %ok
-invalid:
-  %msgp = ptrtoint ptr %message to i64
-  %msg = or i64 %msgp, 4
-  %args = call i64 @scute_tuple_new(i64 1)
-  call void @scute_tuple_init(i64 %args, i64 0, i64 %msg)
-  %err = call i64 @scute_exception_new(i64 %typeName, i64 %args, i64 3)
-  ret i64 %err
-ok:
-  ret i64 %resolved
-}
-
-; scute_exception_cause returns None for None, an exception instance for a
-; class or instance, and 0 for an invalid explicit cause.
-define internal i64 @scute_exception_cause(i64 %value) {
-entry:
-  %isnone = icmp eq i64 %value, 3
-  br i1 %isnone, label %none, label %resolve
-none:
-  ret i64 3
-resolve:
-  %resolved = call i64 @scute_exception_resolve_raw(i64 %value)
-  ret i64 %resolved
-}
-
-define internal void @scute_exception_set_cause(i64 %exc, i64 %cause) {
-entry:
-  %addr = and i64 %exc, -8
-  %ptr = inttoptr i64 %addr to ptr
-  %causep = getelementptr i64, ptr %ptr, i64 4
-  store i64 %cause, ptr %causep
-  ret void
-}
-
-; scute_exception_text_into renders str(args) at buf+pos: nothing for no
-; arguments, the argument itself for one, and the tuple otherwise.
+// emitExceptionRendering emits str/repr rendering, the uncaught report and the
+// attribute fallback used by exception instances.
+func (e *emitter) emitExceptionRendering() {
+	text := `; scute_exception_text_into renders str(args) at buf+pos: nothing for no
+; arguments, the argument itself for one, and the tuple otherwise. A KeyError's
+; single argument is rendered with repr, matching CPython.
 define internal i64 @scute_exception_text_into(i64 %exc, ptr %buf, i64 %pos) {
 entry:
   %addr = and i64 %exc, -8
@@ -416,8 +381,7 @@ checkone:
 single:
   %ep = getelementptr i64, ptr %aptr, i64 1
   %value = load i64, ptr %ep
-  %enamep = getelementptr i64, ptr %ptr, i64 2
-  %ename = load i64, ptr %enamep
+  %ename = call i64 @scute_exception_class_name(i64 %exc)
   %keyp = ptrtoint ptr @@KEYNAME@@ to i64
   %keyname = or i64 %keyp, 4
   %iskey = call i64 @scute_equal_value(i64 %ename, i64 %keyname)
@@ -436,10 +400,7 @@ empty:
 ; instance has no arguments) as a fresh tagged string.
 define internal i64 @scute_exception_line_value(i64 %exc) {
 entry:
-  %addr = and i64 %exc, -8
-  %ptr = inttoptr i64 %addr to ptr
-  %namep = getelementptr i64, ptr %ptr, i64 2
-  %name = load i64, ptr %namep
+  %name = call i64 @scute_exception_class_name(i64 %exc)
   %end = call i64 @scute_exception_text_into(i64 %exc, ptr @.scute_repr_buf, i64 0)
   %text = call i64 @scute_str_copy(ptr @.scute_repr_buf, i64 %end)
   %empty = icmp eq i64 %end, 0
@@ -504,14 +465,13 @@ done:
 ; scute_exception_repr_into renders repr(instance): Name(repr(args)...).
 define internal i64 @scute_exception_repr_into(i64 %exc, ptr %buf, i64 %pos) {
 entry:
-  %addr = and i64 %exc, -8
-  %ptr = inttoptr i64 %addr to ptr
-  %namep = getelementptr i64, ptr %ptr, i64 2
-  %name = load i64, ptr %namep
+  %name = call i64 @scute_exception_class_name(i64 %exc)
   %nameaddr = and i64 %name, -8
   %nameptr = inttoptr i64 %nameaddr to ptr
   %openpos = call i64 @scute_repr_cstr(ptr %nameptr, ptr %buf, i64 %pos)
   %lparen = call i64 @scute_repr_putc(ptr %buf, i64 %openpos, i8 40)
+  %addr = and i64 %exc, -8
+  %ptr = inttoptr i64 %addr to ptr
   %argsp = getelementptr i64, ptr %ptr, i64 3
   %args = load i64, ptr %argsp
   %aaddr = and i64 %args, -8
@@ -544,50 +504,59 @@ close:
   ret i64 %rparen
 }
 
-; scute_exception_call invokes a built-in exception class value reached through
-; an indirect call. Keywords are refused because the constructor takes
-; positional arguments only.
-define internal i64 @scute_exception_call(i64 %cls, i32 %argc, ptr %argv, i64 %kwdict) {
+; scute_exception_attr_get is the attribute fallback for exception instances:
+; class descriptors, the instance dictionary, then __getattr__. The args,
+; __cause__, __class__ and __dict__ names are handled by scute_attr_get.
+define internal i64 @scute_exception_attr_get(i64 %exc, i64 %key) {
 entry:
-  %isnull = icmp eq i64 %kwdict, 0
-  br i1 %isnull, label %build, label %checkkw
-checkkw:
-  %klen = call i64 @scute_dict_len_raw(i64 %kwdict)
-  %has = icmp sgt i64 %klen, 0
-  br i1 %has, label %keyword, label %build
-keyword:
-  call void @scute_rt_error(ptr @@KEYWORDERR@@)
-  unreachable
-build:
-  %count = sext i32 %argc to i64
-  %args = call i64 @scute_tuple_new(i64 %count)
-  br label %loop
-loop:
-  %i = phi i64 [ 0, %build ], [ %next, %body ]
-  %done = icmp sge i64 %i, %count
-  br i1 %done, label %finish, label %body
-body:
-  %srcp = getelementptr i64, ptr %argv, i64 %i
-  %value = load i64, ptr %srcp
-  call void @scute_tuple_init(i64 %args, i64 %i, i64 %value)
-  %next = add i64 %i, 1
-  br label %loop
-finish:
-  %addr = and i64 %cls, -8
+  %addr = and i64 %exc, -8
   %ptr = inttoptr i64 %addr to ptr
-  %namep = getelementptr i64, ptr %ptr, i64 2
-  %name = load i64, ptr %namep
-  %result = call i64 @scute_exception_new(i64 %name, i64 %args, i64 3)
-  ret i64 %result
+  %classp = getelementptr i64, ptr %ptr, i64 2
+  %class = load i64, ptr %classp
+  %pair = call { i64, i64 } @scute_type_lookup_optional(i64 %class, i64 %key)
+  %found = extractvalue { i64, i64 } %pair, 0
+  %classval = extractvalue { i64, i64 } %pair, 1
+  %has = icmp ne i64 %found, 0
+  br i1 %has, label %check_data, label %instance_dict
+check_data:
+  %dk = call i64 @scute_descriptor_kind(i64 %classval)
+  %isdata = icmp eq i64 %dk, 1
+  br i1 %isdata, label %data_get, label %instance_dict
+data_get:
+  %dvalue = call i64 @scute_descriptor_get(i64 %classval, i64 %exc, i64 %class)
+  ret i64 %dvalue
+instance_dict:
+  %dictp = getelementptr i64, ptr %ptr, i64 6
+  %dict = load i64, ptr %dictp
+  %live = call i64 @scute_resolve_boxed(i64 %dict)
+  %idx = call i64 @scute_dict_find_index(i64 %live, i64 %key)
+  %missing = icmp slt i64 %idx, 0
+  br i1 %missing, label %class_value, label %dict_found
+dict_found:
+  %value = call i64 @scute_dict_get(i64 %live, i64 %key)
+  ret i64 %value
+class_value:
+  %has2 = icmp ne i64 %found, 0
+  br i1 %has2, label %class_descriptor, label %hook
+class_descriptor:
+  %dk2 = call i64 @scute_descriptor_kind(i64 %classval)
+  %isdesc = icmp ne i64 %dk2, 0
+  br i1 %isdesc, label %nondata_get, label %plain_class
+nondata_get:
+  %nvalue = call i64 @scute_descriptor_get(i64 %classval, i64 %exc, i64 %class)
+  ret i64 %nvalue
+plain_class:
+  ret i64 %classval
+hook:
+  %hookv = call i64 @scute_instance_getattr_hook(i64 %exc, i64 %class, i64 %key)
+  ret i64 %hookv
 }
 
 `
 	replacer := strings.NewReplacer(
-		"@@KIND@@", fmt.Sprintf("%d", containerKindException),
 		"@@KEYNAME@@", e.str("KeyError"),
 		"@@SEP@@", e.str(": "),
 		"@@COMMA@@", e.str(", "),
-		"@@KEYWORDERR@@", m.exceptionKeyword,
 		"@@EMPTY@@", e.str(""),
 	)
 	e.out.WriteString(replacer.Replace(text))

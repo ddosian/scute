@@ -250,18 +250,7 @@ check_kind:
   br i1 %%is_func, label %%invoke, label %%check_class
 check_class:
   %%is_class = icmp eq i64 %%kind, %d
-  br i1 %%is_class, label %%class_call, label %%check_exception
-check_exception:
-  %%is_exception = icmp eq i64 %%kind, %d
-  br i1 %%is_exception, label %%exception_branch, label %%check_bound
-exception_branch:
-  %%exc_rolep = getelementptr i64, ptr %%ptr, i64 1
-  %%exc_role = load i64, ptr %%exc_rolep
-  %%exc_is_class = icmp eq i64 %%exc_role, 0
-  br i1 %%exc_is_class, label %%exception_call, label %%not_callable
-exception_call:
-  %%exception_result = call i64 @scute_exception_call(i64 %%callee, i32 %%argc, ptr %%argv, i64 %%kwdict)
-  ret i64 %%exception_result
+  br i1 %%is_class, label %%class_call, label %%check_bound
 check_bound:
   %%is_bound = icmp eq i64 %%kind, %d
   br i1 %%is_bound, label %%bound_call, label %%not_callable
@@ -283,5 +272,5 @@ not_callable:
 }
 
 `, containerKindFunc, m.closureMissing, m.dupKeyword, m.dupKeyword,
-		containerKindFunc, containerKindType, containerKindException, containerKindBoundMethod, m.notCallable)
+		containerKindFunc, containerKindType, containerKindBoundMethod, m.notCallable)
 }

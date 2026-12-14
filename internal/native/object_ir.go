@@ -318,11 +318,9 @@ module_found:
   %%mvalue = call i64 @scute_dict_get(i64 %%mlive, i64 %%key)
   ret i64 %%mvalue
 exception_attr:
-  %%erolep = getelementptr i64, ptr %%ptr, i64 1
-  %%erole = load i64, ptr %%erolep
-  %%eisinst = icmp eq i64 %%erole, 1
-  br i1 %%eisinst, label %%exc_instance, label %%exc_class
-exc_instance:
+  ; P7.14: kind 18 values are always instances. args, __cause__, __class__ and
+  ; __dict__ come from the fixed layout; every other name runs the class
+  ; descriptor/instance-dictionary protocol through scute_exception_attr_get.
   %%argsptr = ptrtoint ptr %s to i64
   %%argskey = or i64 %%argsptr, %d
   %%isargs = icmp eq i64 %%key, %%argskey
@@ -335,23 +333,29 @@ exc_cause_check:
   %%causeptr = ptrtoint ptr %s to i64
   %%causekey = or i64 %%causeptr, %d
   %%iscause = icmp eq i64 %%key, %%causekey
-  br i1 %%iscause, label %%exc_cause_ok, label %%missing_attr
+  br i1 %%iscause, label %%exc_cause_ok, label %%exc_class_check
 exc_cause_ok:
   %%causep = getelementptr i64, ptr %%ptr, i64 4
   %%exc_cause = load i64, ptr %%causep
   ret i64 %%exc_cause
-exc_class:
-  %%isclassrole = icmp eq i64 %%erole, 0
-  br i1 %%isclassrole, label %%exc_class_name, label %%bad
-exc_class_name:
-  %%nameptr = ptrtoint ptr %s to i64
-  %%namekey = or i64 %%nameptr, %d
-  %%isname = icmp eq i64 %%key, %%namekey
-  br i1 %%isname, label %%exc_name_ok, label %%bad
-exc_name_ok:
-  %%classnamep = getelementptr i64, ptr %%ptr, i64 2
-  %%classname = load i64, ptr %%classnamep
-  ret i64 %%classname
+exc_class_check:
+  %%isexcclass = icmp eq i64 %%key, %%classkey
+  br i1 %%isexcclass, label %%exc_class_ok, label %%exc_dict_check
+exc_class_ok:
+  %%excclassp = getelementptr i64, ptr %%ptr, i64 2
+  %%excclass = load i64, ptr %%excclassp
+  ret i64 %%excclass
+exc_dict_check:
+  %%isexcdict = icmp eq i64 %%key, %%dictkey
+  br i1 %%isexcdict, label %%exc_dict_ok, label %%exc_fallback
+exc_dict_ok:
+  %%excdictp = getelementptr i64, ptr %%ptr, i64 6
+  %%excdict = load i64, ptr %%excdictp
+  %%excDictLive = call i64 @scute_resolve_boxed(i64 %%excdict)
+  ret i64 %%excDictLive
+exc_fallback:
+  %%excvalue = call i64 @scute_exception_attr_get(i64 %%obj, i64 %%key)
+  ret i64 %%excvalue
 checkproperty:
   %%isprop = icmp eq i64 %%kind, %d
   br i1 %%isprop, label %%property_attr, label %%checksuper
@@ -521,7 +525,6 @@ bad:
 		containerKindException, containerKindModule,
 		e.str(exceptionArgsName), tagStr,
 		e.str("__cause__"), tagStr,
-		e.str("__name__"), tagStr,
 		containerKindProperty, containerKindSuper,
 		e.str("__mro__"), tagStr,
 		tagNone, m.attrMissing,
@@ -537,6 +540,10 @@ entry:
   %%dictkey = or i64 %%dictptr, %d
   %%classptr = ptrtoint ptr %s to i64
   %%classkey = or i64 %%classptr, %d
+  %%execargsptr = ptrtoint ptr %s to i64
+  %%excargskey = or i64 %%execargsptr, %d
+  %%exccauseptr = ptrtoint ptr %s to i64
+  %%exccausekey = or i64 %%exccauseptr, %d
   %%tag = and i64 %%obj, 7
   %%isobj = icmp eq i64 %%tag, 0
   br i1 %%isobj, label %%object, label %%bad
@@ -548,7 +555,10 @@ object:
   br i1 %%isinst, label %%instance, label %%checktype
 checktype:
   %%istype = icmp eq i64 %%kind, %d
-  br i1 %%istype, label %%type_set, label %%bad
+  br i1 %%istype, label %%type_set, label %%checkexc
+checkexc:
+  %%isexc = icmp eq i64 %%kind, %d
+  br i1 %%isexc, label %%exception_set, label %%bad
 instance:
   %%tp = getelementptr i64, ptr %%ptr, i64 1
   %%type = load i64, ptr %%tp
@@ -619,6 +629,68 @@ store:
 no_dict:
   call void @scute_rt_error(ptr %s)
   unreachable
+exception_set:
+  ; Exception instances keep args and __cause__ in fixed words, replace or
+  ; refuse __dict__/__class__, and otherwise honour a data descriptor before
+  ; storing into the attribute dictionary that an __init__ override can use.
+  %%eisargs = icmp eq i64 %%key, %%excargskey
+  br i1 %%eisargs, label %%exc_store_args, label %%exc_check_cause
+exc_store_args:
+  %%excargsaddr = getelementptr i64, ptr %%ptr, i64 3
+  store i64 %%value, ptr %%excargsaddr
+  ret void
+exc_check_cause:
+  %%eiscause = icmp eq i64 %%key, %%exccausekey
+  br i1 %%eiscause, label %%exc_store_cause, label %%exc_check_dict
+exc_store_cause:
+  %%exccauseaddr = getelementptr i64, ptr %%ptr, i64 4
+  store i64 %%value, ptr %%exccauseaddr
+  ret void
+exc_check_dict:
+  %%eisdictname = icmp eq i64 %%key, %%dictkey
+  br i1 %%eisdictname, label %%exc_replace_dict, label %%exc_check_class
+exc_check_class:
+  %%eisclassname = icmp eq i64 %%key, %%classkey
+  br i1 %%eisclassname, label %%refuse_class_assign, label %%exc_descriptor
+exc_descriptor:
+  %%exctp = getelementptr i64, ptr %%ptr, i64 2
+  %%exctype = load i64, ptr %%exctp
+  %%excpair = call { i64, i64 } @scute_type_lookup_optional(i64 %%exctype, i64 %%key)
+  %%excfound = extractvalue { i64, i64 } %%excpair, 0
+  %%exchas = icmp ne i64 %%excfound, 0
+  br i1 %%exchas, label %%exc_maybe_descriptor, label %%exc_store_dict
+exc_maybe_descriptor:
+  %%excclassval = extractvalue { i64, i64 } %%excpair, 1
+  %%excdata = call i64 @scute_descriptor_data_set(i64 %%excclassval)
+  %%excintercept = icmp ne i64 %%excdata, 0
+  br i1 %%excintercept, label %%exc_descriptor_set, label %%exc_store_dict
+exc_descriptor_set:
+  call void @scute_descriptor_set(i64 %%excclassval, i64 %%obj, i64 %%value)
+  ret void
+exc_store_dict:
+  %%excdictp = getelementptr i64, ptr %%ptr, i64 6
+  %%excdict = load i64, ptr %%excdictp
+  %%exclive = call i64 @scute_dict_put(i64 %%excdict, i64 %%key, i64 %%value)
+  store i64 %%exclive, ptr %%excdictp
+  ret void
+exc_replace_dict:
+  %%excvt = and i64 %%value, 7
+  %%excvobj = icmp eq i64 %%excvt, 0
+  br i1 %%excvobj, label %%exc_replace_kind, label %%exc_replace_bad
+exc_replace_kind:
+  %%exclivedict = call i64 @scute_resolve_boxed(i64 %%value)
+  %%excvaddr = and i64 %%exclivedict, -8
+  %%excvptr = inttoptr i64 %%excvaddr to ptr
+  %%excvkind = load i64, ptr %%excvptr
+  %%excisdict = icmp eq i64 %%excvkind, %d
+  br i1 %%excisdict, label %%exc_replace_ok, label %%exc_replace_bad
+exc_replace_ok:
+  %%excnewdictp = getelementptr i64, ptr %%ptr, i64 6
+  store i64 %%exclivedict, ptr %%excnewdictp
+  ret void
+exc_replace_bad:
+  call void @scute_raise(ptr %s)
+  ret void
 type_set:
   %%istypedict = icmp eq i64 %%key, %%dictkey
   br i1 %%istypedict, label %%type_dict_readonly, label %%type_check_class
@@ -650,11 +722,15 @@ bad:
 		e.str("__setattr__"), tagStr,
 		e.str("__dict__"), tagStr,
 		e.str("__class__"), tagStr,
-		containerKindInstance, containerKindType,
+		e.str(exceptionArgsName), tagStr,
+		e.str("__cause__"), tagStr,
+		containerKindInstance, containerKindType, containerKindException,
 		m.classAssign,
 		containerKindDict,
 		m.dictAssign,
 		m.slotsNoDict,
+		containerKindDict,
+		m.dictAssign,
 		m.typeDictAssign,
 		m.typeReadonly,
 		m.attrTarget)
@@ -665,6 +741,8 @@ func (e *emitter) emitAttrDelete(m containerMessages) {
 entry:
   %%dahookptr = ptrtoint ptr %s to i64
   %%delattrkey = or i64 %%dahookptr, %d
+  %%excargsptr = ptrtoint ptr %s to i64
+  %%excargskey = or i64 %%excargsptr, %d
   %%tag = and i64 %%obj, 7
   %%isobj = icmp eq i64 %%tag, 0
   br i1 %%isobj, label %%object, label %%bad
@@ -676,7 +754,10 @@ object:
   br i1 %%isinst, label %%instance, label %%checktype
 checktype:
   %%istype = icmp eq i64 %%kind, %d
-  br i1 %%istype, label %%type_delete, label %%bad
+  br i1 %%istype, label %%type_delete, label %%checkexc
+checkexc:
+  %%isexc = icmp eq i64 %%kind, %d
+  br i1 %%isexc, label %%exception_delete, label %%bad
 instance:
   %%tp = getelementptr i64, ptr %%ptr, i64 1
   %%type = load i64, ptr %%tp
@@ -730,6 +811,39 @@ type_delete_entry:
 do_type_delete:
   call void @scute_dict_delete(i64 %%tdict, i64 %%key)
   ret void
+exception_delete:
+  ; args may not be deleted in CPython; every other name follows the data
+  ; descriptor then attribute-dictionary protocol.
+  %%eisdelargs = icmp eq i64 %%key, %%excargskey
+  br i1 %%eisdelargs, label %%exc_args_undeletable, label %%exc_del_descriptor
+exc_args_undeletable:
+  call void @scute_raise(ptr %s)
+  ret void
+exc_del_descriptor:
+  %%exctp = getelementptr i64, ptr %%ptr, i64 2
+  %%exctype = load i64, ptr %%exctp
+  %%excpair = call { i64, i64 } @scute_type_lookup_optional(i64 %%exctype, i64 %%key)
+  %%excfound = extractvalue { i64, i64 } %%excpair, 0
+  %%exchas = icmp ne i64 %%excfound, 0
+  br i1 %%exchas, label %%exc_maybe_descriptor, label %%exc_delete_dict
+exc_maybe_descriptor:
+  %%excclassval = extractvalue { i64, i64 } %%excpair, 1
+  %%excdata = call i64 @scute_descriptor_data_set(i64 %%excclassval)
+  %%excintercept = icmp ne i64 %%excdata, 0
+  br i1 %%excintercept, label %%exc_descriptor_delete, label %%exc_delete_dict
+exc_descriptor_delete:
+  call void @scute_descriptor_delete(i64 %%excclassval, i64 %%obj)
+  ret void
+exc_delete_dict:
+  %%excdictp = getelementptr i64, ptr %%ptr, i64 6
+  %%excdict = load i64, ptr %%excdictp
+  %%exclive = call i64 @scute_resolve_boxed(i64 %%excdict)
+  %%excidx = call i64 @scute_dict_find_index(i64 %%exclive, i64 %%key)
+  %%excmissing = icmp slt i64 %%excidx, 0
+  br i1 %%excmissing, label %%missing_delete, label %%exc_do_delete
+exc_do_delete:
+  call void @scute_dict_delete(i64 %%exclive, i64 %%key)
+  ret void
 missing_delete:
   call void @scute_raise(ptr %s)
   ret void
@@ -738,8 +852,11 @@ bad:
   ret void
 }
 `,
-		e.str("__delattr__"), tagStr, containerKindInstance, containerKindType,
-		m.typeReadonlyDelete, m.attrMissing, m.attrTarget)
+		e.str("__delattr__"), tagStr,
+		e.str(exceptionArgsName), tagStr,
+		containerKindInstance, containerKindType, containerKindException,
+		m.typeReadonlyDelete, e.str("TypeError: args may not be deleted"),
+		m.attrMissing, m.attrTarget)
 }
 
 // emitClassCall emits the call protocol for class objects. Calling an ordinary
@@ -751,9 +868,18 @@ func (e *emitter) emitClassCall(m containerMessages) {
 ; receives the instance prepended to the caller's positional arguments, while
 ; the keyword dictionary is passed through unchanged. A class whose MRO
 ; contains the built-in type object is a metaclass, so the call creates a class
-; through scute_type_create instead of allocating an instance.
+; through scute_type_create instead of allocating an instance. Exception
+; subclasses take the P7.14 path: the instance is a kind-18 exception value and
+; args is filled before __init__ runs, like BaseException.__new__.
 define internal i64 @scute_class_call(i64 %%type, i32 %%argc, ptr %%argv, i64 %%kwdict) {
 entry:
+  %%excraw = call i64 @scute_is_exception_class(i64 %%type)
+  %%isexception = icmp ne i64 %%excraw, 0
+  br i1 %%isexception, label %%exception_type, label %%builtin_check
+exception_type:
+  %%exception_result = call i64 @scute_exception_construct(i64 %%type, i32 %%argc, ptr %%argv, i64 %%kwdict)
+  ret i64 %%exception_result
+builtin_check:
   %%builtinraw = call i64 @scute_is_builtin_type(i64 %%type)
   %%isbuiltin = icmp ne i64 %%builtinraw, 0
   br i1 %%isbuiltin, label %%builtin_type, label %%check_metaclass

@@ -1,0 +1,19 @@
+notfound app bad code 400 400 key ok
+try
+NotFound missing
+BadRequest bad code 7
+reraised outer
+bound x
+cleared
+cleared on raise
+cleared on break
+cleared on continue
+ValueError
+['finally', "caught 'inner'"]
+bare
+('top',)
+NotFound('top')
+True True False
+True True
+NotFound
+True

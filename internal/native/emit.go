@@ -392,7 +392,7 @@ func (e *emitter) function(index int, fn *ir.Function, m containerMessages) erro
 			e.line("  %%cell%d = alloca i64", i)
 		default:
 			e.line("  %%slot%d = alloca i64", i)
-			e.line("  store i64 %d, ptr %%slot%d", tagNone, i)
+			e.line("  store i64 %d, ptr %%slot%d", localUnbound, i)
 		}
 	}
 	if err := e.bindClosure(fn); err != nil {
@@ -469,10 +469,7 @@ func checksPending(instr *ir.Instruction) bool {
 // continuation keeps emitting the rest of the block, so the non-raising path
 // pays one load, one compare and one branch.
 func (e *emitter) pendingCheck(block *ir.Block) {
-	target := e.unwind
-	if n := len(block.ExceptionRegions); n > 0 {
-		target = fmt.Sprintf("b%d", block.ExceptionRegions[n-1].Handler.ID)
-	}
+	target := e.pendingTarget(block)
 	pending := e.temp()
 	e.line("  %s = load i64, ptr @.scute_pending_exception", pending)
 	set := e.temp()
@@ -482,6 +479,52 @@ func (e *emitter) pendingCheck(block *ir.Block) {
 	e.line("%s:", cont)
 }
 
+// localUnbound marks a local slot whose name is currently unbound. Locals start
+// in this state, `del x` restores it, and LOAD_LOCAL raises UnboundLocalError
+// instead of returning a stale value.
+const localUnbound = -1
+
+// loadLocal implements LOAD_LOCAL with CPython's unbound-local check. The
+// check costs one compare and one branch on the bound path.
+func (e *emitter) loadLocal(block *ir.Block, fn *ir.Function, instr *ir.Instruction) error {
+	slot, ok := slotIndex(fn, instr.Slot)
+	if !ok {
+		return fmt.Errorf("native: unknown slot %q", instr.Slot.Name)
+	}
+	value := e.temp()
+	e.line("  %s = load i64, ptr %%slot%d", value, slot)
+	unbound := e.temp()
+	e.line("  %s = icmp eq i64 %s, %d", unbound, value, localUnbound)
+	fail := e.label("local_unbound")
+	bound := e.label("local_bound")
+	e.line("  br i1 %s, label %%%s, label %%%s", unbound, fail, bound)
+	e.line("%s:", fail)
+	e.line("  call void @scute_raise(ptr %s)", e.str(localUnboundMessage(instr.Slot.Name)))
+	if e.genSpill && len(block.ExceptionRegions) == 0 {
+		// Generator bodies do not participate in the cooperative channel yet
+		// (P7.21); report immediately instead of branching to a function
+		// unwind label that generator resumption does not emit.
+		pending := e.temp()
+		e.line("  %s = load i64, ptr @.scute_pending_exception", pending)
+		e.emitUncaughtReport(pending)
+	} else {
+		e.line("  br label %%%s", e.pendingTarget(block))
+	}
+	e.line("%s:", bound)
+	e.assign(instr, "i64 "+value)
+	return nil
+}
+
+// localUnboundMessage renders CPython 3.12's UnboundLocalError text for a slot
+// name. Internal temporaries keep a generic message because they never reach a
+// user-visible load.
+func localUnboundMessage(name string) string {
+	if name == "" || name[0] == '.' {
+		return "UnboundLocalError: local variable referenced before assignment"
+	}
+	return fmt.Sprintf("UnboundLocalError: cannot access local variable '%s' where it is not associated with a value", name)
+}
+
 func (e *emitter) instruction(fn *ir.Function, block *ir.Block, instr *ir.Instruction) error {
 	switch instr.Op {
 	case ir.OpNop:
@@ -489,12 +532,7 @@ func (e *emitter) instruction(fn *ir.Function, block *ir.Block, instr *ir.Instru
 	case ir.OpConst:
 		return e.constValue(instr)
 	case ir.OpLoadLocal:
-		slot, ok := slotIndex(fn, instr.Slot)
-		if !ok {
-			return fmt.Errorf("native: unknown slot %q", instr.Slot.Name)
-		}
-		e.assign(instr, fmt.Sprintf("load i64, ptr %%slot%d", slot))
-		return nil
+		return e.loadLocal(block, fn, instr)
 	case ir.OpStoreLocal:
 		slot, ok := slotIndex(fn, instr.Slot)
 		if !ok {
@@ -511,7 +549,7 @@ func (e *emitter) instruction(fn *ir.Function, block *ir.Block, instr *ir.Instru
 		if !ok {
 			return fmt.Errorf("native: unknown slot %q", instr.Slot.Name)
 		}
-		e.line("  store i64 %d, ptr %%slot%d", tagNone, slot)
+		e.line("  store i64 %d, ptr %%slot%d", localUnbound, slot)
 		return nil
 	case ir.OpLoadCell, ir.OpLoadFree:
 		return e.loadCell(fn, instr)
@@ -520,12 +558,12 @@ func (e *emitter) instruction(fn *ir.Function, block *ir.Block, instr *ir.Instru
 	case ir.OpDeleteCell, ir.OpDeleteFree:
 		return e.deleteCell(fn, instr)
 	case ir.OpLoadGlobal:
-		return e.loadGlobal(fn, instr)
+		return e.loadGlobal(block, fn, instr)
 	case ir.OpLoadName:
 		if fn.Kind == ir.ClassBodyUnit {
-			return e.classLoadName(fn, instr)
+			return e.classLoadName(block, fn, instr)
 		}
-		return e.loadGlobal(fn, instr)
+		return e.loadGlobal(block, fn, instr)
 	case ir.OpStoreGlobal:
 		return e.storeGlobal(fn, instr)
 	case ir.OpStoreName:
@@ -537,7 +575,9 @@ func (e *emitter) instruction(fn *ir.Function, block *ir.Block, instr *ir.Instru
 		if fn.Kind == ir.ClassBodyUnit {
 			return e.classDeleteName(instr)
 		}
-		return fmt.Errorf("native: deleting a global name is not supported yet")
+		return e.deleteGlobal(instr)
+	case ir.OpDeleteGlobal:
+		return e.deleteGlobal(instr)
 	case ir.OpUnary:
 		if instr.Int == int(ir.UnaryNot) {
 			return e.containerNot(instr)
@@ -605,11 +645,11 @@ func (e *emitter) instruction(fn *ir.Function, block *ir.Block, instr *ir.Instru
 	case ir.OpRaise:
 		return e.raise(block, instr)
 	case ir.OpReraise:
-		return e.reraise(block)
+		return e.reraise(block, instr)
 	case ir.OpCatch:
 		return e.catch(instr)
 	case ir.OpMatchException:
-		return e.matchException(instr)
+		return e.matchException(block, instr)
 	case ir.OpMatchPattern:
 		return e.matchPattern(fn, block, instr)
 	case ir.OpWithEnter:
@@ -1019,8 +1059,14 @@ func (e *emitter) finish() string {
 		}
 		out.WriteString("], align 8\n")
 	}
-	for i := range e.globalList {
-		out.WriteString(fmt.Sprintf("@.g%d = global i64 %d\n", i, tagNone))
+	for i, name := range e.globalList {
+		// User globals start unbound so reading one before assignment raises
+		// NameError; internal cache slots keep None as their "not built" mark.
+		initial := localUnbound
+		if strings.HasPrefix(name, ".") {
+			initial = tagNone
+		}
+		out.WriteString(fmt.Sprintf("@.g%d = global i64 %d\n", i, initial))
 	}
 	for i := range e.program.Modules {
 		out.WriteString(fmt.Sprintf("@.mstate%d = internal global i64 0\n", i))

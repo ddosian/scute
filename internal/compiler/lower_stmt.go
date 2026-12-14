@@ -53,6 +53,14 @@ func (l *lowerer) lowerStmt(ctx *lowerContext, stmt ast.Stmt) {
 		l.returnWithCleanup(ctx, value, n.Span())
 	case *ast.Raise:
 		if n.Exc == nil {
+			// A bare raise inside an except clause re-raises that clause's
+			// caught exception directly; this keeps nested handlers from
+			// rebinding which exception `raise` refers to. Elsewhere the
+			// runtime's active-exception slot is the right source.
+			if count := len(ctx.excepts); count > 0 {
+				l.terminateRaise(ctx, ctx.excepts[count-1], nil, n.Span(), true)
+				return
+			}
 			l.terminateRaise(ctx, nil, nil, n.Span(), true)
 			return
 		}

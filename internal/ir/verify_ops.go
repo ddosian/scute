@@ -467,6 +467,9 @@ func verifyInstruction(fn *Function, program *Program, functions map[*Function]b
 			return bad("raise needs an exception and optional cause")
 		}
 	case OpReraise:
+		if len(instr.Args) > 1 {
+			return bad("reraise takes at most one exception")
+		}
 	case OpCatch:
 		if err := requireResults(1); err != nil {
 			return err

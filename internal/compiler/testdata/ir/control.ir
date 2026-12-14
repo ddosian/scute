@@ -6,8 +6,9 @@ function @f1 kind=module name="<module>" qualname="<module>" span=0:814
   slot s4 local ".with.exc" Dyn span=482:539
   region r1 handler=b22 span=334:480
   region r2 handler=b20 span=334:480
-  region r3 handler=b32 span=482:539
-  region r4 handler=b38 span=482:539
+  region r3 handler=b27 span=351:397
+  region r4 handler=b33 span=482:539
+  region r5 handler=b39 span=482:539
   block b1 "entry" span=0:814
     v1 = IMPORT [os]
     STORE_GLOBAL "os" [v1]
@@ -83,27 +84,27 @@ function @f1 kind=module name="<module>" qualname="<module>" span=0:814
   block b18 "for.after" span=258:332
     JUMP -> b23
   block b19 "try.after" span=334:480
-    v58 = LOAD_GLOBAL "open"
-    v59 = LOAD_GLOBAL "path"
-    v60 = CALL callee=v58 args=[v59]
-    v61,v62,v63 = WITH_ENTER [v60] async=false
-    JUMP -> b37
+    v59 = LOAD_GLOBAL "open"
+    v60 = LOAD_GLOBAL "path"
+    v61 = CALL callee=v59 args=[v60]
+    v62,v63,v64 = WITH_ENTER [v61] async=false
+    JUMP -> b38
   block b20 "try.handler" span=334:480 regions=r1
     v39 = CATCH
     v40 = LOAD_GLOBAL "ValueError"
     MATCH_EXCEPTION [v39,v40] -> b25 b26
   block b21 "try.finally" span=334:480
-    v52 = LOAD_GLOBAL "cleanup"
-    v53 = CALL callee=v52 args=[]
-    v54 = LOAD_LOCAL s1
-    v55 = CONST Int 0
-    v56 = COMPARE eq [v54,v55]
-    BRANCH [v56] -> b29 b30
+    v53 = LOAD_GLOBAL "cleanup"
+    v54 = CALL callee=v53 args=[]
+    v55 = LOAD_LOCAL s1
+    v56 = CONST Int 0
+    v57 = COMPARE eq [v55,v56]
+    BRANCH [v57] -> b30 b31
   block b22 "try.finally.handler" span=334:480
-    v50 = CATCH
-    STORE_LOCAL s2 [v50]
-    v51 = CONST Int 1
-    STORE_LOCAL s1 [v51]
+    v51 = CATCH
+    STORE_LOCAL s2 [v51]
+    v52 = CONST Int 1
+    STORE_LOCAL s1 [v52]
     JUMP -> b21
   block b23 "try.body" span=334:480 regions=r2
     v34 = LOAD_GLOBAL "risky"
@@ -115,155 +116,160 @@ function @f1 kind=module name="<module>" qualname="<module>" span=0:814
     v38 = CONST Int 0
     STORE_LOCAL s1 [v38]
     JUMP -> b21
-  block b25 "except.body" span=351:397 regions=r1
+  block b25 "except.body" span=351:397 regions=r1,r3
     STORE_GLOBAL "error" [v39]
-    v41 = LOAD_GLOBAL "recover"
-    v42 = LOAD_GLOBAL "error"
-    v43 = CALL callee=v41 args=[v42]
-    v44 = CONST Int 0
-    STORE_LOCAL s1 [v44]
+    v42 = LOAD_GLOBAL "recover"
+    v43 = LOAD_GLOBAL "error"
+    v44 = CALL callee=v42 args=[v43]
+    DELETE_GLOBAL "error"
+    v45 = CONST Int 0
+    STORE_LOCAL s1 [v45]
     JUMP -> b21
   block b26 "except.next" span=351:397 regions=r1
-    v45 = LOAD_GLOBAL "KeyError"
-    v46 = LOAD_GLOBAL "IndexError"
-    v47 = BUILD_TUPLE [v45,v46]
-    MATCH_EXCEPTION [v39,v47] -> b27 b28
-  block b27 "except.body" span=398:437 regions=r1
+    v46 = LOAD_GLOBAL "KeyError"
+    v47 = LOAD_GLOBAL "IndexError"
+    v48 = BUILD_TUPLE [v46,v47]
+    MATCH_EXCEPTION [v39,v48] -> b28 b29
+  block b27 "except.name.handler" span=351:397 regions=r1
+    v41 = CATCH
+    DELETE_GLOBAL "error"
+    RERAISE
+  block b28 "except.body" span=398:437 regions=r1
     NOP []
-    v48 = CONST Int 0
-    STORE_LOCAL s1 [v48]
-    JUMP -> b21
-  block b28 "except.next" span=398:437 regions=r1
-    STORE_LOCAL s2 [v39]
-    v49 = CONST Int 1
+    v49 = CONST Int 0
     STORE_LOCAL s1 [v49]
     JUMP -> b21
-  block b29 "finally.normal" span=334:480
+  block b29 "except.next" span=398:437 regions=r1
+    STORE_LOCAL s2 [v39]
+    v50 = CONST Int 1
+    STORE_LOCAL s1 [v50]
+    JUMP -> b21
+  block b30 "finally.normal" span=334:480
     JUMP -> b19
-  block b30 "finally.exc" span=334:480
-    v57 = LOAD_LOCAL s2
-    RAISE [v57]
-  block b31 "with.after" span=482:539
-    v91 = LOAD_GLOBAL "subject"
-    JUMP -> b48
-  block b32 "with.handler" span=482:539
-    v64 = CATCH
-    STORE_LOCAL s3 [v64]
-    v65 = LOAD_LOCAL s3
-    v66 = WITH_EXIT [v61,v62,v65] async=false
-    BRANCH [v66] -> b33 b34
-  block b33 "with.suppressed" span=482:539
-    v67 = CONST None
-    STORE_LOCAL s3 [v67]
-    JUMP -> b34
-  block b34 "with.exit.next" span=482:539
-    v68 = LOAD_LOCAL s3
-    v69 = CONST None
-    v70 = COMPARE is [v68,v69]
-    BRANCH [v70] -> b35 b36
-  block b35 "with.suppress" span=482:539
-    JUMP -> b31
-  block b36 "with.reraise" span=482:539
+  block b31 "finally.exc" span=334:480
+    v58 = LOAD_LOCAL s2
+    RAISE [v58]
+  block b32 "with.after" span=482:539
+    v92 = LOAD_GLOBAL "subject"
+    JUMP -> b49
+  block b33 "with.handler" span=482:539
+    v65 = CATCH
+    STORE_LOCAL s3 [v65]
+    v66 = LOAD_LOCAL s3
+    v67 = WITH_EXIT [v62,v63,v66] async=false
+    BRANCH [v67] -> b34 b35
+  block b34 "with.suppressed" span=482:539
+    v68 = CONST None
+    STORE_LOCAL s3 [v68]
+    JUMP -> b35
+  block b35 "with.exit.next" span=482:539
+    v69 = LOAD_LOCAL s3
+    v70 = CONST None
+    v71 = COMPARE is [v69,v70]
+    BRANCH [v71] -> b36 b37
+  block b36 "with.suppress" span=482:539
+    JUMP -> b32
+  block b37 "with.reraise" span=482:539
     RERAISE
-  block b37 "with.entered" span=482:539 regions=r3
-    STORE_GLOBAL "handle" [v63]
-    v71 = LOAD_GLOBAL "lock"
-    v72,v73,v74 = WITH_ENTER [v71] async=false
-    JUMP -> b45
-  block b38 "with.handler" span=482:539
-    v75 = CATCH
-    STORE_LOCAL s4 [v75]
-    v76 = LOAD_LOCAL s4
-    v77 = WITH_EXIT [v72,v73,v76] async=false
-    BRANCH [v77] -> b39 b40
-  block b39 "with.suppressed" span=482:539
-    v78 = CONST None
-    STORE_LOCAL s4 [v78]
-    JUMP -> b40
-  block b40 "with.exit.next" span=482:539
-    v79 = LOAD_LOCAL s4
-    v80 = WITH_EXIT [v61,v62,v79] async=false
-    BRANCH [v80] -> b41 b42
-  block b41 "with.suppressed" span=482:539
-    v81 = CONST None
-    STORE_LOCAL s4 [v81]
-    JUMP -> b42
-  block b42 "with.exit.next" span=482:539
-    v82 = LOAD_LOCAL s4
-    v83 = CONST None
-    v84 = COMPARE is [v82,v83]
-    BRANCH [v84] -> b43 b44
-  block b43 "with.suppress" span=482:539
-    JUMP -> b31
-  block b44 "with.reraise" span=482:539
-    RERAISE
-  block b45 "with.entered" span=482:539 regions=r4
-    v85 = LOAD_GLOBAL "handle"
-    v86 = LOAD_ATTR [v85] "read"
-    v87 = CALL callee=v86 args=[]
-    STORE_GLOBAL "data" [v87]
+  block b38 "with.entered" span=482:539 regions=r4
+    STORE_GLOBAL "handle" [v64]
+    v72 = LOAD_GLOBAL "lock"
+    v73,v74,v75 = WITH_ENTER [v72] async=false
     JUMP -> b46
-  block b46 "with.exit" span=482:539
-    v88 = CONST None
-    v89 = WITH_EXIT [v72,v73,v88] async=false
-    v90 = WITH_EXIT [v61,v62,v88] async=false
-    JUMP -> b31
-  block b47 "match.after" span=541:761
-    v110 = LOAD_GLOBAL "ready"
-    v111 = TRUTH [v110]
-    BRANCH [v111] -> b62 b61
-  block b48 "match.case" span=560:616
-    MATCH_PATTERN [v91] pattern=sequence(as(->global:head=_),star(global:tail=_)) -> b49 b50
-  block b49 "match.success" span=560:616
-    v92 = LOAD_GLOBAL "head"
-    v93 = TRUTH [v92]
-    BRANCH [v93] -> b51 b50
-  block b50 "match.failure" span=560:616
-    JUMP -> b52
-  block b51 "match.body" span=560:616
-    v94 = LOAD_GLOBAL "sequence"
-    v95 = LOAD_GLOBAL "head"
-    v96 = LOAD_GLOBAL "tail"
-    v97 = CALL callee=v94 args=[v95,v96]
+  block b39 "with.handler" span=482:539
+    v76 = CATCH
+    STORE_LOCAL s4 [v76]
+    v77 = LOAD_LOCAL s4
+    v78 = WITH_EXIT [v73,v74,v77] async=false
+    BRANCH [v78] -> b40 b41
+  block b40 "with.suppressed" span=482:539
+    v79 = CONST None
+    STORE_LOCAL s4 [v79]
+    JUMP -> b41
+  block b41 "with.exit.next" span=482:539
+    v80 = LOAD_LOCAL s4
+    v81 = WITH_EXIT [v62,v63,v80] async=false
+    BRANCH [v81] -> b42 b43
+  block b42 "with.suppressed" span=482:539
+    v82 = CONST None
+    STORE_LOCAL s4 [v82]
+    JUMP -> b43
+  block b43 "with.exit.next" span=482:539
+    v83 = LOAD_LOCAL s4
+    v84 = CONST None
+    v85 = COMPARE is [v83,v84]
+    BRANCH [v85] -> b44 b45
+  block b44 "with.suppress" span=482:539
+    JUMP -> b32
+  block b45 "with.reraise" span=482:539
+    RERAISE
+  block b46 "with.entered" span=482:539 regions=r5
+    v86 = LOAD_GLOBAL "handle"
+    v87 = LOAD_ATTR [v86] "read"
+    v88 = CALL callee=v87 args=[]
+    STORE_GLOBAL "data" [v88]
     JUMP -> b47
-  block b52 "match.case" span=621:678
-    v98 = CONST Str raw="\"key\""
-    MATCH_PATTERN [v91] pattern=mapping([v98],as(->global:value=_),rest=global:rest=_) -> b53 b54
-  block b53 "match.success" span=621:678
-    v99 = LOAD_GLOBAL "mapping"
-    v100 = LOAD_GLOBAL "value"
-    v101 = LOAD_GLOBAL "rest"
-    v102 = CALL callee=v99 args=[v100,v101]
-    JUMP -> b47
-  block b54 "match.failure" span=621:678
-    JUMP -> b55
-  block b55 "match.case" span=683:730
-    v103 = LOAD_GLOBAL "Point"
-    v104 = CONST Int raw="0"
-    MATCH_PATTERN [v91] pattern=as(class(v103,)->global:point=_) -> b56 b57
-  block b56 "match.success" span=683:730
-    v105 = LOAD_GLOBAL "origin"
-    v106 = LOAD_GLOBAL "point"
-    v107 = CALL callee=v105 args=[v106]
-    JUMP -> b47
-  block b57 "match.failure" span=683:730
-    JUMP -> b58
-  block b58 "match.case" span=735:761
-    MATCH_PATTERN [v91] pattern=as() -> b59 b60
-  block b59 "match.success" span=735:761
-    v108 = LOAD_GLOBAL "fallback"
-    v109 = CALL callee=v108 args=[]
-    JUMP -> b47
-  block b60 "match.failure" span=735:761
-    JUMP -> b47
-  block b61 "assert.fail" span=763:786
-    v112 = LOAD_GLOBAL "AssertionError"
-    v113 = LOAD_GLOBAL "message"
-    v114 = CALL callee=v113 args=[]
-    v115 = CALL callee=v112 args=[v114]
-    RAISE [v115]
-  block b62 "assert.pass" span=763:786
-    v116 = LOAD_GLOBAL "Problem"
-    v117 = LOAD_GLOBAL "cause"
-    v118 = CALL callee=v117 args=[]
-    RAISE [v116,v118]
+  block b47 "with.exit" span=482:539
+    v89 = CONST None
+    v90 = WITH_EXIT [v73,v74,v89] async=false
+    v91 = WITH_EXIT [v62,v63,v89] async=false
+    JUMP -> b32
+  block b48 "match.after" span=541:761
+    v111 = LOAD_GLOBAL "ready"
+    v112 = TRUTH [v111]
+    BRANCH [v112] -> b63 b62
+  block b49 "match.case" span=560:616
+    MATCH_PATTERN [v92] pattern=sequence(as(->global:head=_),star(global:tail=_)) -> b50 b51
+  block b50 "match.success" span=560:616
+    v93 = LOAD_GLOBAL "head"
+    v94 = TRUTH [v93]
+    BRANCH [v94] -> b52 b51
+  block b51 "match.failure" span=560:616
+    JUMP -> b53
+  block b52 "match.body" span=560:616
+    v95 = LOAD_GLOBAL "sequence"
+    v96 = LOAD_GLOBAL "head"
+    v97 = LOAD_GLOBAL "tail"
+    v98 = CALL callee=v95 args=[v96,v97]
+    JUMP -> b48
+  block b53 "match.case" span=621:678
+    v99 = CONST Str raw="\"key\""
+    MATCH_PATTERN [v92] pattern=mapping([v99],as(->global:value=_),rest=global:rest=_) -> b54 b55
+  block b54 "match.success" span=621:678
+    v100 = LOAD_GLOBAL "mapping"
+    v101 = LOAD_GLOBAL "value"
+    v102 = LOAD_GLOBAL "rest"
+    v103 = CALL callee=v100 args=[v101,v102]
+    JUMP -> b48
+  block b55 "match.failure" span=621:678
+    JUMP -> b56
+  block b56 "match.case" span=683:730
+    v104 = LOAD_GLOBAL "Point"
+    v105 = CONST Int raw="0"
+    MATCH_PATTERN [v92] pattern=as(class(v104,)->global:point=_) -> b57 b58
+  block b57 "match.success" span=683:730
+    v106 = LOAD_GLOBAL "origin"
+    v107 = LOAD_GLOBAL "point"
+    v108 = CALL callee=v106 args=[v107]
+    JUMP -> b48
+  block b58 "match.failure" span=683:730
+    JUMP -> b59
+  block b59 "match.case" span=735:761
+    MATCH_PATTERN [v92] pattern=as() -> b60 b61
+  block b60 "match.success" span=735:761
+    v109 = LOAD_GLOBAL "fallback"
+    v110 = CALL callee=v109 args=[]
+    JUMP -> b48
+  block b61 "match.failure" span=735:761
+    JUMP -> b48
+  block b62 "assert.fail" span=763:786
+    v113 = LOAD_GLOBAL "AssertionError"
+    v114 = LOAD_GLOBAL "message"
+    v115 = CALL callee=v114 args=[]
+    v116 = CALL callee=v113 args=[v115]
+    RAISE [v116]
+  block b63 "assert.pass" span=763:786
+    v117 = LOAD_GLOBAL "Problem"
+    v118 = LOAD_GLOBAL "cause"
+    v119 = CALL callee=v118 args=[]
+    RAISE [v117,v119]

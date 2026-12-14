@@ -401,7 +401,7 @@ kindcheck:
   %%vptr = inttoptr i64 %%vaddr to ptr
   %%kind = load i64, ptr %%vptr
   %%istype = icmp eq i64 %%kind, %d
-  br i1 %%istype, label %%dupcheck, label %%wrongkind
+  br i1 %%istype, label %%dupcheck, label %%notatype
 dupcheck:
   %%dup = call i64 @scute_bases_has_duplicate(i64 %%bases2, i64 %%i, i64 %%item)
   %%isdup = icmp ne i64 %%dup, 0
@@ -409,13 +409,7 @@ dupcheck:
 vnext:
   %%inext = add i64 %%i, 1
   br label %%vloop
-wrongkind:
-  %%isexception = icmp eq i64 %%kind, %d
-  br i1 %%isexception, label %%exceptionbase, label %%notatype
 duplicate:
-  call void @scute_rt_error(ptr %s)
-  unreachable
-exceptionbase:
   call void @scute_rt_error(ptr %s)
   unreachable
 notatype:
@@ -508,9 +502,7 @@ lconflict:
 		e.str("__init__"), tagStr,
 		e.str("__init_subclass__"), tagStr,
 		containerKindType,
-		containerKindException,
 		e.str("TypeError: duplicate base class"),
-		e.str("TypeError: inheriting from built-in exception classes is not supported yet"),
 		m.notAType,
 		containerKindType,
 		m.layoutConflict)

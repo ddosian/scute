@@ -27,13 +27,20 @@ check:
   br i1 %%isinst, label %%instance, label %%checktype
 checktype:
   %%istype = icmp eq i64 %%kind, %d
-  br i1 %%istype, label %%class, label %%bad
+  br i1 %%istype, label %%class, label %%checkexc
+checkexc:
+  %%isexc = icmp eq i64 %%kind, %d
+  br i1 %%isexc, label %%exception, label %%bad
 instance:
   %%tp = getelementptr i64, ptr %%ptr, i64 1
   %%type = load i64, ptr %%tp
   ret i64 %%type
 class:
   ret i64 %%obj
+exception:
+  %%cp = getelementptr i64, ptr %%ptr, i64 2
+  %%cls = load i64, ptr %%cp
+  ret i64 %%cls
 bad:
   call void @scute_rt_error(ptr %s)
   unreachable
@@ -56,7 +63,10 @@ check:
   br i1 %%isinst, label %%instance, label %%checktype
 checktype:
   %%istype = icmp eq i64 %%kind, %d
-  br i1 %%istype, label %%class, label %%none
+  br i1 %%istype, label %%class, label %%checkexc
+checkexc:
+  %%isexc = icmp eq i64 %%kind, %d
+  br i1 %%isexc, label %%exception, label %%none
 instance:
   %%tp = getelementptr i64, ptr %%ptr, i64 1
   %%type = load i64, ptr %%tp
@@ -69,6 +79,18 @@ use_instance:
   %%imrop = getelementptr i64, ptr %%tptr, i64 5
   %%imro = load i64, ptr %%imrop
   ret i64 %%imro
+exception:
+  %%xp = getelementptr i64, ptr %%ptr, i64 2
+  %%xcls = load i64, ptr %%xp
+  %%xhit = call i64 @scute_mro_contains(i64 %%xcls, i64 %%start)
+  %%xok = icmp ne i64 %%xhit, 0
+  br i1 %%xok, label %%use_exception, label %%none
+use_exception:
+  %%xaddr = and i64 %%xcls, -8
+  %%xptr = inttoptr i64 %%xaddr to ptr
+  %%xmrop = getelementptr i64, ptr %%xptr, i64 5
+  %%xmro = load i64, ptr %%xmrop
+  ret i64 %%xmro
 class:
   %%chit = call i64 @scute_mro_contains(i64 %%obj, i64 %%start)
   %%cok = icmp ne i64 %%chit, 0
@@ -184,8 +206,8 @@ badstart:
   unreachable
 }
 `,
-		containerKindInstance, containerKindType, m.superObject,
-		containerKindInstance, containerKindType,
+		containerKindInstance, containerKindType, containerKindException, m.superObject,
+		containerKindInstance, containerKindType, containerKindException,
 		containerKindType, containerKindSuper, m.superType, m.superObject,
 		m.attrMissing, m.superObject)
 }

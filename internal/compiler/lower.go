@@ -61,6 +61,11 @@ type lowerContext struct {
 	loop     *loopTarget
 	regions  []*ir.ExceptionRegion
 	cleanups []cleanup
+	// excepts holds the caught exception value of each enclosing except
+	// clause in this unit. A bare `raise` inside a handler re-raises the
+	// innermost one directly, so a nested handler cannot change which
+	// exception it refers to.
+	excepts []*ir.Value
 }
 
 type loopTarget struct {
@@ -74,10 +79,12 @@ type cleanupKind uint8
 const (
 	cleanupWith cleanupKind = iota
 	cleanupFinally
+	cleanupExceptName
 )
 
 type cleanup struct {
 	kind    cleanupKind
+	name    string
 	manager *ir.Value
 	exit    *ir.Value
 	body    []ast.Stmt
@@ -284,7 +291,10 @@ func (l *lowerer) terminateReturn(ctx *lowerContext, value *ir.Value) {
 
 func (l *lowerer) terminateRaise(ctx *lowerContext, exc, cause *ir.Value, span source.Range, bare bool) {
 	if bare {
-		l.emit(ctx, ir.OpReraise, span)
+		instr := l.emit(ctx, ir.OpReraise, span)
+		if exc != nil {
+			instr.Args = []*ir.Value{exc}
+		}
 		ctx.block = nil
 		return
 	}
@@ -508,6 +518,52 @@ func (l *lowerer) storeByName(ctx *lowerContext, name string, value *ir.Value, s
 		}
 	}
 	l.storeGlobal(ctx, name, value, span)
+}
+
+// deleteByName emits the delete form of storeByName. It is used for the
+// implicit cleanup of `except E as name`, which unbinds the name on every exit
+// path exactly as CPython does.
+func (l *lowerer) deleteByName(ctx *lowerContext, name string, span source.Range) {
+	if ctx.scope != nil {
+		if ctx.scope.Kind == semantic.ModuleScope {
+			l.deleteGlobal(ctx, name, span)
+			return
+		}
+		if _, ok := ctx.scope.Globals[name]; ok {
+			l.deleteGlobal(ctx, name, span)
+			return
+		}
+		if _, ok := ctx.scope.Nonlocals[name]; ok {
+			if slot := l.slots[ctx.scope].free[name]; slot != nil {
+				instr := l.emit(ctx, ir.OpDeleteFree, span)
+				instr.Slot = slot
+				return
+			}
+		}
+		if binding := ctx.scope.Bindings[name]; binding != nil {
+			if ctx.scope.Kind == semantic.ClassScope {
+				instr := l.emit(ctx, ir.OpDeleteName, span)
+				instr.Name = name
+				return
+			}
+			slot := l.slots[ctx.scope].binding[binding]
+			if slot != nil {
+				op := ir.OpDeleteLocal
+				if binding.IsCell {
+					op = ir.OpDeleteCell
+				}
+				instr := l.emit(ctx, op, span)
+				instr.Slot = slot
+				return
+			}
+		}
+		if slot := l.slots[ctx.scope].free[name]; slot != nil {
+			instr := l.emit(ctx, ir.OpDeleteFree, span)
+			instr.Slot = slot
+			return
+		}
+	}
+	l.deleteGlobal(ctx, name, span)
 }
 
 func (l *lowerer) deleteName(ctx *lowerContext, name *ast.Name) {

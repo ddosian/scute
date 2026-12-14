@@ -115,37 +115,36 @@ type containerMessages struct {
 	typeReadonly       string
 	typeReadonlyDelete string
 
-	notAType          string
-	attrMissing       string
-	attrTarget        string
-	typeUnsupported   string
-	propertyGetter    string
-	propertySetter    string
-	propertyDeleter   string
-	propertyArity     string
-	slotUnset         string
-	slotsType         string
-	slotsConflict     string
-	slotsBanned       string
-	slotsNoDict       string
-	descriptorGet     string
-	descriptorSet     string
-	hookRecursion     string
-	mroConflict       string
-	layoutConflict    string
-	superType         string
-	superObject       string
-	superNoArgs       string
-	superNoCell       string
-	boundMethodTarget string
-	boundMethodRepr   string
-	classInitValue    string
-	classArgs         string
-	typeRepr          string
-	instanceRepr      string
-	exceptionKeyword  string
-	withExitProtocol  string
-	withEnterProtocol string
+	notAType           string
+	attrMissing        string
+	attrTarget         string
+	typeUnsupported    string
+	propertyGetter     string
+	propertySetter     string
+	propertyDeleter    string
+	propertyArity      string
+	slotUnset          string
+	slotsType          string
+	slotsConflict      string
+	slotsBanned        string
+	slotsNoDict        string
+	descriptorGet      string
+	descriptorSet      string
+	hookRecursion      string
+	mroConflict        string
+	layoutConflict     string
+	superType          string
+	superObject        string
+	superNoArgs        string
+	superNoCell        string
+	boundMethodTarget  string
+	boundMethodRepr    string
+	classInitValue     string
+	classArgs          string
+	instanceRepr       string
+	exceptionCatchType string
+	withExitProtocol   string
+	withEnterProtocol  string
 
 	stopIteration string
 	genAttr       string
@@ -298,37 +297,36 @@ func (e *emitter) containerMessages() containerMessages {
 		typeReadonly:       e.str("TypeError: cannot set attributes of a built-in type"),
 		typeReadonlyDelete: e.str("TypeError: cannot delete attributes of a built-in type"),
 
-		notAType:          e.str("TypeError: base is not a type"),
-		attrMissing:       e.str("AttributeError: attribute not found"),
-		attrTarget:        e.str("TypeError: object does not support attribute access"),
-		typeUnsupported:   e.str("TypeError: type() is not supported for this value yet"),
-		propertyGetter:    e.str("AttributeError: property has no getter"),
-		propertySetter:    e.str("AttributeError: property has no setter"),
-		propertyDeleter:   e.str("AttributeError: property has no deleter"),
-		propertyArity:     e.str("TypeError: property accessor called with the wrong number of arguments"),
-		slotUnset:         e.str("AttributeError: slot attribute is not set"),
-		slotsType:         e.str("TypeError: __slots__ must be a list or tuple of strings"),
-		slotsConflict:     e.str("ValueError: __slots__ name conflicts with a class variable"),
-		slotsBanned:       e.str("TypeError: __slots__ '__dict__' and '__weakref__' are not supported yet"),
-		slotsNoDict:       e.str("AttributeError: object has no __dict__ because its class defines __slots__"),
-		descriptorGet:     e.str("TypeError: descriptor __get__ is not callable"),
-		descriptorSet:     e.str("AttributeError: attribute is read-only"),
-		hookRecursion:     e.str("RecursionError: maximum recursion depth exceeded in attribute hooks"),
-		mroConflict:       e.str("TypeError: cannot create a consistent method resolution order (MRO) for bases"),
-		layoutConflict:    e.str("TypeError: multiple bases have instance lay-out conflict"),
-		superType:         e.str("TypeError: super() argument 1 must be a type"),
-		superObject:       e.str("TypeError: super(type, obj): obj must be an instance or subtype of type"),
-		superNoArgs:       e.str("RuntimeError: super(): no arguments"),
-		superNoCell:       e.str("RuntimeError: super(): __class__ cell not found"),
-		boundMethodTarget: e.str("TypeError: bound method target is not a function"),
-		boundMethodRepr:   e.str("TypeError: repr of a bound method is not supported yet (P7.11)"),
-		classInitValue:    e.str("TypeError: __init__() should return None, not another value"),
-		classArgs:         e.str("TypeError: class takes no arguments"),
-		typeRepr:          e.str("TypeError: repr of a class object is not supported yet"),
-		instanceRepr:      e.str("TypeError: repr of an instance is not supported yet"),
-		exceptionKeyword:  e.str("TypeError: exception constructor keywords are not supported yet"),
-		withExitProtocol:  e.str("TypeError: object does not support the context manager protocol (missed __exit__ method)"),
-		withEnterProtocol: e.str("TypeError: object does not support the context manager protocol (missed __enter__ method)"),
+		notAType:           e.str("TypeError: base is not a type"),
+		attrMissing:        e.str("AttributeError: attribute not found"),
+		attrTarget:         e.str("TypeError: object does not support attribute access"),
+		typeUnsupported:    e.str("TypeError: type() is not supported for this value yet"),
+		propertyGetter:     e.str("AttributeError: property has no getter"),
+		propertySetter:     e.str("AttributeError: property has no setter"),
+		propertyDeleter:    e.str("AttributeError: property has no deleter"),
+		propertyArity:      e.str("TypeError: property accessor called with the wrong number of arguments"),
+		slotUnset:          e.str("AttributeError: slot attribute is not set"),
+		slotsType:          e.str("TypeError: __slots__ must be a list or tuple of strings"),
+		slotsConflict:      e.str("ValueError: __slots__ name conflicts with a class variable"),
+		slotsBanned:        e.str("TypeError: __slots__ '__dict__' and '__weakref__' are not supported yet"),
+		slotsNoDict:        e.str("AttributeError: object has no __dict__ because its class defines __slots__"),
+		descriptorGet:      e.str("TypeError: descriptor __get__ is not callable"),
+		descriptorSet:      e.str("AttributeError: attribute is read-only"),
+		hookRecursion:      e.str("RecursionError: maximum recursion depth exceeded in attribute hooks"),
+		mroConflict:        e.str("TypeError: cannot create a consistent method resolution order (MRO) for bases"),
+		layoutConflict:     e.str("TypeError: multiple bases have instance lay-out conflict"),
+		superType:          e.str("TypeError: super() argument 1 must be a type"),
+		superObject:        e.str("TypeError: super(type, obj): obj must be an instance or subtype of type"),
+		superNoArgs:        e.str("RuntimeError: super(): no arguments"),
+		superNoCell:        e.str("RuntimeError: super(): __class__ cell not found"),
+		boundMethodTarget:  e.str("TypeError: bound method target is not a function"),
+		boundMethodRepr:    e.str("TypeError: repr of a bound method is not supported yet (P7.11)"),
+		classInitValue:     e.str("TypeError: __init__() should return None, not another value"),
+		classArgs:          e.str("TypeError: class takes no arguments"),
+		instanceRepr:       e.str("TypeError: repr of an instance is not supported yet"),
+		exceptionCatchType: e.str("TypeError: catching classes that do not inherit from BaseException is not allowed"),
+		withExitProtocol:   e.str("TypeError: object does not support the context manager protocol (missed __exit__ method)"),
+		withEnterProtocol:  e.str("TypeError: object does not support the context manager protocol (missed __enter__ method)"),
 
 		stopIteration: e.str("StopIteration"),
 		genAttr:       e.str("TypeError: generator send/throw/close are not supported yet (P7.21)"),

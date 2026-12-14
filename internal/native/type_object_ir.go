@@ -19,13 +19,13 @@ import (
 //   - isinstance compares the value's type value against the requested type,
 //     with the single built-in subclass relation bool -> int;
 //   - issubclass compares two type values the same way;
-//   - exception classes (kind 18, class role) participate through their
-//     existing name-based base chain, which is what except clauses use.
+//   - built-in exception classes are ordinary type objects since P7.14, so an
+//     exception instance's class participates in the same MRO walk and user
+//     exception subclasses need no special case.
 //
 // Every type object is created lazily through one accessor per built-in type so
-// the identities are stable no matter where the first use occurs. When P7.08
-// lands, scute_type_matches grows an MRO walk and the built-in bases lists stop
-// being empty; nothing else here assumes a single class link.
+// the identities are stable no matter where the first use occurs. Exception
+// class accessors live in exception_ir.go.
 //
 // Calling a built-in type object indirectly (t = int; t(3)) is refused
 // explicitly instead of fabricating an instance of a built-in type; the
@@ -253,16 +253,11 @@ instance:
   %instance_type = load i64, ptr %tp
   ret i64 %instance_type
 exception:
-  %erolep = getelementptr i64, ptr %ptr, i64 1
-  %erole = load i64, ptr %erolep
-  %eisinst = icmp eq i64 %erole, 1
-  br i1 %eisinst, label %exception_instance, label %type
-exception_instance:
-  %enamep = getelementptr i64, ptr %ptr, i64 2
-  %ename = load i64, ptr %enamep
-  %ebase = call i64 @scute_exception_base(i64 %ename)
-  %eclass = call i64 @scute_exception_class(i64 %ename, i64 %ebase)
-  ret i64 %eclass
+  ; P7.14: an exception instance stores its class value directly, so type()
+  ; returns the interned built-in class or the user exception subclass.
+  %excclassp = getelementptr i64, ptr %ptr, i64 2
+  %excclass = load i64, ptr %excclassp
+  ret i64 %excclass
 unknown:
   ret i64 0
 }
@@ -279,6 +274,74 @@ have:
 unsupported:
   call void @scute_rt_error(ptr @@MSG_TYPE_UNSUPPORTED@@)
   unreachable
+}
+
+; scute_type_is_builtin_exception reports whether a type object is one of the
+; built-in exception classes, which are immutable like the other built-in
+; types. User exception subclasses do not carry the marker.
+define internal i64 @scute_type_is_builtin_exception(i64 %type) {
+entry:
+  %tag = and i64 %type, 7
+  %isobj = icmp eq i64 %tag, 0
+  br i1 %isobj, label %check, label %no
+check:
+  %addr = and i64 %type, -8
+  %ptr = inttoptr i64 %addr to ptr
+  %kind = load i64, ptr %ptr
+  %istype = icmp eq i64 %kind, @@KIND_TYPE@@
+  br i1 %istype, label %flags, label %no
+flags:
+  %fp = getelementptr i64, ptr %ptr, i64 6
+  %value = load i64, ptr %fp
+  %bit = and i64 %value, 2
+  %set = icmp ne i64 %bit, 0
+  br i1 %set, label %yes, label %no
+yes:
+  ret i64 1
+no:
+  ret i64 0
+}
+
+; scute_type_repr_into renders repr(type): <class 'Name'> for built-in types
+; and <class 'module.Name'> for classes with a non-builtins __module__, which is
+; CPython's spelling.
+define internal i64 @scute_type_repr_into(i64 %type, ptr %buf, i64 %pos) {
+entry:
+  %addr = and i64 %type, -8
+  %ptr = inttoptr i64 %addr to ptr
+  %openpos = call i64 @scute_repr_cstr(ptr @@CLASSOPEN@@, ptr %buf, i64 %pos)
+  %namep = getelementptr i64, ptr %ptr, i64 1
+  %name = load i64, ptr %namep
+  %dictp = getelementptr i64, ptr %ptr, i64 3
+  %dict = load i64, ptr %dictp
+  %live = call i64 @scute_resolve_boxed(i64 %dict)
+  %modkeyp = ptrtoint ptr @@MODNAME@@ to i64
+  %modkey = or i64 %modkeyp, 4
+  %idx = call i64 @scute_dict_find_index(i64 %live, i64 %modkey)
+  %missing = icmp slt i64 %idx, 0
+  br i1 %missing, label %plain, label %module
+module:
+  %mod = call i64 @scute_dict_get(i64 %live, i64 %modkey)
+  %bip = ptrtoint ptr @@BUILTINS@@ to i64
+  %bi = or i64 %bip, 4
+  %same = call i64 @scute_equal_value(i64 %mod, i64 %bi)
+  %isbi = icmp ne i64 %same, 0
+  br i1 %isbi, label %plain, label %qualified
+qualified:
+  %modaddr = and i64 %mod, -8
+  %modptr = inttoptr i64 %modaddr to ptr
+  %mpos = call i64 @scute_repr_cstr(ptr %modptr, ptr %buf, i64 %openpos)
+  %dotpos = call i64 @scute_repr_putc(ptr %buf, i64 %mpos, i8 46)
+  br label %writename
+plain:
+  br label %writename
+writename:
+  %start = phi i64 [ %openpos, %plain ], [ %dotpos, %qualified ]
+  %nameaddr = and i64 %name, -8
+  %nameptr = inttoptr i64 %nameaddr to ptr
+  %npos = call i64 @scute_repr_cstr(ptr %nameptr, ptr %buf, i64 %start)
+  %closepos = call i64 @scute_repr_cstr(ptr @@CLASSCLOSE@@, ptr %buf, i64 %npos)
+  ret i64 %closepos
 }
 
 ; scute_is_builtin_type reports whether a type object is one of the interned
@@ -341,7 +404,11 @@ check_property:
 check_member_descriptor:
   %memberv = load i64, ptr @.scute_type_member_descriptor
   %ismember = icmp eq i64 %type, %memberv
-  br i1 %ismember, label %yes, label %no
+  br i1 %ismember, label %yes, label %check_exception
+check_exception:
+  %builtinexc = call i64 @scute_type_is_builtin_exception(i64 %type)
+  %isexception = icmp ne i64 %builtinexc, 0
+  br i1 %isexception, label %yes, label %no
 yes:
   ret i64 1
 no:
@@ -349,7 +416,8 @@ no:
 }
 
 ; scute_type_operand reports whether a value may be used as a class operand:
-; a type object (kind 15) or a built-in exception class (kind 18, class role).
+; a type object (kind 15). Built-in exception classes are type objects since
+; P7.14, so they need no separate arm.
 define internal i64 @scute_type_operand(i64 %value) {
 entry:
   %tag = and i64 %value, 7
@@ -360,15 +428,7 @@ object:
   %ptr = inttoptr i64 %addr to ptr
   %kind = load i64, ptr %ptr
   %istype = icmp eq i64 %kind, @@KIND_TYPE@@
-  br i1 %istype, label %yes, label %check_exception
-check_exception:
-  %isexc = icmp eq i64 %kind, @@KIND_EXCEPTION@@
-  br i1 %isexc, label %role, label %no
-role:
-  %rp = getelementptr i64, ptr %ptr, i64 1
-  %r = load i64, ptr %rp
-  %isclass = icmp eq i64 %r, 0
-  br i1 %isclass, label %yes, label %no
+  br i1 %istype, label %yes, label %no
 yes:
   ret i64 1
 no:
@@ -376,8 +436,8 @@ no:
 }
 
 ; scute_type_matches reports the isinstance/issubclass relation for two class
-; operands: the synthetic object root, own-class equality, the C3 MRO walk,
-; bool -> int, and the built-in exception base chain.
+; operands: the synthetic object root, exception-instance subjects, own-class
+; equality and the C3 MRO walk (plus bool -> int).
 define internal i64 @scute_type_matches(i64 %type, i64 %cls) {
 entry:
   ; Every Python class derives from object, including the built-in type
@@ -385,41 +445,38 @@ entry:
   ; isinstance/issubclass therefore treat object as the universal root.
   %objectv = call i64 @scute_object_type()
   %isobject = icmp eq i64 %cls, %objectv
-  br i1 %isobject, label %yes, label %continue
-continue:
-  %caddr = and i64 %cls, -8
-  %cptr = inttoptr i64 %caddr to ptr
-  %ckind = load i64, ptr %cptr
-  %cisexc = icmp eq i64 %ckind, @@KIND_EXCEPTION@@
-  br i1 %cisexc, label %exception, label %plain
+  br i1 %isobject, label %yes, label %type_subject
+type_subject:
+  ; The first operand is usually a type, but an exception instance stands for
+  ; its class so isinstance(exc, BaseException) shares the MRO walk.
+  %tag = and i64 %type, 7
+  %isobj = icmp eq i64 %tag, 0
+  br i1 %isobj, label %check_exception_instance, label %plain
+check_exception_instance:
+  %addr = and i64 %type, -8
+  %ptr = inttoptr i64 %addr to ptr
+  %kind = load i64, ptr %ptr
+  %isexc = icmp eq i64 %kind, @@KIND_EXCEPTION@@
+  br i1 %isexc, label %from_exception, label %plain
+from_exception:
+  %classp = getelementptr i64, ptr %ptr, i64 2
+  %class = load i64, ptr %classp
+  br label %plain
 plain:
-  %same = icmp eq i64 %type, %cls
+  %subject = phi i64 [ %type, %type_subject ], [ %type, %check_exception_instance ], [ %class, %from_exception ]
+  %same = icmp eq i64 %subject, %cls
   br i1 %same, label %yes, label %mro_check
 mro_check:
-  %mro_hit = call i64 @scute_mro_contains(i64 %type, i64 %cls)
+  %mro_hit = call i64 @scute_mro_contains(i64 %subject, i64 %cls)
   %mro_yes = icmp ne i64 %mro_hit, 0
   br i1 %mro_yes, label %yes, label %builtin_relation
 builtin_relation:
   %boolv = call i64 @scute_type_bool_value()
   %intv = call i64 @scute_type_int_value()
-  %isbool = icmp eq i64 %type, %boolv
+  %isbool = icmp eq i64 %subject, %boolv
   %isint = icmp eq i64 %cls, %intv
   %bool_is_int = and i1 %isbool, %isint
   br i1 %bool_is_int, label %yes, label %no
-exception:
-  %ttag = and i64 %type, 7
-  %tisobj = icmp eq i64 %ttag, 0
-  br i1 %tisobj, label %exception_type, label %no
-exception_type:
-  %taddr = and i64 %type, -8
-  %tptr = inttoptr i64 %taddr to ptr
-  %tkind = load i64, ptr %tptr
-  %tisexc = icmp eq i64 %tkind, @@KIND_EXCEPTION@@
-  br i1 %tisexc, label %exception_match, label %no
-exception_match:
-  %hit = call i64 @scute_exception_matches(i64 %type, i64 %cls)
-  %truth = icmp ne i64 %hit, 0
-  br i1 %truth, label %yes, label %no
 yes:
   ret i64 1
 no:
@@ -545,6 +602,10 @@ no:
 		"@@KIND_BIGINT@@", fmt.Sprintf("%d", containerKindBigInt),
 		"@@KIND_PROPERTY@@", fmt.Sprintf("%d", containerKindProperty),
 		"@@KIND_SLOTDESC@@", fmt.Sprintf("%d", containerKindSlotDescriptor),
+		"@@CLASSOPEN@@", e.str("<class '"),
+		"@@CLASSCLOSE@@", e.str("'>"),
+		"@@MODNAME@@", e.str("__module__"),
+		"@@BUILTINS@@", e.str("builtins"),
 		"@@MSG_TYPE_UNSUPPORTED@@", m.typeUnsupported,
 		"@@MSG_ISINSTANCE@@", m.isinstanceArgument,
 		"@@MSG_ISSCLASS1@@", m.issubclassArgument,

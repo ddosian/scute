@@ -14,12 +14,12 @@ import (
 // DELETE_NAME operate on it, and LOAD_NAME falls back to the module globals
 // (and then to a builtin) when the namespace does not contain the name.
 
-func (e *emitter) loadGlobal(fn *ir.Function, instr *ir.Instruction) error {
+func (e *emitter) loadGlobal(block *ir.Block, fn *ir.Function, instr *ir.Instruction) error {
 	if target, ok := e.globalFunc[instr.Name]; ok {
 		if len(instr.Results) > 0 && instr.Results[0] != nil {
 			e.valueFunc[instr.Results[0].ID] = target
 		}
-		e.assign(instr, fmt.Sprintf("load i64, ptr %s", e.global(instr.Name)))
+		e.assign(instr, "i64 "+e.loadGlobalValue(block, e.global(instr.Name), instr.Name))
 		return nil
 	}
 	if nativeBuiltin(instr.Name) && !e.builtinShadowed(fn, instr.Name) {
@@ -45,8 +45,42 @@ func (e *emitter) loadGlobal(fn *ir.Function, instr *ir.Instruction) error {
 		}
 		return nil
 	}
-	e.assign(instr, fmt.Sprintf("load i64, ptr %s", e.global(instr.Name)))
+	e.assign(instr, "i64 "+e.loadGlobalValue(block, e.global(instr.Name), instr.Name))
 	return nil
+}
+
+// loadGlobalValue loads a module global and raises NameError when the slot
+// holds the deleted sentinel, which is how `del name` and the implicit
+// `except ... as name` cleanup leave the binding. The bound path costs one
+// compare and one branch.
+func (e *emitter) loadGlobalValue(block *ir.Block, label, name string) string {
+	value := e.temp()
+	e.line("  %s = load i64, ptr %s", value, label)
+	unbound := e.temp()
+	e.line("  %s = icmp eq i64 %s, %d", unbound, value, localUnbound)
+	fail := e.label("global_unbound")
+	bound := e.label("global_bound")
+	e.line("  br i1 %s, label %%%s, label %%%s", unbound, fail, bound)
+	e.line("%s:", fail)
+	e.line("  call void @scute_raise(ptr %s)", e.str(nameErrorMessage(name)))
+	if e.genSpill && len(block.ExceptionRegions) == 0 {
+		pending := e.temp()
+		e.line("  %s = load i64, ptr @.scute_pending_exception", pending)
+		e.emitUncaughtReport(pending)
+	} else {
+		e.line("  br label %%%s", e.pendingTarget(block))
+	}
+	e.line("%s:", bound)
+	return value
+}
+
+// nameErrorMessage renders CPython's NameError text for a possibly
+// module-qualified global key.
+func nameErrorMessage(name string) string {
+	if index := strings.LastIndex(name, "."); index >= 0 {
+		name = name[index+1:]
+	}
+	return fmt.Sprintf("NameError: name '%s' is not defined", name)
 }
 
 // builtinShadowed reports whether the current module binds name as a global.
@@ -73,6 +107,13 @@ func (e *emitter) storeGlobal(fn *ir.Function, instr *ir.Instruction) error {
 	}
 	e.line("  store i64 %s, ptr %s", value, e.global(instr.Name))
 	e.syncModuleGlobal(fn, instr.Name, value)
+	return nil
+}
+
+// deleteGlobal unbinds a module global: the slot holds the deleted sentinel, so
+// a later LOAD_GLOBAL raises NameError exactly as CPython does.
+func (e *emitter) deleteGlobal(instr *ir.Instruction) error {
+	e.line("  store i64 %d, ptr %s", localUnbound, e.global(instr.Name))
 	return nil
 }
 
@@ -115,7 +156,7 @@ func (e *emitter) classNamespace() string {
 	return namespace
 }
 
-func (e *emitter) classLoadName(fn *ir.Function, instr *ir.Instruction) error {
+func (e *emitter) classLoadName(block *ir.Block, fn *ir.Function, instr *ir.Instruction) error {
 	if instr.Name == "" {
 		return fmt.Errorf("native: LOAD_NAME has no name")
 	}
@@ -125,6 +166,11 @@ func (e *emitter) classLoadName(fn *ir.Function, instr *ir.Instruction) error {
 	e.line("  %s = call i64 @scute_dict_find_index(i64 %s, i64 %s)", index, namespace, key)
 	missing := e.temp()
 	e.line("  %s = icmp slt i64 %s, 0", missing, index)
+	// The two arms meet through a stack slot: the fallback arm may emit its own
+	// unbound-global check blocks, so the merge cannot name a single predecessor
+	// for a phi node.
+	merged := e.temp()
+	e.line("  %s = alloca i64", merged)
 	local := e.label("name_local")
 	global := e.label("name_global")
 	done := e.label("name_done")
@@ -132,26 +178,28 @@ func (e *emitter) classLoadName(fn *ir.Function, instr *ir.Instruction) error {
 	e.line("%s:", local)
 	localValue := e.temp()
 	e.line("  %s = call i64 @scute_dict_get(i64 %s, i64 %s)", localValue, namespace, key)
+	e.line("  store i64 %s, ptr %s", localValue, merged)
 	e.line("  br label %%%s", done)
 	e.line("%s:", global)
-	globalValue := e.normalizeValue(e.loadGlobalFallback(fn, instr))
+	globalValue := e.normalizeValue(e.loadGlobalFallback(block, fn, instr))
+	e.line("  store i64 %s, ptr %s", globalValue, merged)
 	e.line("  br label %%%s", done)
 	e.line("%s:", done)
-	e.assign(instr, fmt.Sprintf("phi i64 [ %s, %%%s ], [ %s, %%%s ]", localValue, local, globalValue, global))
+	value := e.temp()
+	e.line("  %s = load i64, ptr %s", value, merged)
+	e.assign(instr, "i64 "+value)
 	return nil
 }
 
 // loadGlobalFallback emits the global/builtin arm of a class-body LOAD_NAME and
 // records callee metadata on the instruction result.
-func (e *emitter) loadGlobalFallback(fn *ir.Function, instr *ir.Instruction) string {
+func (e *emitter) loadGlobalFallback(block *ir.Block, fn *ir.Function, instr *ir.Instruction) string {
 	name := ir.ModuleGlobalName(e.moduleNameOf(fn), instr.Name)
 	if target, ok := e.globalFunc[name]; ok {
 		if len(instr.Results) > 0 && instr.Results[0] != nil {
 			e.valueFunc[instr.Results[0].ID] = target
 		}
-		value := e.temp()
-		e.line("  %s = load i64, ptr %s", value, e.global(name))
-		return value
+		return e.loadGlobalValue(block, e.global(name), name)
 	}
 	if nativeBuiltin(instr.Name) && !e.builtinShadowed(fn, instr.Name) {
 		if len(instr.Results) > 0 && instr.Results[0] != nil {
@@ -173,9 +221,7 @@ func (e *emitter) loadGlobalFallback(fn *ir.Function, instr *ir.Instruction) str
 		}
 		return "0"
 	}
-	value := e.temp()
-	e.line("  %s = load i64, ptr %s", value, e.global(name))
-	return value
+	return e.loadGlobalValue(block, e.global(name), name)
 }
 
 func (e *emitter) classStoreName(instr *ir.Instruction) error {
@@ -249,19 +295,6 @@ func (e *emitter) buildClass(fn *ir.Function, instr *ir.Instruction) error {
 		default:
 			return fmt.Errorf("native: class-header *args/**kwargs are not supported yet")
 		}
-	}
-	for _, arg := range instr.Args {
-		if arg == nil || arg.Def == nil {
-			continue
-		}
-		def := arg.Def
-		if (def.Op != ir.OpLoadGlobal && def.Op != ir.OpLoadName) || !nativeException(def.Name) {
-			continue
-		}
-		if def.Op == ir.OpLoadGlobal && e.builtinShadowed(fn, def.Name) {
-			continue
-		}
-		return fmt.Errorf("native: inheriting from built-in exception classes is not supported yet")
 	}
 	bases := e.temp()
 	e.line("  %s = call i64 @scute_list_new(i64 0)", bases)

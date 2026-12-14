@@ -56,8 +56,7 @@ role:
   %isinst = icmp eq i64 %r, 1
   br i1 %isinst, label %compare, label %no
 compare:
-  %np = getelementptr i64, ptr %ptr, i64 2
-  %ename = load i64, ptr %np
+  %ename = call i64 @scute_exception_class_name(i64 %pending)
   %same = call i64 @scute_equal_value(i64 %ename, i64 %name)
   ret i64 %same
 no:
@@ -173,7 +172,9 @@ exit:
 }
 
 ; scute_dir_names collects the class and instance namespace names and sorts
-; them. Inheritance (P7.08) extends the class side with the MRO.
+; them. Inheritance (P7.08) extends the class side with the MRO; exception
+; instances (P7.14) keep their class in word 2 and their attribute dictionary in
+; word 5.
 define internal i64 @scute_dir_names(i64 %obj) {
 entry:
   %addr = and i64 %obj, -8
@@ -181,26 +182,34 @@ entry:
   %kind = load i64, ptr %ptr
   %names0 = call i64 @scute_dict_new(i64 0)
   %istype = icmp eq i64 %kind, @@KIND_TYPE@@
-  br i1 %istype, label %type_dict, label %instance_type
+  br i1 %istype, label %type_dict, label %value_type
 type_dict:
   %cdp = getelementptr i64, ptr %ptr, i64 3
   %classdict = load i64, ptr %cdp
   br label %merge_class
-instance_type:
+value_type:
+  %isinstance = icmp eq i64 %kind, @@KIND_INSTANCE@@
+  %isxception = icmp eq i64 %kind, @@KIND_EXCEPTION@@
   %tp = getelementptr i64, ptr %ptr, i64 1
-  %type = load i64, ptr %tp
-  %taddr = and i64 %type, -8
-  %tptr = inttoptr i64 %taddr to ptr
-  %tdp = getelementptr i64, ptr %tptr, i64 3
+  %t1 = load i64, ptr %tp
+  %xp = getelementptr i64, ptr %ptr, i64 2
+  %t2 = load i64, ptr %xp
+  %valuetype = select i1 %isinstance, i64 %t1, i64 %t2
+  %vtaddr = and i64 %valuetype, -8
+  %vtptr = inttoptr i64 %vtaddr to ptr
+  %tdp = getelementptr i64, ptr %vtptr, i64 3
   %instanceclassdict = load i64, ptr %tdp
   br label %merge_class
 merge_class:
-  %sourcedict = phi i64 [ %classdict, %type_dict ], [ %instanceclassdict, %instance_type ]
+  %sourcedict = phi i64 [ %classdict, %type_dict ], [ %instanceclassdict, %value_type ]
   %names1 = call i64 @scute_dict_merge_names(i64 %names0, i64 %sourcedict)
-  %isinstance = icmp eq i64 %kind, @@KIND_INSTANCE@@
-  br i1 %isinstance, label %instance_dict, label %finish
-instance_dict:
-  %idp = getelementptr i64, ptr %ptr, i64 2
+  %isinstance2 = icmp eq i64 %kind, @@KIND_INSTANCE@@
+  %isxception2 = icmp eq i64 %kind, @@KIND_EXCEPTION@@
+  %hasown = or i1 %isinstance2, %isxception2
+  br i1 %hasown, label %own_dict, label %finish
+own_dict:
+  %ownoff = select i1 %isinstance2, i64 2, i64 6
+  %idp = getelementptr i64, ptr %ptr, i64 %ownoff
   %idict = load i64, ptr %idp
   %nodict = icmp eq i64 %idict, 0
   br i1 %nodict, label %finish, label %merge_instance
@@ -208,7 +217,7 @@ merge_instance:
   %names2 = call i64 @scute_dict_merge_names(i64 %names1, i64 %idict)
   br label %finish
 finish:
-  %names = phi i64 [ %names1, %merge_class ], [ %names1, %instance_dict ], [ %names2, %merge_instance ]
+  %names = phi i64 [ %names1, %merge_class ], [ %names1, %own_dict ], [ %names2, %merge_instance ]
   %sorted = call i64 @scute_sorted_value(i64 %names)
   ret i64 %sorted
 }
@@ -227,10 +236,17 @@ object:
   %ptr = inttoptr i64 %addr to ptr
   %kind = load i64, ptr %ptr
   %isinstance = icmp eq i64 %kind, @@KIND_INSTANCE@@
-  br i1 %isinstance, label %check_hook, label %check_type
+  br i1 %isinstance, label %check_hook, label %check_exception
+check_exception:
+  %isexc = icmp eq i64 %kind, @@KIND_EXCEPTION@@
+  br i1 %isexc, label %check_hook, label %check_type
 check_hook:
   %tp = getelementptr i64, ptr %ptr, i64 1
-  %type = load i64, ptr %tp
+  %t1 = load i64, ptr %tp
+  %xp = getelementptr i64, ptr %ptr, i64 2
+  %t2 = load i64, ptr %xp
+  %isinstance2 = icmp eq i64 %kind, @@KIND_INSTANCE@@
+  %type = select i1 %isinstance2, i64 %t1, i64 %t2
   %hookkeyp = ptrtoint ptr @@DIRNAME@@ to i64
   %hookkey = or i64 %hookkeyp, 4
   %pair = call { i64, i64 } @scute_type_lookup_optional(i64 %type, i64 %hookkey)

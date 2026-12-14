@@ -253,11 +253,6 @@ func TestNativeExceptionCompileRejections(t *testing.T) {
 			source:  "ValueError(\"x\", args=1)\n",
 			message: "non-positional arguments is not supported",
 		},
-		{
-			name:    "custom exception class",
-			source:  "class MyError(Exception):\n    pass\n",
-			message: "inheriting from built-in exception classes is not supported yet",
-		},
 	}
 
 	for _, test := range cases {

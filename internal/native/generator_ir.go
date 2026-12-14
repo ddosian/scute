@@ -151,7 +151,7 @@ func (e *emitter) emitGeneratorCreate(index int, fn *ir.Function, frame *generat
 			e.line("  %%cell%d = getelementptr i64, ptr %s, i64 %d", i, framePtr, i)
 		default:
 			e.line("  %%slot%d = getelementptr i64, ptr %s, i64 %d", i, framePtr, i)
-			e.line("  store i64 %d, ptr %%slot%d", tagNone, i)
+			e.line("  store i64 %d, ptr %%slot%d", localUnbound, i)
 		}
 	}
 	if err := e.bindClosure(fn); err != nil {

@@ -194,7 +194,10 @@ func (d *dumper) instructionBody(instr *Instruction) string {
 	case OpRaise:
 		return fmt.Sprintf("%s %s", op, valueList(instr.Args))
 	case OpReraise:
-		return op
+		if len(instr.Args) == 0 {
+			return op
+		}
+		return fmt.Sprintf("%s %s", op, valueList(instr.Args))
 	case OpCatch:
 		return op
 	case OpMatchException:
