@@ -1,0 +1,25 @@
+created
+start 2
+finish 2
+exhausted
+[100, 101]
+start 1
+finish 1
+[100, 'stop', 'stop']
+start 3
+finish 3
+[100, 101, 102]
+start 5
+100
+closed
+fresh closed
+None
+start 5
+100
+threw boom
+terminated
+None
+1
+propagated late
+None
+[0, 10, 20]

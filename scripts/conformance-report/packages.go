@@ -214,9 +214,14 @@ var phase7Packages = []workPackage{
 		Evidence: "`coroutines.py` (single-shot coroutine driver); coroutine/await runtime tests. Custom `__await__` and real suspension remain gaps",
 	},
 	{
-		ID:       "P7.24",
-		Title:    "Async generators and event loop",
-		Evidence: "no differential fixture: async iteration and the event loop are not implemented yet",
+		ID:    "P7.24",
+		Title: "Async generators and event loop",
+		Fixtures: []string{
+			"async/async_for.py",
+			"async/async_generators.py",
+			"async/async_with.py",
+		},
+		Evidence: "`async_for.py`, `async_generators.py`, `async_with.py` driven by the documented `send(None)`/`StopIteration.value` driver; async iteration, async context-manager and async-generator runtime tests. No scheduler: every await completes synchronously",
 	},
 	{
 		ID:       "P7.25",

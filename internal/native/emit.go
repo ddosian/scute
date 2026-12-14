@@ -59,9 +59,12 @@ type emitter struct {
 	moduleIndex   map[*ir.Function]int
 
 	// genFrame and genSpill switch value storage to the generator heap frame
-	// while a generator resume body is being emitted.
+	// while a generator resume body is being emitted. genAsync selects the
+	// async-generator protocol, where a pending exception is propagated to the
+	// awaiting driver instead of being reported at the resume boundary.
 	genFrame *generatorFrame
 	genSpill bool
+	genAsync bool
 
 	// frameReg is the current function's frame-stack record, a ptr SSA value
 	// defined before the entry block and updated before each possibly-raising
@@ -364,7 +367,7 @@ func (e *emitter) global(name string) string {
 
 func (e *emitter) function(index int, fn *ir.Function, m containerMessages) error {
 	if fn.IsAsyncGenerator {
-		return fmt.Errorf("native: async generators are not supported yet (P7.24)")
+		return e.asyncGeneratorFunction(index, fn)
 	}
 	if fn.IsCoroutine {
 		return e.coroutineFunction(index, fn)
@@ -511,7 +514,19 @@ func (e *emitter) loadLocal(block *ir.Block, fn *ir.Function, instr *ir.Instruct
 	e.line("  br i1 %s, label %%%s, label %%%s", unbound, fail, bound)
 	e.line("%s:", fail)
 	e.line("  call void @scute_raise(ptr %s)", e.str(localUnboundMessage(instr.Slot.Name)))
-	e.line("  br label %%%s", e.pendingTarget(block))
+	if e.genSpill && len(block.ExceptionRegions) == 0 {
+		// An async generator hands a pending exception to its awaiting driver,
+		// while a synchronous generator reports immediately instead of
+		// branching to a function unwind label that generator resumption does
+		// not emit.
+		if !e.generatorExitOnPending() {
+			pending := e.temp()
+			e.line("  %s = load i64, ptr @.scute_pending_exception", pending)
+			e.emitUncaughtReport(pending)
+		}
+	} else {
+		e.line("  br label %%%s", e.pendingTarget(block))
+	}
 	e.line("%s:", bound)
 	e.assign(instr, "i64 "+value)
 	return nil

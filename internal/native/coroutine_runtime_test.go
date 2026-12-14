@@ -227,7 +227,7 @@ print(run(f()))
 	}
 }
 
-func TestNativeCoroutineUnsupportedForms(t *testing.T) {
+func TestNativeAsyncUnsupportedForms(t *testing.T) {
 	requireNativeRuntime(t)
 	t.Parallel()
 
@@ -237,42 +237,25 @@ func TestNativeCoroutineUnsupportedForms(t *testing.T) {
 		message string
 	}{
 		{
-			name: "async generator",
+			name: "async generator expression",
+			source: `async def collect(items):
+    return (item async for item in items)
+
+collect([])
+`,
+			message: "async generator expressions are not supported yet",
+		},
+		{
+			name: "exceptions in an async generator",
 			source: `async def values():
-    yield 1
+    try:
+        yield 1
+    finally:
+        print("cleanup")
 
 values()
 `,
-			message: "async generators are not supported yet",
-		},
-		{
-			name: "async for",
-			source: `async def consume(items):
-    async for item in items:
-        print(item)
-
-consume([])
-`,
-			message: "async for is not supported yet",
-		},
-		{
-			name: "async with",
-			source: `async def manage(manager):
-    async with manager:
-        pass
-
-manage(None)
-`,
-			message: "async with is not supported yet",
-		},
-		{
-			name: "async comprehension",
-			source: `async def collect():
-    return [item async for item in []]
-
-collect()
-`,
-			message: "async comprehensions are not supported yet",
+			message: "exceptions in generators are not supported yet",
 		},
 	}
 

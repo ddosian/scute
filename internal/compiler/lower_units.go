@@ -148,7 +148,17 @@ func (l *lowerer) lowerComprehensionExpr(ctx *lowerContext, node ast.Expr) *ir.V
 	call := l.emit(ctx, ir.OpCall, node.Span())
 	call.Args = []*ir.Value{fnValue}
 	call.Call = []ir.CallArg{{Value: first, Kind: ir.PositionalArg}}
-	return l.resultFor(call, ir.DynType)
+	result := l.resultFor(call, ir.DynType)
+	// CPython implicitly awaits an asynchronous list/set/dict comprehension:
+	// the hidden function is a coroutine and the enclosing expression consumes
+	// its result. An async generator expression instead produces an async
+	// generator object, which remains unsupported (P7.22).
+	if _, isGenExp := node.(*ast.GeneratorExp); !isGenExp && anyAsyncComprehension(node) {
+		awaitInstr := l.emit(ctx, ir.OpAwait, node.Span())
+		awaitInstr.Args = []*ir.Value{result}
+		result = l.resultFor(awaitInstr, ir.DynType)
+	}
+	return result
 }
 
 func comprehensionGens(node ast.Expr) []*ast.Comprehension {

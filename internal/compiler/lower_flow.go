@@ -67,6 +67,7 @@ func (l *lowerer) lowerWith(ctx *lowerContext, n *ast.With) {
 			kind:    cleanupWith,
 			manager: item.manager,
 			exit:    item.exit,
+			async:   n.Async,
 			span:    n.Span(),
 			regions: []*ir.ExceptionRegion{bodyRegion},
 		})
@@ -622,6 +623,7 @@ func (l *lowerer) emitCleanups(ctx *lowerContext, cleanupLen int) bool {
 			none := l.none(ctx, action.span)
 			exit := l.emit(ctx, ir.OpWithExit, action.span)
 			exit.Args = []*ir.Value{action.manager, action.exit, none}
+			exit.Async = action.async
 			l.resultFor(exit, ir.BoolType)
 		case cleanupFinally:
 			l.lowerStmts(ctx, action.body)

@@ -101,6 +101,7 @@ var builtinExceptions = [...]builtinException{
 	{"RecursionError", "RuntimeError"},
 	{"StopIteration", "Exception"},
 	{"GeneratorExit", "BaseException"},
+	{"StopAsyncIteration", "Exception"},
 	{"ImportError", "Exception"},
 	{"ModuleNotFoundError", "ImportError"},
 	{"SystemExit", "BaseException"},

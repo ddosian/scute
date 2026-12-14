@@ -1,0 +1,34 @@
+enter one
+body one
+exit one None
+one
+enter outer
+enter inner
+body inner
+exit inner None
+exit outer None
+inner
+enter first
+enter second
+nested body
+exit second None
+exit first None
+None
+enter quiet
+exit quiet ValueError
+after suppression
+None
+enter probe
+exit probe KeyError
+caught k
+None
+enter return
+exit return None
+7
+enter loop
+exit loop None
+enter loop
+exit loop None
+0
+typeerror TypeError
+None

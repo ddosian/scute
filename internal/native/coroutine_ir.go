@@ -53,12 +53,6 @@ const (
 // coroutineFunction emits the creation and body entry points for one coroutine
 // unit.
 func (e *emitter) coroutineFunction(index int, fn *ir.Function) error {
-	if fn.Kind == ir.ComprehensionUnit {
-		return fmt.Errorf("native: async comprehensions are not supported yet (P7.24)")
-	}
-	if fn.IsAsyncGenerator {
-		return fmt.Errorf("native: async generators are not supported yet (P7.24)")
-	}
 	if err := e.checkCoroutineOps(fn); err != nil {
 		return err
 	}
@@ -68,22 +62,19 @@ func (e *emitter) coroutineFunction(index int, fn *ir.Function) error {
 	return e.emitCoroutineBody(index, fn)
 }
 
-// checkCoroutineOps rejects suspension and iteration forms that belong to
-// P7.21/P7.24 before they reach the generic unsupported-op path.
+// checkCoroutineOps rejects suspension forms that do not belong in a coroutine
+// body. Async iteration and async context managers execute inline because every
+// awaitable in the supported slice completes synchronously, so they are legal
+// here (P7.24). YIELD belongs to async generators, which take the generator
+// path. YIELD_FROM remains P7.21.
 func (e *emitter) checkCoroutineOps(fn *ir.Function) error {
 	for _, block := range fn.Blocks {
 		for _, instr := range block.Instructions {
 			switch instr.Op {
-			case ir.OpYield, ir.OpYieldFrom:
-				return fmt.Errorf("native: yield inside an async function is not supported yet (P7.24)")
-			case ir.OpGetIter, ir.OpIterNext:
-				if instr.Async {
-					return fmt.Errorf("native: async for is not supported yet (P7.24)")
-				}
-			case ir.OpWithEnter, ir.OpWithExit:
-				if instr.Async {
-					return fmt.Errorf("native: async with is not supported yet (P7.24)")
-				}
+			case ir.OpYield:
+				return fmt.Errorf("native: yield inside a coroutine must be lowered as an async generator")
+			case ir.OpYieldFrom:
+				return fmt.Errorf("native: yield from is not supported yet (P7.21)")
 			}
 		}
 	}
@@ -307,13 +298,31 @@ check:
   %%ptr = inttoptr i64 %%addr to ptr
   %%kind = load i64, ptr %%ptr
   %%iscoro = icmp eq i64 %%kind, %d
-  br i1 %%iscoro, label %%coro, label %%checkinstance
+  br i1 %%iscoro, label %%coro, label %%checkasend
+checkasend:
+  %%isasend = icmp eq i64 %%kind, %d
+  br i1 %%isasend, label %%asend, label %%checkaclose
+checkaclose:
+  %%isaclose = icmp eq i64 %%kind, %d
+  br i1 %%isaclose, label %%aclose, label %%checkathrow
+checkathrow:
+  %%isathrow = icmp eq i64 %%kind, %d
+  br i1 %%isathrow, label %%athrow, label %%checkinstance
 checkinstance:
   %%isinst = icmp eq i64 %%kind, %d
   br i1 %%isinst, label %%custom, label %%plain
 coro:
   %%result = call i64 @scute_coro_start(i64 %%value)
   ret i64 %%result
+asend:
+  %%anextresult = call i64 @scute_async_anext_start(i64 %%value)
+  ret i64 %%anextresult
+aclose:
+  %%aclosevalue = call i64 @scute_async_iter_aclose(i64 %%value)
+  ret i64 %%aclosevalue
+athrow:
+  %%athrowvalue = call i64 @scute_async_iter_athrow(i64 %%value)
+  ret i64 %%athrowvalue
 custom:
   call void @scute_raise(ptr %s)
   ret i64 3
@@ -331,7 +340,8 @@ plain:
 		e.str("TypeError: send() takes exactly one argument"),
 		e.str("TypeError: send() takes no keyword arguments"),
 		e.str("RuntimeError: can't send non-None value to a just-started coroutine"),
-		containerKindCoroutine, containerKindInstance,
+		containerKindCoroutine, containerKindAsyncAnExt, containerKindAsyncAClose,
+		containerKindAsyncAThrow, containerKindInstance,
 		e.str("TypeError: awaiting a custom __await__ object is not supported yet (P7.23)"),
 		e.str("TypeError: object can't be used in 'await' expression"))
 }

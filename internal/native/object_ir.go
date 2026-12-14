@@ -292,7 +292,10 @@ checktype:
   br i1 %%istype, label %%type_lookup, label %%checkgen
 checkgen:
   %%isgen = icmp eq i64 %%kind, %d
-  br i1 %%isgen, label %%gen_attr, label %%checkcoro
+  br i1 %%isgen, label %%gen_attr, label %%checkagen
+checkagen:
+  %%isagen = icmp eq i64 %%kind, %d
+  br i1 %%isagen, label %%agen_attr, label %%checkcoro
 checkcoro:
   %%iscoro = icmp eq i64 %%kind, %d
   br i1 %%iscoro, label %%coro_attr, label %%checkexc
@@ -629,6 +632,19 @@ gen_running_value:
 gen_missing:
   call void @scute_raise(ptr %s)
   ret i64 3
+agen_attr:
+  ; P7.24: an async generator implements __aiter__, __anext__, asend, aclose
+  ; and the limited athrow form through the async iteration helper.
+  %%agenpair = call { i64, i64 } @scute_async_generator_attr(i64 %%obj, i64 %%key)
+  %%agenfound = extractvalue { i64, i64 } %%agenpair, 0
+  %%agenhas = icmp ne i64 %%agenfound, 0
+  br i1 %%agenhas, label %%agen_value, label %%agen_missing
+agen_value:
+  %%agenval = extractvalue { i64, i64 } %%agenpair, 1
+  ret i64 %%agenval
+agen_missing:
+  call void @scute_raise(ptr %s)
+  ret i64 3
 coro_attr:
   ; P7.23: a coroutine exposes the narrow send method used by the documented
   ; protocol driver. Other coroutine attributes and throw/close are later
@@ -653,7 +669,7 @@ bad:
 		e.str("__dict__"), tagStr,
 		e.str("__class__"), tagStr,
 		e.str("AttributeError"), tagStr,
-		containerKindInstance, containerKindType, containerKindGenerator, containerKindCoroutine,
+		containerKindInstance, containerKindType, containerKindGenerator, containerKindAsyncGenerator, containerKindCoroutine,
 		containerKindException, containerKindModule,
 		e.str(exceptionArgsName), tagStr,
 		e.str("__cause__"), tagStr,
@@ -670,6 +686,7 @@ bad:
 		e.str("gi_suspended"), tagStr, tagBool,
 		e.str("gi_running"), tagStr, tagBool,
 		m.genAttr,
+		e.str("AttributeError: async generator object has no attribute"),
 		e.str("send"), tagStr,
 		e.str("AttributeError: coroutine object has no attribute"), m.attrMissing)
 }

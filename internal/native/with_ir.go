@@ -27,9 +27,6 @@ import (
 
 // withEnter lowers OpWithEnter.
 func (e *emitter) withEnter(instr *ir.Instruction) error {
-	if instr.Async {
-		return fmt.Errorf("native: async with is not supported yet (P7.24)")
-	}
 	if len(instr.Args) != 1 || len(instr.Results) != 3 {
 		return fmt.Errorf("native: WITH_ENTER needs one manager and three results")
 	}
@@ -37,8 +34,12 @@ func (e *emitter) withEnter(instr *ir.Instruction) error {
 	if err != nil {
 		return err
 	}
+	helper := "scute_with_enter"
+	if instr.Async {
+		helper = "scute_async_with_enter"
+	}
 	pair := e.temp()
-	e.line("  %s = call { i64, i64 } @scute_with_enter(i64 %s)", pair, manager)
+	e.line("  %s = call { i64, i64 } @%s(i64 %s)", pair, helper, manager)
 	exit := e.temp()
 	e.line("  %s = extractvalue { i64, i64 } %s, 0", exit, pair)
 	entered := e.temp()
@@ -61,9 +62,6 @@ func (e *emitter) withEnter(instr *ir.Instruction) error {
 
 // withExit lowers OpWithExit.
 func (e *emitter) withExit(instr *ir.Instruction) error {
-	if instr.Async {
-		return fmt.Errorf("native: async with is not supported yet (P7.24)")
-	}
 	if len(instr.Args) != 3 || len(instr.Results) != 1 {
 		return fmt.Errorf("native: WITH_EXIT needs a manager, an exit and an exception")
 	}
@@ -79,7 +77,11 @@ func (e *emitter) withExit(instr *ir.Instruction) error {
 	if err != nil {
 		return err
 	}
-	e.assign(instr, fmt.Sprintf("call i64 @scute_with_exit(i64 %s, i64 %s, i64 %s)", manager, exit, exc))
+	helper := "scute_with_exit"
+	if instr.Async {
+		helper = "scute_async_with_exit"
+	}
+	e.assign(instr, fmt.Sprintf("call i64 @%s(i64 %s, i64 %s, i64 %s)", helper, manager, exit, exc))
 	return nil
 }
 

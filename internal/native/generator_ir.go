@@ -90,17 +90,89 @@ type generatorResume struct {
 	label string
 }
 
+type generatorKey struct {
+	block   int
+	ordinal int
+}
+
+// generatorShape selects the suspended-function flavour sharing the resume
+// state machine: a synchronous generator (kind 19) or an async generator
+// (kind 30). The state machine itself is identical; the differences are the
+// object constructor, the resume symbol, whether AWAIT is legal in the body,
+// and how a pending exception leaves a resume.
+type generatorShape struct {
+	resumeSymbol string
+	allowAwait   bool
+	async        bool
+}
+
 // generatorFunction emits the creation and resume entry points for one
 // generator unit.
 func (e *emitter) generatorFunction(index int, fn *ir.Function) error {
 	if fn.IsAsync || fn.IsAsyncGenerator || fn.IsCoroutine {
 		return fmt.Errorf("native: async generators and coroutines are not supported yet")
 	}
-	frame := generatorFrameLayout(fn)
-	if err := e.emitGeneratorCreate(index, fn, frame); err != nil {
+	return e.emitGeneratorUnit(index, fn, generatorShape{
+		resumeSymbol: "scute_gen_%d",
+	})
+}
+
+// asyncGeneratorFunction emits an async generator unit (P7.24). The body is the
+// same lazy resume state machine as a synchronous generator, with two
+// differences: AWAIT is legal (the supported slice drives the awaited value to
+// completion synchronously) and a pending exception leaves the resume so the
+// awaiting driver sees it instead of terminating the process.
+func (e *emitter) asyncGeneratorFunction(index int, fn *ir.Function) error {
+	if fn.Kind == ir.ComprehensionUnit {
+		return fmt.Errorf("native: async generator expressions are not supported yet (P7.22)")
+	}
+	if !fn.IsAsyncGenerator {
+		return fmt.Errorf("native: async generator unit is missing its flag")
+	}
+	return e.emitGeneratorUnit(index, fn, generatorShape{
+		resumeSymbol: "scute_agen_%d",
+		allowAwait:   true,
+		async:        true,
+	})
+}
+
+// emitGeneratorUnit emits both entry points for one suspended-function unit.
+func (e *emitter) emitGeneratorUnit(index int, fn *ir.Function, shape generatorShape) error {
+	if err := e.checkGeneratorOps(fn, shape.allowAwait, shape.async); err != nil {
 		return err
 	}
-	return e.emitGeneratorResume(index, fn, frame)
+	frame := generatorFrameLayout(fn)
+	if err := e.emitGeneratorCreate(index, fn, frame, shape); err != nil {
+		return err
+	}
+	return e.emitGeneratorResume(index, fn, frame, shape)
+}
+
+// checkGeneratorOps rejects suspension forms that belong to later milestones
+// before they reach the generic unsupported-op path. Synchronous generators
+// gained yield-from delegation and exception handling in P7.21/P7.22; async
+// generators still reject those forms because their suspension frames are not
+// modelled yet.
+func (e *emitter) checkGeneratorOps(fn *ir.Function, allowAwait, async bool) error {
+	for _, block := range fn.Blocks {
+		for _, instr := range block.Instructions {
+			switch instr.Op {
+			case ir.OpYieldFrom:
+				if async {
+					return fmt.Errorf("native: yield from is not supported in an async generator yet (P7.21)")
+				}
+			case ir.OpAwait:
+				if !allowAwait {
+					return fmt.Errorf("native: await in a generator is not supported yet (P7.23)")
+				}
+			case ir.OpRaise, ir.OpReraise, ir.OpCatch, ir.OpMatchException:
+				if async {
+					return fmt.Errorf("native: exceptions in generators are not supported yet (P7.21)")
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // generatorFrameLayout assigns a frame word to every SSA value defined in the
@@ -144,6 +216,7 @@ func generatorFrameLayout(fn *ir.Function) *generatorFrame {
 func (e *emitter) beginPlainFunction() {
 	e.genFrame = nil
 	e.genSpill = false
+	e.genAsync = false
 	e.appendCells = make(map[int]string)
 	// The frame record is per emitted function; function() pushes a new one
 	// before the entry block.
@@ -151,7 +224,7 @@ func (e *emitter) beginPlainFunction() {
 	e.frameLines = nil
 }
 
-func (e *emitter) emitGeneratorCreate(index int, fn *ir.Function, frame *generatorFrame) error {
+func (e *emitter) emitGeneratorCreate(index int, fn *ir.Function, frame *generatorFrame, shape generatorShape) error {
 	e.beginPlainFunction()
 	size := frame.words
 	e.line("define i64 @scute_fn_%d(i32 %%argc, ptr %%argv, i64 %%closure) {", index)
@@ -179,18 +252,23 @@ func (e *emitter) emitGeneratorCreate(index int, fn *ir.Function, frame *generat
 		return err
 	}
 	code := e.temp()
-	e.line("  %s = ptrtoint ptr @scute_gen_%d to i64", code, index)
+	e.line("  %s = ptrtoint ptr @"+shape.resumeSymbol+" to i64", code, index)
+	resume := "scute_generator_new"
+	if shape.async {
+		resume = "scute_async_generator_new"
+	}
 	generator := e.temp()
-	e.line("  %s = call i64 @scute_generator_new(i64 %s, ptr %s)", generator, code, framePtr)
+	e.line("  %s = call i64 @%s(i64 %s, ptr %s)", generator, resume, code, framePtr)
 	e.line("  ret i64 %s", generator)
 	e.line("}")
 	e.line("")
 	return nil
 }
 
-func (e *emitter) emitGeneratorResume(index int, fn *ir.Function, frame *generatorFrame) error {
+func (e *emitter) emitGeneratorResume(index int, fn *ir.Function, frame *generatorFrame, shape generatorShape) error {
 	e.genFrame = frame
 	e.genSpill = true
+	e.genAsync = shape.async
 	e.appendCells = make(map[int]string)
 	// Generator bodies now run on the cooperative channel: a converted helper
 	// or an injected throw branches to the handler or to the resume return.
@@ -199,7 +277,7 @@ func (e *emitter) emitGeneratorResume(index int, fn *ir.Function, frame *generat
 	e.frameLines = nil
 	resumes, byInstr := generatorResumes(fn)
 
-	e.line("define internal { i64, i64 } @scute_gen_%d(i64 %%gen) {", index)
+	e.line("define internal { i64, i64 } @"+shape.resumeSymbol+"(i64 %%gen) {", index)
 	e.line("entry:")
 	objAddr := e.temp()
 	e.line("  %s = and i64 %%gen, -8", objAddr)
@@ -326,6 +404,23 @@ func (e *emitter) generatorBlock(fn *ir.Function, block *ir.Block, resumes map[*
 		}
 	}
 	return nil
+}
+
+// generatorExitOnPending ends an async-generator resume with the pending
+// exception still published and the generator marked exhausted. The awaiting
+// __anext__ driver then propagates the original failure. It reports whether it
+// emitted the exit, so synchronous generators keep their immediate report.
+func (e *emitter) generatorExitOnPending() bool {
+	if !e.genAsync || e.genFrame == nil || e.genFrame.statePtr == "" {
+		return false
+	}
+	e.line("  store i64 -1, ptr %s", e.genFrame.statePtr)
+	p0 := e.temp()
+	e.line("  %s = insertvalue { i64, i64 } undef, i64 %d, 0", p0, tagNone)
+	p1 := e.temp()
+	e.line("  %s = insertvalue { i64, i64 } %s, i64 1, 1", p1, p0)
+	e.line("  ret { i64, i64 } %s", p1)
+	return true
 }
 
 // emitGeneratorYield stores the yielded value and suspends. The labelled

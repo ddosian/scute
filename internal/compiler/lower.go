@@ -88,6 +88,7 @@ type cleanup struct {
 	name    string
 	manager *ir.Value
 	exit    *ir.Value
+	async   bool
 	body    []ast.Stmt
 	span    source.Range
 	// pops is the number of handled-exception entries a cleanupExceptState

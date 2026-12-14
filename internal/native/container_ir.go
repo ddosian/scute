@@ -90,6 +90,10 @@ const (
 	containerKindClassMethod    = 27 // P7.09
 	containerKindStaticMethod   = 28 // P7.09
 	containerKindCoroutine      = 29 // P7.23
+	containerKindAsyncGenerator = 30 // P7.24
+	containerKindAsyncAnExt     = 31 // P7.24: awaitable returned by __anext__/asend
+	containerKindAsyncAClose    = 32 // P7.24: awaitable returned by aclose
+	containerKindAsyncAThrow    = 33 // P7.24: awaitable returned by athrow
 	containerDepthLimit         = 100
 	containerMaxIntValue        = (1 << 60) - 1
 	containerMinIntValue        = -(1 << 60)
@@ -140,6 +144,7 @@ func (e *emitter) containerHelpers(m containerMessages) {
 	e.emitGeneratorSupport()
 	e.emitGeneratorDelegationSupport()
 	e.emitCoroutineSupport()
+	e.emitAsyncIterationSupport()
 	e.emitExceptionSupport(m)
 	e.emitExceptionStateSupport(m)
 	e.emitExceptionGroupSupport()

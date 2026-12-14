@@ -346,7 +346,11 @@ func (e *emitter) getIter(instr *ir.Instruction) error {
 	if err != nil {
 		return err
 	}
-	e.assign(instr, fmt.Sprintf("call i64 @scute_get_iter(i64 %s)", value))
+	helper := "scute_get_iter"
+	if instr.Async {
+		helper = "scute_get_aiter"
+	}
+	e.assign(instr, fmt.Sprintf("call i64 @%s(i64 %s)", helper, value))
 	return nil
 }
 
@@ -358,8 +362,12 @@ func (e *emitter) iterNext(instr *ir.Instruction) error {
 	if len(instr.Results) != 2 || instr.Results[0] == nil || instr.Results[1] == nil {
 		return fmt.Errorf("native: ITER_NEXT needs two results")
 	}
+	helper := "scute_iter_next"
+	if instr.Async {
+		helper = "scute_iter_next_async"
+	}
 	pair := e.temp()
-	e.line("  %s = call { i64, i64 } @scute_iter_next(i64 %s)", pair, iterator)
+	e.line("  %s = call { i64, i64 } @%s(i64 %s)", pair, helper, iterator)
 	e.defineResult(instr.Results[0].ID, fmt.Sprintf("extractvalue { i64, i64 } %s, 0", pair))
 	done := e.temp()
 	e.line("  %s = extractvalue { i64, i64 } %s, 1", done, pair)

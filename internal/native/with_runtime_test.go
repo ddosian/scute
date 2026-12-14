@@ -1,7 +1,6 @@
 package native_test
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -255,21 +254,32 @@ except TypeError:
 	}
 }
 
-// TestNativeAsyncWithRejected pins the P7.24 boundary: async with must fail
-// with an explicit diagnostic instead of silently running the synchronous
-// protocol.
-func TestNativeAsyncWithRejected(t *testing.T) {
+// TestNativeAsyncWithRejectsSyncManager pins the protocol boundary: an object
+// with only __enter__/__exit__ cannot satisfy async with, and the failure must
+// be an explicit TypeError, not a silent synchronous call.
+func TestNativeAsyncWithRejectsSyncManager(t *testing.T) {
 	requireNativeRuntime(t)
 	t.Parallel()
 
-	_, err := runNativeMaybe(t, `async def f(lock):
-    async with lock:
+	run := runNative(t, coroutineDriver+`class Sync:
+    def __enter__(self):
+        return self
+    def __exit__(self, kind, exc, tb):
+        return False
+
+async def f(manager):
+    async with manager:
         pass
+
+try:
+    run(f(Sync()))
+except TypeError as exc:
+    print("async protocol", exc)
 `)
-	if err == nil {
-		t.Fatal("async with compiled without an explicit diagnostic")
+	if run.stdout != "async protocol 'Sync' object does not support the asynchronous context manager protocol\n" {
+		t.Errorf("stdout = %q (stderr: %s)", run.stdout, run.stderr)
 	}
-	if !strings.Contains(err.Error(), "async with is not supported yet") {
-		t.Errorf("error = %v, want an async-with diagnostic", err)
+	if run.status != 0 {
+		t.Errorf("status = %d, want 0 (stderr: %s)", run.status, run.stderr)
 	}
 }
