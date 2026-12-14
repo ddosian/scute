@@ -17,9 +17,11 @@ func (b *builder) populateParameters(s *Scope, args *ast.Arguments, fi *Function
 
 	seen := make(map[string]source.Range)
 	add := func(arg *ast.Arg, kind ParamKind, def ast.Expr) {
-		if _, exists := seen[arg.Name]; exists {
+		if first, exists := seen[arg.Name]; exists {
 			b.errorf(arg.Span(), CodeDuplicateParameter,
 				"duplicate argument %q in function definition", arg.Name)
+			b.notef(first, CodeDuplicateParameter,
+				"first %q parameter defined here", arg.Name)
 		} else {
 			seen[arg.Name] = arg.Span()
 		}

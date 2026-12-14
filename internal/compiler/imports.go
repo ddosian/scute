@@ -148,12 +148,17 @@ func moduleSearchPath(opts Options) []string {
 }
 
 func (l *moduleLoader) addDiag(unit *moduleUnit, r source.Range, code diagnostics.Code, format string, args ...any) {
+	l.addDiagNotes(unit, r, code, fmt.Sprintf(format, args...), nil)
+}
+
+func (l *moduleLoader) addDiagNotes(unit *moduleUnit, r source.Range, code diagnostics.Code, message string, notes []diagnostics.Note) {
 	l.diags = append(l.diags, diagnostics.Diagnostic{
 		Filename: unit.file.Name(),
 		Severity: diagnostics.SeverityError,
 		Code:     code,
-		Message:  fmt.Sprintf(format, args...),
+		Message:  message,
 		Span:     unit.file.DiagnosticSpan(r),
+		Notes:    notes,
 	})
 }
 
@@ -236,8 +241,12 @@ func (l *moduleLoader) walkImportFrom(unit *moduleUnit, n *ast.ImportFrom) {
 		case target.isPackage:
 			kind = "package"
 		}
-		l.addDiag(unit, alias.Span(), CodeImportNameNotFound,
-			"cannot import name %q from %s %q", alias.Name, kind, module)
+		var notes []diagnostics.Note
+		if suggestion, ok := diagnostics.Suggest(alias.Name, target.exports); ok {
+			notes = append(notes, diagnostics.Note{Message: fmt.Sprintf("did you mean %q?", suggestion)})
+		}
+		l.addDiagNotes(unit, alias.Span(), CodeImportNameNotFound,
+			fmt.Sprintf("cannot import name %q from %s %q", alias.Name, kind, module), notes)
 	}
 }
 

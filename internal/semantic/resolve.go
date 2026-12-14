@@ -143,6 +143,24 @@ func (b *builder) nonlocalTarget(s *Scope, name string) *Binding {
 	return nil
 }
 
+// nonlocalCandidates returns the names bound in enclosing function-like
+// scopes, which are the possible targets of a nonlocal declaration.
+func (b *builder) nonlocalCandidates(s *Scope) []string {
+	var names []string
+	for parent := s.Parent; parent != nil; parent = parent.Parent {
+		switch parent.Kind {
+		case ModuleScope:
+			return names
+		case ClassScope:
+			continue
+		}
+		for name := range parent.Bindings {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 // validateDeclarations checks global/nonlocal rules for one scope.
 func (b *builder) validateDeclarations(s *Scope) {
 	if s.Kind == ModuleScope {
@@ -154,7 +172,8 @@ func (b *builder) validateDeclarations(s *Scope) {
 		for _, decl := range s.Nonlocals {
 			target := b.nonlocalTarget(s, decl.Name)
 			if target == nil {
-				b.errorf(decl.Span, CodeNonlocalNoBinding,
+				hint := suggestionHint(decl.Name, b.nonlocalCandidates(s))
+				b.errorfHint(decl.Span, CodeNonlocalNoBinding, hint,
 					"no binding for nonlocal %q found", decl.Name)
 				continue
 			}

@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,7 +11,60 @@ import (
 
 	"github.com/ddosian/scute/internal/cli"
 	"github.com/ddosian/scute/internal/version"
+	"github.com/ddosian/scute/pkg/diagnostics"
 )
+
+type testJSONEnvelope struct {
+	Schema      string               `json:"schema"`
+	Version     int                  `json:"version"`
+	Diagnostics []testJSONDiagnostic `json:"diagnostics"`
+}
+
+type testJSONDiagnostic struct {
+	File     string         `json:"file"`
+	Severity string         `json:"severity"`
+	Code     string         `json:"code"`
+	Message  string         `json:"message"`
+	Range    *testJSONRange `json:"range"`
+	Notes    []testJSONNote `json:"notes"`
+}
+
+type testJSONRange struct {
+	Start testJSONPosition `json:"start"`
+	End   testJSONPosition `json:"end"`
+}
+
+type testJSONPosition struct {
+	Offset int `json:"offset"`
+	Line   int `json:"line"`
+	Column int `json:"column"`
+}
+
+type testJSONNote struct {
+	Message string         `json:"message"`
+	Range   *testJSONRange `json:"range"`
+}
+
+func parseJSONDiagnostics(t *testing.T, text string) testJSONEnvelope {
+	t.Helper()
+	if strings.Contains(text, "error[") || strings.Contains(text, "-->") {
+		t.Errorf("JSON output contains human diagnostics:\n%s", text)
+	}
+	var env testJSONEnvelope
+	if err := json.Unmarshal([]byte(text), &env); err != nil {
+		t.Fatalf("invalid JSON diagnostics: %v\n%s", err, text)
+	}
+	if env.Schema != diagnostics.JSONSchema {
+		t.Errorf("schema = %q, want %q", env.Schema, diagnostics.JSONSchema)
+	}
+	if env.Version != diagnostics.JSONSchemaVersion {
+		t.Errorf("version = %d, want %d", env.Version, diagnostics.JSONSchemaVersion)
+	}
+	if env.Diagnostics == nil {
+		t.Errorf("diagnostics is null, want JSON array:\n%s", text)
+	}
+	return env
+}
 
 func run(t *testing.T, stdin string, color bool, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
@@ -353,6 +407,232 @@ func TestCancelledContext(t *testing.T) {
 	}
 	if !strings.Contains(errOut.String(), "interrupted") {
 		t.Errorf("stderr = %q, want an interruption message", errOut.String())
+	}
+}
+
+func TestCheckJSONSuccess(t *testing.T) {
+	t.Parallel()
+	path := writeSource(t, "ok.py", "x = 1\n")
+	stdout, stderr, code := run(t, "", false, "check", "--json", path)
+	if code != cli.ExitOK {
+		t.Fatalf("exit = %d, want %d; stderr = %q", code, cli.ExitOK, stderr)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want empty", stdout)
+	}
+	env := parseJSONDiagnostics(t, stderr)
+	if len(env.Diagnostics) != 0 {
+		t.Errorf("diagnostics = %+v, want empty", env.Diagnostics)
+	}
+}
+
+func TestCheckJSONFailure(t *testing.T) {
+	t.Parallel()
+	path := writeSource(t, "bad.py", "x =\n")
+	stdout, stderr, code := run(t, "", false, "check", path, "--json")
+	if code != cli.ExitFailure {
+		t.Fatalf("exit = %d, want %d; stderr = %q", code, cli.ExitFailure, stderr)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want empty", stdout)
+	}
+	env := parseJSONDiagnostics(t, stderr)
+	if len(env.Diagnostics) == 0 {
+		t.Fatal("missing parse diagnostic")
+	}
+	d := env.Diagnostics[0]
+	if d.File != path {
+		t.Errorf("file = %q, want input path %q", d.File, path)
+	}
+	if d.Severity != "error" {
+		t.Errorf("severity = %q, want error", d.Severity)
+	}
+	if !strings.HasPrefix(d.Code, "PAR") {
+		t.Errorf("code = %q, want PAR code", d.Code)
+	}
+	if d.Message == "" {
+		t.Error("message is empty")
+	}
+	if d.Range == nil {
+		t.Fatal("range is null")
+	}
+	if d.Range.Start.Line != 1 || d.Range.Start.Column != 4 || d.Range.Start.Offset < 0 {
+		t.Errorf("range start = %+v", d.Range.Start)
+	}
+	if d.Range.End.Offset < d.Range.Start.Offset {
+		t.Errorf("range end %+v precedes start %+v", d.Range.End, d.Range.Start)
+	}
+}
+
+func TestCheckJSONStdin(t *testing.T) {
+	t.Parallel()
+	_, stderr, code := run(t, "\xff\n", false, "check", "--json", "-")
+	if code != cli.ExitFailure {
+		t.Fatalf("exit = %d, want %d", code, cli.ExitFailure)
+	}
+	env := parseJSONDiagnostics(t, stderr)
+	if len(env.Diagnostics) != 1 || env.Diagnostics[0].File != "<stdin>" {
+		t.Errorf("diagnostics = %+v", env.Diagnostics)
+	}
+	if env.Diagnostics[0].Code != "SRC001" {
+		t.Errorf("code = %q, want SRC001", env.Diagnostics[0].Code)
+	}
+}
+
+func TestJSONDiagnosticsForAllCommands(t *testing.T) {
+	t.Parallel()
+	path := writeSource(t, "bad.py", "x =\n")
+	for _, cmd := range []string{"build", "compile", "run"} {
+		cmd := cmd
+		t.Run(cmd, func(t *testing.T) {
+			t.Parallel()
+			stdout, stderr, code := run(t, "", false, cmd, "--json", path)
+			if code != cli.ExitFailure {
+				t.Errorf("exit = %d, want %d; stderr = %q", code, cli.ExitFailure, stderr)
+			}
+			if stdout != "" {
+				t.Errorf("stdout = %q, want empty", stdout)
+			}
+			env := parseJSONDiagnostics(t, stderr)
+			if len(env.Diagnostics) == 0 || !strings.HasPrefix(env.Diagnostics[0].Code, "PAR") {
+				t.Errorf("diagnostics = %+v, want a PAR diagnostic", env.Diagnostics)
+			}
+		})
+	}
+}
+
+func TestCheckSuggestionHumanAndJSON(t *testing.T) {
+	t.Parallel()
+	src := "def outer():\n    option = 1\n    def inner():\n        nonlocal opton\n"
+	path := writeSource(t, "bad.py", src)
+
+	_, human, code := run(t, "", false, "check", path)
+	if code != cli.ExitFailure {
+		t.Errorf("human exit = %d, want %d", code, cli.ExitFailure)
+	}
+	for _, want := range []string{
+		"error[SEM011]",
+		`no binding for nonlocal "opton" found`,
+		`= note: did you mean "option"?`,
+	} {
+		if !strings.Contains(human, want) {
+			t.Errorf("human output missing %q:\n%s", want, human)
+		}
+	}
+
+	_, stderr, code := run(t, "", false, "check", "--json", path)
+	if code != cli.ExitFailure {
+		t.Errorf("JSON exit = %d, want %d", code, cli.ExitFailure)
+	}
+	env := parseJSONDiagnostics(t, stderr)
+	if len(env.Diagnostics) != 1 {
+		t.Fatalf("diagnostics = %+v, want one", env.Diagnostics)
+	}
+	d := env.Diagnostics[0]
+	if d.Code != "SEM011" || d.Severity != "error" {
+		t.Errorf("diagnostic = %+v, want SEM011 error", d)
+	}
+	if d.Message != `no binding for nonlocal "opton" found` {
+		t.Errorf("message = %q, want the original error message", d.Message)
+	}
+	if len(d.Notes) != 1 || d.Notes[0].Message != `did you mean "option"?` {
+		t.Errorf("notes = %+v, want option suggestion", d.Notes)
+	}
+}
+
+func TestCheckSecondaryNoteHumanAndJSON(t *testing.T) {
+	t.Parallel()
+	path := writeSource(t, "bad.py", "def f(a, a):\n    pass\n")
+
+	_, human, code := run(t, "", false, "check", path)
+	if code != cli.ExitFailure {
+		t.Errorf("human exit = %d, want %d", code, cli.ExitFailure)
+	}
+	for _, want := range []string{
+		"note[SEM001]",
+		`first "a" parameter defined here`,
+		"error[SEM001]",
+		`duplicate argument "a" in function definition`,
+	} {
+		if !strings.Contains(human, want) {
+			t.Errorf("human output missing %q:\n%s", want, human)
+		}
+	}
+
+	_, stderr, code := run(t, "", false, "check", "--json", path)
+	if code != cli.ExitFailure {
+		t.Errorf("JSON exit = %d, want %d", code, cli.ExitFailure)
+	}
+	env := parseJSONDiagnostics(t, stderr)
+	var note, primary *testJSONDiagnostic
+	for i := range env.Diagnostics {
+		d := &env.Diagnostics[i]
+		switch d.Severity {
+		case "note":
+			note = d
+		case "error":
+			primary = d
+		}
+	}
+	if note == nil || primary == nil {
+		t.Fatalf("diagnostics = %+v, want one note and one error", env.Diagnostics)
+	}
+	if note.Code != "SEM001" || note.Range == nil {
+		t.Errorf("note diagnostic = %+v", note)
+	}
+	if primary.Message != `duplicate argument "a" in function definition` || primary.Range == nil {
+		t.Errorf("primary diagnostic = %+v", primary)
+	}
+	if note.Range.Start.Offset >= primary.Range.Start.Offset {
+		t.Errorf("note range %+v should precede error range %+v", note.Range.Start, primary.Range.Start)
+	}
+}
+
+func TestImportSuggestionJSON(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "helper.py"), []byte("VALUE = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	main := filepath.Join(dir, "main.py")
+	if err := os.WriteFile(main, []byte("from helper import VALUR\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, code := run(t, "", false, "build", "--json", main)
+	if code != cli.ExitFailure {
+		t.Fatalf("exit = %d, want %d; stderr = %q", code, cli.ExitFailure, stderr)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want empty", stdout)
+	}
+	env := parseJSONDiagnostics(t, stderr)
+	if len(env.Diagnostics) != 1 {
+		t.Fatalf("diagnostics = %+v, want one", env.Diagnostics)
+	}
+	d := env.Diagnostics[0]
+	if d.Code != "IMP004" {
+		t.Errorf("code = %q, want IMP004", d.Code)
+	}
+	if len(d.Notes) != 1 || d.Notes[0].Message != `did you mean "VALUE"?` {
+		t.Errorf("notes = %+v, want VALUE suggestion", d.Notes)
+	}
+}
+
+func TestJSONFlagAfterFileAndInvalidValue(t *testing.T) {
+	t.Parallel()
+	path := writeSource(t, "ok.py", "x = 1\n")
+	_, stderr, code := run(t, "", false, "check", path, "--json")
+	if code != cli.ExitOK {
+		t.Fatalf("exit = %d, want %d; stderr = %q", code, cli.ExitOK, stderr)
+	}
+	parseJSONDiagnostics(t, stderr)
+
+	_, stderr, code = run(t, "", false, "build", "--json=maybe", path)
+	if code != cli.ExitUsage {
+		t.Errorf("exit = %d, want %d", code, cli.ExitUsage)
+	}
+	if !strings.Contains(stderr, "invalid value") {
+		t.Errorf("stderr = %q", stderr)
 	}
 }
 

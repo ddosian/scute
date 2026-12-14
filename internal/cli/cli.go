@@ -113,34 +113,39 @@ var commands = []command{
 	{
 		name:    "check",
 		summary: "check a Python source file",
-		usage:   "scute check FILE",
+		usage:   "scute check FILE [--json]",
 		details: "Runs the implemented frontend: source validation, lexical analysis,\n" +
 			"parsing and semantic analysis. No artifact is produced. Prints diagnostics\n" +
 			"and exits non-zero if the file does not compile. Use \"-\" to read standard\n" +
-			"input.",
+			"input. With --json, diagnostics are emitted as a versioned JSON envelope on\n" +
+			"standard error.",
 	},
 	{
 		name:    "build",
 		summary: "build a native executable from Python",
-		usage:   "scute build FILE [-o PATH]",
+		usage:   "scute build FILE [-o PATH] [--json]",
 		details: "Compiles FILE to a native executable. The default output is FILE without\n" +
 			"its .py suffix; use -o PATH to choose. Use \"-\" for standard input\n" +
-			"(requires -o). The backend currently supports a subset of Python.",
+			"(requires -o). The backend currently supports a subset of Python. With\n" +
+			"--json, diagnostics are emitted as a versioned JSON envelope on standard\n" +
+			"error.",
 	},
 	{
 		name:    "compile",
 		summary: "compile a Python source file to a native executable",
-		usage:   "scute compile FILE [-o PATH]",
+		usage:   "scute compile FILE [-o PATH] [--json]",
 		details: "Alias for build: compiles FILE to a native executable. The default\n" +
-			"output is FILE without its .py suffix; use -o PATH to choose.",
+			"output is FILE without its .py suffix; use -o PATH to choose. With --json,\n" +
+			"diagnostics are emitted as a versioned JSON envelope on standard error.",
 	},
 	{
 		name:    "run",
 		summary: "compile and execute a Python source file",
-		usage:   "scute run FILE",
+		usage:   "scute run FILE [--json]",
 		details: "Builds FILE to a temporary native executable and runs it. The program's\n" +
 			"standard streams and exit status pass through. Unsupported features fail\n" +
-			"with an explicit backend diagnostic.",
+			"with an explicit backend diagnostic. With --json, compiler diagnostics are\n" +
+			"emitted as a versioned JSON envelope on standard error.",
 	},
 	{
 		name:    "version",
@@ -210,23 +215,50 @@ func commandHelp(c command) string {
 	return b.String()
 }
 
-// parseFlags parses the flags accepted by cmd, which currently accepts only
-// the standard help flags. It reports whether the command is already finished
-// (help shown or usage error) along with the exit code to use.
-func (a *App) parseFlags(cmd string, args []string) (rest []string, exit int, done bool) {
+// flagOptions holds the common command flags parsed by [App.parseFlags].
+type flagOptions struct {
+	// JSON emits diagnostics as a machine-readable JSON envelope.
+	JSON bool
+}
+
+// parseFlags parses the flags accepted by cmd and reports whether the command
+// is already finished (help shown or usage error) along with the exit code to
+// use.
+func (a *App) parseFlags(cmd string, args []string) (rest []string, opts flagOptions, exit int, done bool) {
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
-	if err := fs.Parse(args); err != nil {
+	fs.BoolVar(&opts.JSON, "json", false, "emit diagnostics as JSON")
+	if err := fs.Parse(reorderFlags(args)); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Fprint(a.env.Stdout, commandHelp(mustCommand(cmd)))
-			return nil, ExitOK, true
+			return nil, flagOptions{}, ExitOK, true
 		}
 		fmt.Fprintf(a.env.Stderr, "scute: %s: %v\n", cmd, err)
 		fmt.Fprintf(a.env.Stderr, "usage: %s\n", commandUsage(cmd))
-		return nil, ExitUsage, true
+		return nil, flagOptions{}, ExitUsage, true
 	}
-	return fs.Args(), ExitOK, false
+	return fs.Args(), opts, ExitOK, false
+}
+
+// reorderFlags moves boolean flags before positional arguments so commands
+// accept flags on either side of FILE, matching the hand-written build parser.
+// The commands that use it have only boolean flags; "--" ends flag parsing.
+func reorderFlags(args []string) []string {
+	var flags, positional []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			positional = append(positional, args[i+1:]...)
+			break
+		}
+		if strings.HasPrefix(arg, "-") && arg != "-" {
+			flags = append(flags, arg)
+		} else {
+			positional = append(positional, arg)
+		}
+	}
+	return append(flags, positional...)
 }
 
 func commandUsage(name string) string {
@@ -247,10 +279,10 @@ func mustCommand(name string) command {
 }
 
 // loadSingle resolves the single FILE argument of cmd and reads it.
-func (a *App) loadSingle(cmd string, args []string) (*source.File, int, bool) {
-	rest, exit, done := a.parseFlags(cmd, args)
+func (a *App) loadSingle(cmd string, args []string) (*source.File, flagOptions, int, bool) {
+	rest, opts, exit, done := a.parseFlags(cmd, args)
 	if done {
-		return nil, exit, false
+		return nil, opts, exit, false
 	}
 	switch len(rest) {
 	case 1:
@@ -258,19 +290,19 @@ func (a *App) loadSingle(cmd string, args []string) (*source.File, int, bool) {
 	case 0:
 		fmt.Fprintf(a.env.Stderr, "scute: %s: missing FILE\n", cmd)
 		fmt.Fprintf(a.env.Stderr, "usage: %s\n", commandUsage(cmd))
-		return nil, ExitUsage, false
+		return nil, opts, ExitUsage, false
 	default:
 		fmt.Fprintf(a.env.Stderr, "scute: %s: expected one FILE, got %d arguments\n", cmd, len(rest))
 		fmt.Fprintf(a.env.Stderr, "usage: %s\n", commandUsage(cmd))
-		return nil, ExitUsage, false
+		return nil, opts, ExitUsage, false
 	}
 
 	file, err := readSource(rest[0], a.env.Stdin)
 	if err != nil {
 		fmt.Fprintf(a.env.Stderr, "scute: %s: %v\n", cmd, err)
-		return nil, ExitFailure, false
+		return nil, opts, ExitFailure, false
 	}
-	return file, ExitOK, true
+	return file, opts, ExitOK, true
 }
 
 // readInput reads raw bytes from path, or standard input when path is "-".
@@ -301,14 +333,28 @@ func readSource(path string, stdin io.Reader) (*source.File, error) {
 	return source.Load(path)
 }
 
-// render writes diagnostics for file to stderr. Imported-module diagnostics
-// carry their own filename, so each diagnostic is rendered against its own
-// source text; the entry file is the fallback when the diagnostic has none.
-func (a *App) render(file *source.File, ds []diagnostics.Diagnostic) {
+// render writes diagnostics for file to stderr, either as human-readable
+// output or as the JSON envelope when jsonOut is set. JSON output is always
+// written, including for an empty diagnostic list, so consumers see a complete
+// result for successful runs. Human output is silent when there is nothing to
+// report. Imported-module diagnostics carry their own filename, so each
+// diagnostic is rendered against its own source text; the entry file is the
+// fallback when the diagnostic has none.
+func (a *App) render(file *source.File, ds []diagnostics.Diagnostic, jsonOut bool) {
+	filename := ""
+	if file != nil {
+		filename = file.Name()
+	}
+	if jsonOut {
+		// A write error on stderr cannot be reported more usefully; the exit
+		// code already signals failure.
+		_ = diagnostics.RenderJSON(a.env.Stderr, ds, diagnostics.JSONOptions{Filename: filename})
+		return
+	}
 	if len(ds) == 0 {
 		return
 	}
-	opts := diagnostics.RenderOptions{Filename: file.Name(), Color: a.env.Color}
+	opts := diagnostics.RenderOptions{Filename: filename, Color: a.env.Color}
 	for i, d := range ds {
 		if i > 0 {
 			fmt.Fprintln(a.env.Stderr)

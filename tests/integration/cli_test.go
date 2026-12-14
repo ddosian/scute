@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -317,6 +318,88 @@ func TestBinaryRunsPackageImports(t *testing.T) {
 	}
 	if want := "pkg init\n7\n6\n10\n"; stdout != want {
 		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+}
+
+func TestBinaryCheckJSON(t *testing.T) {
+	example := filepath.Join(repoRoot, "examples", "hello.py")
+	stdout, stderr, exit := runCLI(t, "", "check", "--json", example)
+	if exit != 0 {
+		t.Fatalf("exit = %d, stderr = %q", exit, stderr)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want empty", stdout)
+	}
+	var env struct {
+		Schema      string            `json:"schema"`
+		Version     int               `json:"version"`
+		Diagnostics []json.RawMessage `json:"diagnostics"`
+	}
+	if err := json.Unmarshal([]byte(stderr), &env); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, stderr)
+	}
+	if env.Schema != "scute.diagnostics" || env.Version != 1 {
+		t.Errorf("schema/version = %q/%d", env.Schema, env.Version)
+	}
+	if env.Diagnostics == nil || len(env.Diagnostics) != 0 {
+		t.Errorf("diagnostics = %v, want empty array", env.Diagnostics)
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bad.py")
+	if err := os.WriteFile(path, []byte("x =\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, exit = runCLI(t, "", "check", "--json", path)
+	if exit != 1 {
+		t.Errorf("exit = %d, want 1", exit)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want empty", stdout)
+	}
+	env.Diagnostics = nil
+	if err := json.Unmarshal([]byte(stderr), &env); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, stderr)
+	}
+	if len(env.Diagnostics) == 0 {
+		t.Fatalf("diagnostics = %s, want a parse diagnostic", stderr)
+	}
+}
+
+func TestBinarySuggestionHumanAndJSON(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bad.py")
+	src := "def outer():\n    option = 1\n    def inner():\n        nonlocal opton\n"
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, exit := runCLI(t, "", "check", path)
+	if exit != 1 {
+		t.Errorf("exit = %d, want 1", exit)
+	}
+	if !strings.Contains(stderr, `= note: did you mean "option"?`) {
+		t.Errorf("stderr missing suggestion:\n%s", stderr)
+	}
+	_, stderr, exit = runCLI(t, "", "check", "--json", path)
+	if exit != 1 {
+		t.Errorf("JSON exit = %d, want 1", exit)
+	}
+	var env struct {
+		Diagnostics []struct {
+			Code  string `json:"code"`
+			Notes []struct {
+				Message string `json:"message"`
+			} `json:"notes"`
+		} `json:"diagnostics"`
+	}
+	if err := json.Unmarshal([]byte(stderr), &env); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, stderr)
+	}
+	if len(env.Diagnostics) != 1 || env.Diagnostics[0].Code != "SEM011" {
+		t.Fatalf("diagnostics = %+v", env.Diagnostics)
+	}
+	if len(env.Diagnostics[0].Notes) != 1 || env.Diagnostics[0].Notes[0].Message != `did you mean "option"?` {
+		t.Errorf("notes = %+v", env.Diagnostics[0].Notes)
 	}
 }
 

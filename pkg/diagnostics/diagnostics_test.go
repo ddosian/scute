@@ -1,6 +1,7 @@
 package diagnostics_test
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -331,6 +332,216 @@ func TestRenderPropagatesWriteError(t *testing.T) {
 	err := diagnostics.Render(failingWriter{}, nil, []diagnostics.Diagnostic{d}, diagnostics.RenderOptions{})
 	if err == nil {
 		t.Fatal("Render returned nil error for a failing writer")
+	}
+}
+
+func TestSuggest(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		input      string
+		candidates []string
+		want       string
+		ok         bool
+	}{
+		{"single edit", "prnt", []string{"print", "input"}, "print", true},
+		{"transposition", "pirnt", []string{"print"}, "print", true},
+		{"tie prefers lexical order", "helo", []string{"help", "hello"}, "hello", true},
+		{"tie is independent of order", "helo", []string{"hello", "help"}, "hello", true},
+		{"no close match", "totally_unrelated", []string{"value", "helper", "print"}, "", false},
+		{"short names are not guessed", "xy", []string{"xz"}, "", false},
+		{"short name one edit", "abc", []string{"abd"}, "abd", true},
+		{"short name two edits rejected", "abc", []string{"axy"}, "", false},
+		{"distance two accepted for long name", "abcdef", []string{"abxyef"}, "abxyef", true},
+		{"distance three rejected for long name", "abcdef", []string{"abxyzf"}, "", false},
+		{"exact name is not suggested", "value", []string{"value"}, "", false},
+		{"empty candidates", "value", nil, "", false},
+		{"empty name", "", []string{"value"}, "", false},
+		{"unicode", "näme", []string{"nämes"}, "nämes", true},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, ok := diagnostics.Suggest(tt.input, tt.candidates)
+			if got != tt.want || ok != tt.ok {
+				t.Errorf("Suggest(%q, %v) = (%q, %v), want (%q, %v)",
+					tt.input, tt.candidates, got, ok, tt.want, tt.ok)
+			}
+		})
+	}
+}
+
+func TestSuggestDeterministic(t *testing.T) {
+	t.Parallel()
+	// Two candidates tie at distance one from "value": "valued" (insertion)
+	// and "vague" (substitution? no: distance 2). Use explicit equal-distance
+	// candidates and permute them to check lexical tie-breaking.
+	candidates := []string{"valued", "valuer", "valuex", "other"}
+	first, ok := diagnostics.Suggest("value", candidates)
+	if !ok {
+		t.Fatal("Suggest returned no match")
+	}
+	for i := 0; i < 8; i++ {
+		rotated := append(append([]string{}, candidates[i%len(candidates):]...), candidates[:i%len(candidates)]...)
+		got, gotOK := diagnostics.Suggest("value", rotated)
+		if got != first || gotOK != ok {
+			t.Fatalf("order changed suggestion: %q/%v vs %q/%v", got, gotOK, first, ok)
+		}
+	}
+}
+
+func TestRenderJSON(t *testing.T) {
+	t.Parallel()
+	ds := []diagnostics.Diagnostic{
+		{
+			Filename: "bad.py",
+			Severity: diagnostics.SeverityError,
+			Code:     "SEM001",
+			Message:  "duplicate argument \"a\" in function definition",
+			Span: diagnostics.Span{
+				Start: pos(14, 1, 15),
+				End:   pos(15, 1, 16),
+			},
+			Notes: []diagnostics.Note{{
+				Message: "did you mean \"b\"?",
+				Span:    diagnostics.Span{Start: pos(4, 1, 5), End: pos(5, 1, 6)},
+				HasSpan: true,
+			}},
+		},
+		{
+			Filename: "bad.py",
+			Severity: diagnostics.SeverityNote,
+			Code:     "SEM001",
+			Message:  "first \"a\" defined here",
+			Span:     diagnostics.Span{Start: pos(7, 1, 8), End: pos(8, 1, 9)},
+		},
+	}
+	var out strings.Builder
+	if err := diagnostics.RenderJSON(&out, ds, diagnostics.JSONOptions{Filename: "fallback.py"}); err != nil {
+		t.Fatalf("RenderJSON: %v", err)
+	}
+	got := out.String()
+	// The note at the earlier offset sorts before the error.
+	if strings.Index(got, `"first \"a\" defined here"`) > strings.Index(got, `"duplicate argument`) {
+		t.Errorf("diagnostics not sorted by source position:\n%s", got)
+	}
+	if ds[0].Filename != "bad.py" {
+		t.Error("RenderJSON mutated its input")
+	}
+	for _, want := range []string{
+		`"schema": "scute.diagnostics"`,
+		`"version": 1`,
+		`"file": "bad.py"`,
+		`"severity": "note"`,
+		`"severity": "error"`,
+		`"offset": 14`,
+		`"line": 1`,
+		`"column": 15`,
+		`"notes": []`,
+		`"message": "did you mean \"b\"?"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("RenderJSON output missing %q:\n%s", want, got)
+		}
+	}
+	// Field order is deterministic and stable.
+	for _, pair := range [][2]string{
+		{`"schema"`, `"version"`},
+		{`"version"`, `"diagnostics"`},
+		{`"file"`, `"severity"`},
+		{`"severity"`, `"code"`},
+		{`"code"`, `"message"`},
+		{`"message"`, `"range"`},
+		{`"range"`, `"notes"`},
+		{`"start"`, `"end"`},
+	} {
+		if strings.Index(got, pair[0]) > strings.Index(got, pair[1]) {
+			t.Errorf("field %s appeared after %s:\n%s", pair[0], pair[1], got)
+		}
+	}
+
+	var decoded struct {
+		Schema      string `json:"schema"`
+		Version     int    `json:"version"`
+		Diagnostics []struct {
+			File     string `json:"file"`
+			Severity string `json:"severity"`
+			Code     string `json:"code"`
+			Message  string `json:"message"`
+			Range    *struct {
+				Start struct {
+					Offset int `json:"offset"`
+					Line   int `json:"line"`
+					Column int `json:"column"`
+				} `json:"start"`
+				End struct {
+					Offset int `json:"offset"`
+					Line   int `json:"line"`
+					Column int `json:"column"`
+				} `json:"end"`
+			} `json:"range"`
+			Notes []struct {
+				Message string `json:"message"`
+				Range   *struct {
+					Start struct {
+						Offset int `json:"offset"`
+					} `json:"start"`
+				} `json:"range"`
+			} `json:"notes"`
+		} `json:"diagnostics"`
+	}
+	if err := json.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("JSON output is invalid: %v\n%s", err, got)
+	}
+	if decoded.Schema != diagnostics.JSONSchema || decoded.Version != diagnostics.JSONSchemaVersion {
+		t.Errorf("schema/version = %q/%d", decoded.Schema, decoded.Version)
+	}
+	if len(decoded.Diagnostics) != 2 {
+		t.Fatalf("diagnostics = %d, want 2", len(decoded.Diagnostics))
+	}
+	note := decoded.Diagnostics[0]
+	if note.Severity != "note" || note.Code != "SEM001" || note.Range == nil {
+		t.Errorf("note diagnostic = %+v", note)
+	}
+	errDiag := decoded.Diagnostics[1]
+	if errDiag.Range == nil || errDiag.Range.Start.Offset != 14 || errDiag.Range.Start.Column != 15 {
+		t.Errorf("error range = %+v", errDiag.Range)
+	}
+	if len(errDiag.Notes) != 1 || errDiag.Notes[0].Range == nil || errDiag.Notes[0].Range.Start.Offset != 4 {
+		t.Errorf("error notes = %+v", errDiag.Notes)
+	}
+}
+
+func TestRenderJSONEmptyAndInvalidSpan(t *testing.T) {
+	t.Parallel()
+	var empty strings.Builder
+	if err := diagnostics.RenderJSON(&empty, nil, diagnostics.JSONOptions{}); err != nil {
+		t.Fatalf("RenderJSON(nil): %v", err)
+	}
+	wantEmpty := "{\n  \"schema\": \"scute.diagnostics\",\n  \"version\": 1,\n  \"diagnostics\": []\n}\n"
+	if empty.String() != wantEmpty {
+		t.Errorf("empty JSON mismatch\n--- got ---\n%s\n--- want ---\n%s", empty.String(), wantEmpty)
+	}
+
+	var out strings.Builder
+	d := diagnostics.Diagnostic{Severity: diagnostics.SeverityWarning, Message: "no location"}
+	if err := diagnostics.RenderJSON(&out, []diagnostics.Diagnostic{d}, diagnostics.JSONOptions{Filename: "x.py"}); err != nil {
+		t.Fatalf("RenderJSON: %v", err)
+	}
+	got := out.String()
+	for _, want := range []string{`"file": "x.py"`, `"severity": "warning"`, `"code": ""`, `"range": null`, `"notes": []`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("JSON output missing %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestRenderJSONPropagatesWriteError(t *testing.T) {
+	t.Parallel()
+	d := diagnostics.Diagnostic{Severity: diagnostics.SeverityError, Message: "x"}
+	if err := diagnostics.RenderJSON(failingWriter{}, []diagnostics.Diagnostic{d}, diagnostics.JSONOptions{}); err == nil {
+		t.Fatal("RenderJSON returned nil error for a failing writer")
 	}
 }
 

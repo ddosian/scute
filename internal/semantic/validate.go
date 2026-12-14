@@ -447,9 +447,11 @@ func (b *builder) checkRepeatedKeywords(keywords []*ast.Keyword) {
 		if keyword.Arg == "" {
 			continue
 		}
-		if _, exists := seen[keyword.Arg]; exists {
+		if first, exists := seen[keyword.Arg]; exists {
 			b.errorf(keyword.Span(), CodeDuplicateKeyword,
 				"keyword argument repeated: %s", keyword.Arg)
+			b.notef(first, CodeDuplicateKeyword,
+				"first %q keyword argument appears here", keyword.Arg)
 			continue
 		}
 		seen[keyword.Arg] = keyword.Span()

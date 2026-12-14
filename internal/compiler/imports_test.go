@@ -129,6 +129,44 @@ func TestMissingImportedNameIsDiagnosed(t *testing.T) {
 	}
 }
 
+func TestMissingImportedNameSuggestsCloseMatch(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeModule(t, dir, "helper.py", "VALUE = 1\n\ndef helper():\n    return VALUE\n")
+	res, err := compileInDir(t, dir, "from helper import VALUR\n")
+	if err != nil {
+		t.Fatalf("Compile returned an operational error: %v", err)
+	}
+	if !res.HasErrors() {
+		t.Fatal("Compile accepted a from-import of an unknown name")
+	}
+	if len(res.Diagnostics) != 1 {
+		t.Fatalf("diagnostics = %+v, want one IMP004", res.Diagnostics)
+	}
+	diag := res.Diagnostics[0]
+	if diag.Code != compiler.CodeImportNameNotFound {
+		t.Errorf("code = %q, want %s", diag.Code, compiler.CodeImportNameNotFound)
+	}
+	if want := `cannot import name "VALUR" from local module "helper"`; diag.Message != want {
+		t.Errorf("message = %q, want %q", diag.Message, want)
+	}
+	if len(diag.Notes) != 1 || diag.Notes[0].Message != `did you mean "VALUE"?` {
+		t.Errorf("notes = %+v, want VALUE suggestion", diag.Notes)
+	}
+	if res.IR != nil {
+		t.Error("Compile lowered a program with an unresolved import")
+	}
+
+	// No guess when nothing is close.
+	res, err = compileInDir(t, dir, "from helper import totally_unrelated\n")
+	if err != nil {
+		t.Fatalf("Compile returned an operational error: %v", err)
+	}
+	if len(res.Diagnostics) != 1 || len(res.Diagnostics[0].Notes) != 0 {
+		t.Errorf("unexpected suggestion for unrelated name: %+v", res.Diagnostics)
+	}
+}
+
 func TestMissingPackageIsDiagnosed(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

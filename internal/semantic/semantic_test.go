@@ -1,6 +1,7 @@
 package semantic_test
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"testing"
@@ -155,6 +156,108 @@ func TestAnalyzeInvalidPrograms(t *testing.T) {
 			}
 			t.Fatalf("missing %s; diagnostics:\n%s", tt.code, render(res.Diagnostics))
 		})
+	}
+}
+
+func TestDuplicateParameterNote(t *testing.T) {
+	t.Parallel()
+	res := analyze(t, "def f(alpha, alpha):\n    pass\n")
+	if !res.HasErrors() {
+		t.Fatal("duplicate parameter did not produce an error")
+	}
+	var primary, note *diagnostics.Diagnostic
+	for i := range res.Diagnostics {
+		d := &res.Diagnostics[i]
+		if d.Code != semantic.CodeDuplicateParameter {
+			continue
+		}
+		switch d.Severity {
+		case diagnostics.SeverityError:
+			primary = d
+		case diagnostics.SeverityNote:
+			note = d
+		}
+	}
+	if primary == nil || primary.Message != `duplicate argument "alpha" in function definition` {
+		t.Fatalf("primary diagnostic = %+v", primary)
+	}
+	if note == nil {
+		t.Fatalf("missing secondary note diagnostic: %+v", res.Diagnostics)
+	}
+	if !strings.Contains(note.Message, `first "alpha" parameter defined here`) {
+		t.Errorf("note message = %q", note.Message)
+	}
+	if note.Span.Start.Line != 1 || !note.Span.Start.Before(primary.Span.Start) {
+		t.Errorf("note span %v should point at the earlier parameter, before %v", note.Span, primary.Span)
+	}
+}
+
+func TestNonlocalSuggestion(t *testing.T) {
+	t.Parallel()
+	check := func(t *testing.T, name, wantHint string) {
+		t.Helper()
+		src := "def outer():\n    option = 1\n    def inner():\n        nonlocal " + name + "\n"
+		res := analyze(t, src)
+		if !res.HasErrors() {
+			t.Fatal("missing nonlocal produced no error")
+		}
+		var found *diagnostics.Diagnostic
+		for i := range res.Diagnostics {
+			if res.Diagnostics[i].Severity == diagnostics.SeverityError &&
+				res.Diagnostics[i].Code == semantic.CodeNonlocalNoBinding {
+				found = &res.Diagnostics[i]
+				break
+			}
+		}
+		if found == nil {
+			t.Fatalf("missing SEM011 diagnostic: %+v", res.Diagnostics)
+		}
+		if got, want := found.Message, fmt.Sprintf("no binding for nonlocal %q found", name); got != want {
+			t.Errorf("message = %q, want %q", got, want)
+		}
+		if wantHint == "" {
+			if len(found.Notes) != 0 {
+				t.Errorf("unexpected suggestion for %q: %+v", name, found.Notes)
+			}
+			return
+		}
+		if len(found.Notes) != 1 || found.Notes[0].Message != wantHint {
+			t.Errorf("notes = %+v, want %q", found.Notes, wantHint)
+		}
+		again := analyze(t, src)
+		for _, d := range again.Diagnostics {
+			if d.Code == semantic.CodeNonlocalNoBinding {
+				if len(d.Notes) != 1 || d.Notes[0].Message != wantHint {
+					t.Errorf("suggestion not deterministic: %+v", d.Notes)
+				}
+				break
+			}
+		}
+	}
+	t.Run("close name", func(t *testing.T) {
+		t.Parallel()
+		check(t, "opton", `did you mean "option"?`)
+	})
+	t.Run("no close match", func(t *testing.T) {
+		t.Parallel()
+		check(t, "totally_unrelated", "")
+	})
+}
+
+func TestDuplicateKeywordNote(t *testing.T) {
+	t.Parallel()
+	res := analyze(t, "f(alpha=1, alpha=2)\n")
+	var noteFound bool
+	for _, d := range res.Diagnostics {
+		if d.Severity == diagnostics.SeverityNote && d.Code == semantic.CodeDuplicateKeyword {
+			noteFound = true
+			if !strings.Contains(d.Message, `first "alpha" keyword argument appears here`) {
+				t.Errorf("note message = %q", d.Message)
+			}
+		}
+	}
+	if !noteFound {
+		t.Fatalf("missing duplicate-keyword note: %+v", res.Diagnostics)
 	}
 }
 

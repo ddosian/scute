@@ -53,10 +53,39 @@ const (
 
 // errorf records an error diagnostic for r.
 func (b *builder) errorf(r source.Range, code diagnostics.Code, format string, args ...any) {
-	b.diags.Add(diagnostics.Diagnostic{
+	b.errorfHint(r, code, "", format, args...)
+}
+
+// errorfHint records an error diagnostic for r with an optional attached hint
+// rendered as a secondary note.
+func (b *builder) errorfHint(r source.Range, code diagnostics.Code, hint, format string, args ...any) {
+	d := diagnostics.Diagnostic{
 		Severity: diagnostics.SeverityError,
 		Code:     code,
 		Message:  fmt.Sprintf(format, args...),
 		Span:     b.file.DiagnosticSpan(r),
+	}
+	if hint != "" {
+		d.Notes = []diagnostics.Note{{Message: hint}}
+	}
+	b.diags.Add(d)
+}
+
+// notef records a secondary note diagnostic anchored at r.
+func (b *builder) notef(r source.Range, code diagnostics.Code, format string, args ...any) {
+	b.diags.Add(diagnostics.Diagnostic{
+		Severity: diagnostics.SeverityNote,
+		Code:     code,
+		Message:  fmt.Sprintf(format, args...),
+		Span:     b.file.DiagnosticSpan(r),
 	})
+}
+
+// suggestionHint returns a "did you mean" hint when name has a close match, or
+// the empty string when no candidate is close enough.
+func suggestionHint(name string, candidates []string) string {
+	if candidate, ok := diagnostics.Suggest(name, candidates); ok {
+		return fmt.Sprintf("did you mean %q?", candidate)
+	}
+	return ""
 }
