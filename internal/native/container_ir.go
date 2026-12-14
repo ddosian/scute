@@ -72,9 +72,17 @@ const (
 	containerKindFunc     = 14
 	containerKindType     = 15
 	containerKindInstance = 16
-	containerDepthLimit   = 100
-	containerMaxIntValue  = (1 << 60) - 1
-	containerMinIntValue  = -(1 << 60)
+	// Reserved kind slots for the Phase 7 parallel lanes. Reserving the whole
+	// block up front keeps independent worktrees from choosing conflicting
+	// numbers; a lane uses its own slot and must not renumber the others.
+	containerKindBoundMethod = 17 // P7.06
+	containerKindException   = 18 // P7.12
+	containerKindGenerator   = 19 // P7.20
+	containerKindBigInt      = 20 // P7.25
+	containerKindModule      = 21 // P7.28
+	containerDepthLimit      = 100
+	containerMaxIntValue     = (1 << 60) - 1
+	containerMinIntValue     = -(1 << 60)
 )
 
 // containerHelpers emits every target-independent container helper. The six
