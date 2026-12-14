@@ -20,17 +20,23 @@ builtins, `len`, membership, multiple-argument `print`, arithmetic/comparisons,
 assignment, `if`/`while`, keyword/default argument binding, and positional
 functions with `return` and recursion. Class bodies, class and instance
 namespaces, `__init__`, attribute get/set/delete, one-argument `type()`,
-function/class decorator application and first-class bound methods work.
-Exception values with `raise`, `raise ... from` and uncaught reporting work,
-basic generators (`yield`, `next`, `for`, single-pass exhaustion) work, local
-absolute module imports execute once and cache, a pinned standard-library
-subset exposes `sys`, `math`, `os`, `time` and an importable `builtins`, and
-f-strings support simple `.Nf` fixed-point specs. Container storage uses a
-general allocator that maps fresh chunks on demand. Descriptors,
-inheritance, `try`/`except`/`finally`, `yield from`/`send`/`throw`/`close`,
-generator expressions, packages, `match`, `with`, big-integer bitwise/power/
-division and conversions, tracebacks, the pure-Python stdlib batches and
-unlisted standard-library modules are unsupported and produce explicit errors.
+function/class decorator application, first-class bound methods, the descriptor
+protocol (`property`, `__set_name__`, `__getattr__`/`__setattr__`/`__delattr__`
+and `__slots__`) and operator overloading with reflected/in-place dunders work.
+Exception values with `raise`, `raise ... from` and uncaught reporting work;
+index/key/attribute/call errors are catchable through the cooperative channel,
+minimal `try`/`except` and `finally` are implemented, and
+`exceptions/finally.py` matches CPython. Basic generators (`yield`, `next`,
+`for`, single-pass exhaustion) work. Local absolute modules, packages and
+relative imports execute once and cache; a pinned standard-library subset
+exposes `sys`, `math`, `os`, `time` and an importable `builtins`; f-strings
+support simple `.Nf` fixed-point specs. Container storage uses a general
+allocator that maps fresh chunks on demand. Inheritance, metaclasses,
+introspection, arithmetic/unpack/iteration catchability, tracebacks, implicit
+exception context/groups, `yield from`/`send`/`throw`/`close`, generator
+expressions, `match`, `with`, `%` formatting, the pure-Python stdlib batches
+and unlisted standard-library modules are unsupported and produce explicit
+errors.
 
 The target matrix is macOS/arm64, Linux/arm64, Linux/amd64, Windows/amd64 and
 Windows/arm64; only macOS/arm64 is currently validated. Linux and Windows
@@ -51,11 +57,12 @@ the 3.12 feature set is measured.
 ## Native backend status
 
 This is the current execution matrix. It describes the implemented bootstrap
-native backend, not the retired VM. Forty differential fixtures pass
+native backend, not the retired VM. Forty-five differential fixtures pass
 against CPython 3.12 on macOS/arm64 (`native_basics`, `native_floats`, and the
 `native_*` container, dict, set, string, method, f-string, conversion, builtin,
-call-argument, decorator, class, generator, big-integer, standard-library,
-time, format-spec, unpacking, slicing, scoping and ordering/union fixture set);
+call-argument, decorator, class, descriptor, operator, generator, big-integer,
+standard-library, time, format-spec, unpacking, slicing, scoping and
+ordering/union fixture set);
 the remaining fixtures are skipped because they use unsupported features. Linux and Windows runtimes are work in progress and are
 not tested claims.
 
@@ -64,8 +71,8 @@ not tested claims.
 | macOS/arm64 target | Tested | `darwin_arm64.s`, `-lSystem` only for dyld |
 | Linux/arm64, Linux/amd64, Windows/amd64, Windows/arm64 | In progress | Runtime files being added; not validated until CI |
 | Module-level code | Tested | Generated as the native module entry |
-| `int` | Tested (limited) | 61-bit tagged fast path; arithmetic results promote to boxed big integers instead of overflowing. Bitwise/shift/power/floor-div/mod and string conversions remain limited |
-| Big integers | Tested (limited) | Exact decimal/hex/octal/binary literals, sign+magnitude base-2^32 limbs, add/sub/mul, all comparisons, promotion/demotion, canonical zero, truthiness, `abs`, `sum`/`min`/`max`/`sorted`, exact printing, list elements and dict/set keys; no bitwise/shift/power/floor-div/mod, `int(str)`/`str(int)` formatting or mixed bigint/float exactness |
+| `int` | Tested (limited) | 61-bit tagged fast path with promotion to boxed big integers; add/sub/mul, bitwise/`~`, shifts, power, floor-div/mod and comparisons are wired through the exact integer layer |
+| Big integers | Tested (limited) | Exact decimal/hex/octal/binary literals, sign+magnitude base-2^32 limbs, add/sub/mul, all comparisons, bitwise/`~`, shifts, positive-exponent power, floor-div/mod with Python sign rules, promotion/demotion, canonical zero, truthiness, `abs`, `sum`/`min`/`max`/`sorted`, exact printing, `int(str)` base 10, `int(bigint)`, correctly rounded `float(bigint)`, range-argument checks, list elements and dict/set keys. Negative bigint power, mixed bigint/float exactness, `int(s, base)`, `hex`/`oct`/`bin` and format specs remain open |
 | `float` | Tested (limited) | Arithmetic, mixed int/float, comparisons, special values and repr; fixed 65,536-cell runtime pool |
 | `bool`, `None` | Tested | Tagged singleton values |
 | `str` | Tested (limited) | UTF-8 strings; code-point `len`, indexing, slicing and iteration; `+` concatenation and `*` repetition; comparison and substring membership; `upper`/`lower` (ASCII), `strip`, `split`, `join`, `startswith`, `endswith`, `replace`, `find`, `count`; no `%` formatting |
@@ -79,11 +86,14 @@ not tested claims.
 | `dict` | Tested (limited) | Literals, insertion-order repr, get/set/delete, `len`, truthiness, key membership, iteration over keys, equality, union (`\|`, `\|=`), size changes during iteration raise `RuntimeError`; `get`, `keys`, `values`, `items`, `pop`, `update`, `clear`, `copy` (views are lists); `\|=` rebinds rather than mutating, so aliases are unaffected (documented divergence); no ordering |
 | `set` | Tested (limited) | Literals, `set()`, `len`, truthiness, membership, equality, `\|`/`&`/`-`/`^`, iteration and repr, size changes during iteration raise `RuntimeError`; `add`, `discard`, `remove`, `clear`, `copy`; iteration/repr use insertion order (deliberate divergence); no ordering |
 | Methods | Tested (limited) | Built-in list/dict/set/str methods are bound at a direct `obj.method(...)` call; method values that escape a call are an explicit error. User-defined functions in a class dictionary bind to instances as first-class bound methods, including stored/passed/returned methods; class access returns the raw function. Built-in method names that a class also defines dispatch by receiver type |
-| Classes and instances | Tested (limited) | Class bodies with namespace isolation and global/builtin fallback, class and instance attributes, `__init__` with full argument binding, attribute get/set/delete, one-argument `type()`, `__name__`/`__qualname__`, bound methods; no inheritance, metaclasses, descriptors, `__new__` or class/instance/bound-method `repr` |
-| Decorators | Tested (limited) | Function decorators (single, stacked, parameterised, stateful, closure-returning) and class decorators that mutate or replace the class value; descriptor-correct class decorators wait for P7.07 |
-| Exceptions | Tested (limited) | Boxed exception values for the built-in `BaseException` hierarchy, `args`, `raise`, bare `raise E`, `raise ... from ...`, `str`/`repr`, and an uncaught report with exit status 1; no `try`/`except`/`finally`, traceback frames, implicit context or exception groups |
+| Classes and instances | Tested (limited) | Class bodies with namespace isolation and global/builtin fallback, class and instance attributes, `__init__` with full argument binding, attribute get/set/delete, one-argument `type()`, `__name__`/`__qualname__`, bound methods; no inheritance, metaclasses, `__new__` or class/instance/bound-method `repr` |
+| Descriptors, properties and slots | Tested (limited) | Data/non-data precedence, user `__get__`/`__set__`/`__delete__`, callable `property` (including decorator forms), `__set_name__`, `__getattr__`/`__setattr__`/`__delattr__` with a recursion guard, `__slots__` with slot descriptors and no instance dict. Own-class lookup only (inheritance is P7.08); `property` is direct-call only; property/slot `repr` is P7.11 |
+| Operator overloading | Tested (limited) | Rich comparisons, all binary operators with reflected forms, `NotImplemented`, in-place dunders through `OpInPlaceBinary`, `__int__`/`__float__`/`__bool__`/`__len__`/`__hash__`/`__contains__`/`__eq__`. Subclass priority needs P7.08; unary dunders and nested ordering/`sorted` of instances remain explicit errors; comparison hooks are coerced to bool |
+| Decorators | Tested (limited) | Function decorators (single, stacked, parameterised, stateful, closure-returning) and class decorators that mutate or replace the class value; descriptor-correct class decorators are P7.04b now that descriptors exist |
+| Exceptions | Tested (limited) | Boxed exception values for the built-in `BaseException` hierarchy, `args`, `raise`, bare `raise E`, `raise ... from ...`, `str`/`repr`, and an uncaught report with exit status 1. Index/key/attribute/call failures are catchable; minimal `try`/`except`, matching by built-in base, tuple targets, re-raise and `finally` work (`exceptions/finally.py` matches CPython). Arithmetic/comparison, unpack and iteration errors still terminate; no traceback frames, implicit context, exception groups, `add_note` or custom exception classes (P7.08/P7.13b–P7.17) |
 | Generators | Tested (limited) | Lazy single-pass generators with `yield`, `next`, `for` iteration, multiple yields in loops/conditionals, and preserved locals/parameters/closures; no `yield from`, `send`/`throw`/`close`, generator expressions or `StopIteration.value` |
-| Imports | Tested (limited) | Local absolute modules compile into the artifact, execute once, cache, and support `import m`, `from m import x` and star imports; explicit missing-module/circular-import diagnostics. No packages, relative imports or `sys.path`/`sys.modules` objects |
+| Imports | Tested (limited) | Local absolute modules compile into the artifact, execute once, cache, and support `import m`, `from m import x` and star imports; explicit missing-module/circular-import diagnostics. No `sys.path`/`sys.modules` objects |
+| Packages and relative imports | Tested (limited) | `__init__.py` packages, submodules/subpackages, `from . import`, relative imports, `__path__` and namespace packages; `IMP005` reports no-parent/beyond-top-level errors. Namespace `__path__` uses the first search-path portion; a mid-initialization missing name reports AttributeError rather than CPython’s ImportError |
 | `sys`/`math`/`os` modules | Tested (limited) | `sys` exposes version/version_info/platform/maxsize/byteorder/float_repr_style; `math` exposes pi/e/tau/inf/nan and sqrt/fabs/floor/ceil/trunc/isnan/isinf/copysign as first-class functions; `os` exposes name/sep/linesep/pathsep/curdir/pardir. The subset and policy are in [STDLIB.md](STDLIB.md) |
 | `time` module | Tested (limited) | `time`, `perf_counter` and `monotonic` return wall-clock seconds through the platform clock primitive; they are first-class functions. `perf_counter`/`monotonic` alias the wall clock and are not guaranteed monotonic. No `sleep`, `time_ns`, formatting/timezone helpers |
 | `builtins` module | Tested (limited) | `import builtins` and direct calls such as `builtins.len(...)`; `from builtins import len` is an explicit error until builtins are first-class values |
@@ -95,22 +105,23 @@ not tested claims.
 | Conversions | Tested (limited) | `str`, `repr`, `bool`, `int` and `float` for supported scalar/container values; `int(str)` decimal and `float(str)` for at most 15 significant digits/exponents in [-22, 22] |
 | Functions | Tested | Direct and indirect calls with positional, keyword, default, keyword-only, `*args` and `**kwargs` parameters; function values stored, passed, returned and called through a per-function binder; closures, cells, `nonlocal` and late binding; `return` and recursion |
 | Keyword/default arguments | Tested | Keyword calls, positional and keyword-only defaults, `*args` tuples and `**kwargs` dicts; defaults are evaluated once at definition time and keep identity |
-| Arithmetic and comparisons | Tested (limited) | Integer and float arithmetic/comparisons; exact integer range is 61-bit; string concatenation/repetition; container equality and membership; set operators |
+| Arithmetic and comparisons | Tested (limited) | Integer/float arithmetic and comparisons; tagged ints around a boxed bigint layer for exact +,-,*, bitwise, shifts, power, floor-div/mod and comparisons; string concatenation/repetition; container equality and membership; set operators; user-class dunder dispatch for the supported binary/compare/conversion hooks. Unary dunders, mixed bigint/float exactness and nested instance ordering remain open |
 | Unsupported constructs | Explicit error | `native: ... not supported yet`; no fallback |
 
-Unsupported in the native backend: descriptors, inheritance, metaclasses,
-class/instance/bound-method `repr` and `str`, `try`/`except`/`finally`,
-traceback frames, implicit exception context and exception groups, `yield from`,
-`send`/`throw`/`close`, generator expressions, `StopIteration.value`, packages
-and relative imports, standard-library modules and attributes outside the
+Unsupported in the native backend: inheritance, C3 MRO, `super`, metaclasses,
+introspection (`isinstance`/`issubclass`/`getattr`/`vars`/`dir`/`__dict__`/
+`__getattribute__`), class/instance/bound-method/property/slot `repr` and `str`,
+arithmetic/comparison/unpack/iteration error catchability, traceback frames,
+implicit exception context, exception groups, `add_note`, custom exception
+classes, `yield from`, `send`/`throw`/`close`, generator expressions,
+`StopIteration.value`, standard-library modules and attributes outside the
 documented subset, `sys.path`/`sys.modules` objects, `os.path`, built-in method
-values that escape a call, unsupported built-in methods and argument forms, tuple/string
-item deletion, f-string format specs other than `.[0-9]f`, `%` string
-formatting, `with`, `match`, descriptor-correct class decorators, async,
-star-expanded call
-arguments, indirect calls with complex signatures, big-integer
-bitwise/shift/power/floor-div/mod, big-integer conversions/formatting, mixed
-bigint/float exactness and threads.
+values that escape a call, unsupported built-in methods and argument forms,
+tuple/string item deletion, f-string format specs other than `.[0-9]f`, `%`
+string formatting, `with`, `match`, descriptor-correct class decorators, async,
+star-expanded call arguments, indirect calls with complex signatures,
+big-integer negative power, `int(s, base)`/`hex`/`oct`/`bin`, mixed bigint/float
+exactness and threads.
 Floats use a fixed runtime pool and containers use a general bump allocator that
 maps fresh chunks as needed; neither frees storage, and exhaustion is an explicit
 `MemoryError`.

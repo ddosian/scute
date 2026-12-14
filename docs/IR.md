@@ -120,7 +120,8 @@ payload fields are filled for compiler-created control constants.
 
 ### Operators
 
-`UNARY` (`Int` = `UnaryOp`), `BINARY` (`Int` = `BinaryOp`) and `COMPARE`
+`UNARY` (`Int` = `UnaryOp`), `BINARY` (`Int` = `BinaryOp`),
+`INPLACE_BINARY` (`Int` = `BinaryOp`, augmented assignment) and `COMPARE`
 (`Int` = `CompareOp`). Comparisons and `TRUTH` produce `Bool`. `TRUTH` is the
 explicit Python truthiness operation; `BRANCH` accepts `Bool` or `Dyn`.
 
@@ -206,6 +207,12 @@ Normal and exceptional completions both route through the shared `finally`
 block. `return`, `break` and `continue` execute active `finally` bodies and
 `with` exits before transferring control; those cleanups are emitted at the
 transfer site.
+
+The native backend implements these regions with the cooperative channel from
+[ADR-0012](decisions/0012-cooperative-error-channel.md): converted helpers set
+a pending-exception slot, and the emitter branches to the innermost handler.
+Index/key/attribute/call helpers are converted in P7.13a; arithmetic, unpack and
+iteration remain P7.13b.
 
 `with` lowering uses `WITH_ENTER` before the body, `WITH_EXIT` on normal and
 exceptional paths, and an exception region for the body. Nested context-manager

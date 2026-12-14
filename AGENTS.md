@@ -51,20 +51,23 @@ covers a growing subset: module code, integers, floats, booleans, `None`,
 strings, lists, tuples, dicts, sets, `range`, slicing and unpacking,
 comprehensions, f-strings, string operations, core builtins and container
 methods, functions with keyword/default/varargs parameter binding, closures,
-decorators, a class/instance core, bound method values, basic generators
-(`yield`, `next`, `for` iteration and single-pass exhaustion), explicit
-`raise` / `raise ... from` with uncaught reporting, local absolute module
-imports that execute once and cache, arbitrary-precision integers for exact
-literals, add/subtract/multiply, comparisons and printing, a pinned
+decorators, a class/instance core, bound method values, descriptors,
+properties, attribute hooks and `__slots__`, operator overloading with
+`NotImplemented` and in-place hooks, basic generators (`yield`, `next`, `for`
+iteration and single-pass exhaustion), explicit `raise` / `raise ... from`
+with uncaught reporting, catchable index/key/attribute/call failures with
+minimal `try`/`except`/`finally`, local modules/packages/relative imports that
+execute once and cache, arbitrary-precision integer arithmetic, bitwise,
+shifts, power, floor-div/mod, comparisons, conversions and printing, a pinned
 `sys`/`math`/`os`/`time`/`builtins` standard-library subset, and simple
 `.[0-9]f` f-string format specs.
 
-Not yet supported, and rejected with explicit errors: `try`/`except`/`finally`,
-descriptors and properties, inheritance and metaclasses, packages and relative
-imports, standard-library modules outside the documented subset, `match`, `with`, `yield from`,
-`send`/`throw`/`close`, generator expressions, traceback frames, big-integer
-bitwise/shift/power/floor-div/mod, big-integer conversions and mixed
-bigint/float exactness. Phase 8 has a deterministic IR
+Not yet supported, and rejected with explicit errors: inheritance and
+metaclasses, introspection, arithmetic/unpack/iteration error catchability,
+traceback frames, custom exception classes, exception groups, standard-library
+modules outside the documented subset, `match`, `with`, `yield from`,
+`send`/`throw`/`close`, generator expressions, unary operator dunders, negative
+bigint power and mixed bigint/float exactness. Phase 8 has a deterministic IR
 optimiser pipeline (constant folding, dead-code elimination, control-flow
 simplification and equivalence tests) in progress, with broader coverage
 blocked by Phase 7. Phase 9 is production-readiness scaffolding only.

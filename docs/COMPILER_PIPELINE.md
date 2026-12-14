@@ -402,17 +402,24 @@ The bootstrap native backend supports, on macOS/arm64:
 - closures, cells, indirect calls and function decorators;
 - class and instance namespaces, `__init__`, attribute access, bound methods and
   one-argument `type()`;
+- descriptors, `property`, `__set_name__`, attribute hooks and `__slots__`;
+- rich comparisons, reflected/in-place operator hooks and `NotImplemented`;
 - basic generators (`yield`, `next`, `for` and single-pass exhaustion);
-- exception values with `raise`/`raise ... from` and uncaught reporting;
-- local absolute module imports and the pinned `sys`/`math`/`os`/`time`/
-  `builtins` standard-library subset;
-- f-string `.[0-9]f` fixed-point format specs.
+- exception values with `raise`/`raise ... from`, uncaught reporting,
+  catchable index/key/attribute/call failures and minimal `try`/`except`/
+  `finally`;
+- local absolute modules, packages and relative imports;
+- the pinned `sys`/`math`/`os`/`time`/`builtins` standard-library subset;
+- f-string `.[0-9]f` fixed-point format specs;
+- big-integer arithmetic, bitwise, shifts, positive power, floor-div/mod,
+  comparisons and conversions.
 
-Everything else — descriptors and properties, inheritance and metaclasses,
-`try`/`except`/`finally` and traceback frames, `yield from`,
-`send`/`throw`/`close`, generator expressions, packages and relative imports,
-the standard library, `with`, `match`, async, big-integer bitwise/shift/power/
-floor-div/mod and conversions, mixed bigint/float exactness, star-expanded call
+Everything else — inheritance and metaclasses, introspection,
+arithmetic/unpack/iteration error catchability, traceback frames, implicit
+exception context and groups, `yield from`, `send`/`throw`/`close`, generator
+expressions, the standard library outside the documented subset, `with`,
+`match`, async, negative bigint power, mixed bigint/float exactness,
+`int(s, base)`/`hex`/`oct`/`bin`, unary operator dunders, star-expanded call
 arguments and unsupported built-in method forms — is unsupported. The backend
 returns an explicit error naming the construct. There is no fallback to a
 bytecode VM.

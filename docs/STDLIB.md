@@ -95,8 +95,8 @@ LLVM intrinsics or integer code are in the subset.
 | `pardir` | `".."` |
 
 Not available: `os.path`, `getcwd`, `environ`, file and directory operations,
-process control and `os.name`-specific APIs. `os.path` is a submodule and
-therefore waits for P7.29 packages/submodule imports and the pure-Python batch.
+process control and `os.name`-specific APIs. Package/submodule imports exist
+after P7.29, but the `os.path` module itself belongs to the pure-Python batch.
 
 ## 5. `time`
 
@@ -148,13 +148,15 @@ explicit errors.
 
 ## 8. Import interaction
 
-- Local absolute modules (`import helper`, `from helper import name`) and the
-  built-in modules above share one resolver. The entry directory and
-  `Options.SearchPaths` are searched for local `.py` files; built-in modules
-  take precedence only when no local file has that name.
+- Local absolute modules/packages (`import helper`, `from pkg import name`,
+  `import pkg.mod`) and the built-in modules above share one resolver. The
+  entry directory and `Options.SearchPaths` are searched first; built-in
+  modules take precedence only when no local file or package has that name.
+- `__init__.py` packages, submodules/subpackages, relative imports and
+  `__path__` are supported after P7.29. Namespace packages use the first
+  search-path portion.
 - `from math import *` and other star imports from built-in modules are
   rejected explicitly. Star imports from local modules remain supported.
-- Packages, relative imports and submodules are P7.29.
 - A module outside the subset is an `IMP001` diagnostic naming the search path
   and the documented subset; it never falls back to the host interpreter.
 

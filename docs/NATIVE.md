@@ -75,7 +75,8 @@ Runtime values are **64-bit tagged handles** (`i64` in LLVM IR):
 - the tag distinguishes integer, boolean, `None`, string, float, list and tuple;
 - iterators, ranges, slices, dictionaries, sets, function values, user-defined
   types and instances, bound methods, exception values, generators, big
-  integers and local modules are boxed objects with a dedicated kind word,
+  integers, local/package modules, property and slot descriptors and the
+  `NotImplemented` singleton are boxed objects with a dedicated kind word,
   because the three tag bits can only encode tags 0–7;
 - there is no `ScuteValue*`, no boxed C struct and no C union;
 - integers are signed 64-bit values in the bootstrap;
@@ -124,6 +125,19 @@ iterate in insertion order, a deliberate divergence from CPython's hash order.
 - Class bodies are executed as ordinary generated functions whose `argv[0]` is
   the class namespace dictionary; `LOAD_NAME`/`STORE_NAME`/`DELETE_NAME` use
   that dictionary and fall back to module globals.
+- Type objects carry a slot count after the class dictionary; `-1` means no
+  `__slots__`, otherwise instances carry that many trailing slot words and no
+  general dictionary. Attribute access implements data/non-data descriptor
+  precedence, `property` (kind 22), slot descriptors (kind 23), the
+  `__getattr__`/`__setattr__`/`__delattr__` hooks and `__set_name__`.
+- User-class binary/comparison dispatch uses `__r*` reflected hooks and the
+  kind-25 `NotImplemented` singleton. Augmented assignment lowers to
+  `INPLACE_BINARY`; built-in containers fall back to the binary protocol.
+- The cooperative error channel keeps pending/current exception slots. Lookup
+  and call helpers call `scute_raise` and the emitter checks the pending flag
+  after converted instructions, branching to the block's exception handler.
+- Package module objects carry a `__path__` attribute; submodules attach to
+  their parent package through `scute_module_set_attr`.
 - Generator functions return a generator object (kind 19) with a heap frame and
   resume state. The body starts on the first `next`/iteration, not at call time.
 - Local modules are compiled into the artifact as additional top-level units
@@ -330,21 +344,27 @@ The bootstrap native backend supports, on macOS/arm64:
 - closures, cells, indirect calls and function decorators;
 - class and instance namespaces, `__init__`, attribute access, bound methods and
   one-argument `type()`;
+- descriptors, `property`, `__set_name__`, attribute hooks and `__slots__`;
+- rich comparisons, reflected and in-place operator hooks, `NotImplemented` and
+  the conversion/truth/len/hash hooks;
 - basic generators (`yield`, `next`, `for` and single-pass exhaustion);
-- exception values, `raise`/`raise ... from` and uncaught reporting;
-- local absolute module imports;
+- exception values, `raise`/`raise ... from`, uncaught reporting, catchable
+  index/key/attribute/call failures and minimal `try`/`except`/`finally`;
+- local absolute modules, packages and relative imports;
 - the pinned `sys`, `math`, `os`, `time` and `builtins` standard-library subset;
 - f-string `.[0-9]f` fixed-point format specs;
-- big-integer add/subtract/multiply, comparisons and exact printing.
+- big-integer arithmetic, bitwise, shifts, positive power, floor-div/mod,
+  comparisons, conversions and exact printing.
 
-Everything else is unsupported. In particular, the backend rejects descriptors
-and properties, inheritance and metaclasses, `try`/`except`/`finally` and
-traceback frames, `yield from`, `send`/`throw`/`close`, generator expressions,
-packages and relative imports, the standard library, `with`, `match`, async,
-big-integer bitwise/shift/power/floor-div/mod and conversions, mixed
-bigint/float exactness, tuple/string item deletion, non-empty f-string format
-specs, `%` string formatting, star-expanded call arguments, unsupported built-in
-method forms and threads.
+Everything else is unsupported. In particular, the backend rejects inheritance
+and metaclasses, introspection, arithmetic/unpack/iteration error catchability,
+traceback frames, implicit exception context and groups, `yield from`,
+`send`/`throw`/`close`, generator expressions, the standard library outside the
+documented subset, `with`, `match`, async, negative bigint power, mixed
+bigint/float exactness, `int(s, base)`/`hex`/`oct`/`bin`, unary operator
+dunders, tuple/string item deletion, f-string format specs other than
+`.[0-9]f`, `%` string formatting, star-expanded call arguments, unsupported
+built-in method forms and threads.
 
 Unsupported constructs are rejected with an explicit backend error before
 `clang` runs. There is no silent fallback and no claim of Python compatibility
