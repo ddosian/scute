@@ -252,30 +252,25 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 		return e.storeCell(fn, instr)
 	case ir.OpDeleteCell, ir.OpDeleteFree:
 		return e.deleteCell(fn, instr)
-	case ir.OpLoadGlobal, ir.OpLoadName:
-		if target, ok := e.globalFunc[instr.Name]; ok {
-			if len(instr.Results) > 0 && instr.Results[0] != nil {
-				e.valueFunc[instr.Results[0].ID] = target
-			}
-			e.assign(instr, fmt.Sprintf("load i64, ptr %s", e.global(instr.Name)))
-			return nil
+	case ir.OpLoadGlobal:
+		return e.loadGlobal(instr)
+	case ir.OpLoadName:
+		if fn.Kind == ir.ClassBodyUnit {
+			return e.classLoadName(instr)
 		}
-		if nativeBuiltin(instr.Name) && !e.shadowed[instr.Name] {
-			if len(instr.Results) > 0 && instr.Results[0] != nil {
-				e.builtin[instr.Results[0].ID] = instr.Name
-			}
-			e.assign(instr, "i64 0")
-			return nil
+		return e.loadGlobal(instr)
+	case ir.OpStoreGlobal:
+		return e.storeGlobal(instr)
+	case ir.OpStoreName:
+		if fn.Kind == ir.ClassBodyUnit {
+			return e.classStoreName(instr)
 		}
-		e.assign(instr, fmt.Sprintf("load i64, ptr %s", e.global(instr.Name)))
-		return nil
-	case ir.OpStoreGlobal, ir.OpStoreName:
-		value, err := e.arg(instr, 0)
-		if err != nil {
-			return err
+		return e.storeGlobal(instr)
+	case ir.OpDeleteName:
+		if fn.Kind == ir.ClassBodyUnit {
+			return e.classDeleteName(instr)
 		}
-		e.line("  store i64 %s, ptr %s", value, e.global(instr.Name))
-		return nil
+		return fmt.Errorf("native: deleting a global name is not supported yet")
 	case ir.OpUnary:
 		if instr.Int == int(ir.UnaryNot) {
 			return e.containerNot(instr)
@@ -328,6 +323,12 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 		return e.call(instr)
 	case ir.OpLoadAttr:
 		return e.loadAttr(instr)
+	case ir.OpStoreAttr:
+		return e.storeAttr(instr)
+	case ir.OpDeleteAttr:
+		return e.deleteAttr(instr)
+	case ir.OpBuildClass:
+		return e.buildClass(fn, instr)
 	case ir.OpMakeFunction:
 		if instr.Func == nil {
 			return fmt.Errorf("native: MAKE_FUNCTION has no function")
@@ -497,6 +498,8 @@ func (e *emitter) call(instr *ir.Instruction) error {
 			return e.emitIntBuiltin(instr)
 		case "float":
 			return e.emitFloatBuiltin(instr)
+		case "type":
+			return e.emitTypeBuiltin(instr)
 		case "list":
 			return e.emitListBuiltin(instr)
 		case "tuple":

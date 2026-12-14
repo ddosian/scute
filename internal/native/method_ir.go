@@ -167,7 +167,7 @@ func (e *emitter) loadAttr(instr *ir.Instruction) error {
 	}
 	name := instr.Name
 	if !nativeMethod(name) {
-		return fmt.Errorf("native: attribute %q is not supported yet", name)
+		return e.loadObjectAttr(instr)
 	}
 	result := instr.Results[0]
 	if use := e.uses[result.ID]; use == nil || use.callee == 0 || use.other > 0 {
@@ -179,6 +179,20 @@ func (e *emitter) loadAttr(instr *ir.Instruction) error {
 	}
 	e.methods[result.ID] = methodBinding{receiver: receiver, name: name}
 	e.assign(instr, "i64 0")
+	return nil
+}
+
+// loadObjectAttr lowers an attribute read that is not one of the recognised
+// built-in methods. The runtime helper dispatches on the receiver kind, so the
+// same instruction works for user-defined classes and instances and reports an
+// explicit AttributeError for values that do not support attributes.
+func (e *emitter) loadObjectAttr(instr *ir.Instruction) error {
+	receiver, err := e.value(instr.Args[0])
+	if err != nil {
+		return err
+	}
+	key := e.taggedString(instr.Name)
+	e.assign(instr, fmt.Sprintf("call i64 @scute_attr_get(i64 %s, i64 %s)", receiver, key))
 	return nil
 }
 

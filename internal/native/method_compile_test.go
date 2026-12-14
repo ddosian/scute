@@ -11,9 +11,10 @@ import (
 )
 
 // TestNativeMethodCallRejections checks the compile-time diagnostics for
-// method forms the backend refuses: escaped method values, unknown attributes,
-// keyword and star arguments, and argument counts outside the recognised
-// signature.
+// method forms the backend refuses: escaped method values, keyword and star
+// arguments, and argument counts outside the recognised signature. Unknown
+// attribute names are now runtime AttributeErrors because user-defined classes
+// and instances can own arbitrary attributes (P7.05).
 func TestNativeMethodCallRejections(t *testing.T) {
 	t.Parallel()
 
@@ -31,11 +32,6 @@ func TestNativeMethodCallRejections(t *testing.T) {
 			name:    "method value stored before call",
 			source:  "method = [].append\nmethod(1)\n",
 			message: "as a value is not supported",
-		},
-		{
-			name:    "unknown attribute",
-			source:  "xs = []\nxs.foo()\n",
-			message: "attribute \"foo\" is not supported yet",
 		},
 		{
 			name:    "keyword argument to method",

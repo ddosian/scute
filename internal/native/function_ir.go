@@ -217,7 +217,13 @@ check_kind:
   %%ptr = inttoptr i64 %%addr to ptr
   %%kind = load i64, ptr %%ptr
   %%is_func = icmp eq i64 %%kind, %d
-  br i1 %%is_func, label %%invoke, label %%not_callable
+  br i1 %%is_func, label %%invoke, label %%check_class
+check_class:
+  %%is_class = icmp eq i64 %%kind, %d
+  br i1 %%is_class, label %%class_call, label %%not_callable
+class_call:
+  %%class_result = call i64 @scute_class_call(i64 %%callee, i32 %%argc, ptr %%argv, i64 %%kwdict)
+  ret i64 %%class_result
 invoke:
   %%codep = getelementptr i64, ptr %%ptr, i64 1
   %%code = load i64, ptr %%codep
@@ -230,5 +236,5 @@ not_callable:
 }
 
 `, containerKindFunc, m.closureMissing, m.dupKeyword, m.dupKeyword,
-		containerKindFunc, m.notCallable)
+		containerKindFunc, containerKindType, m.notCallable)
 }

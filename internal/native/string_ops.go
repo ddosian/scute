@@ -23,7 +23,7 @@ import (
 func nativeBuiltin(name string) bool {
 	switch name {
 	case "print", "len", "range", "dict", "set",
-		"str", "repr", "bool", "int", "float",
+		"str", "repr", "bool", "int", "float", "type",
 		"list", "tuple", "sorted", "sum", "min", "max",
 		"enumerate", "zip", "reversed", "abs", "all", "any":
 		return true

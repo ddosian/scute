@@ -1,0 +1,221 @@
+package native
+
+import (
+	"fmt"
+
+	"github.com/ddosian/scute/internal/ir"
+)
+
+// Globals and class-body names.
+//
+// Module and function scopes use LOAD_GLOBAL/STORE_GLOBAL. Class bodies keep
+// their namespace in a dictionary passed as argv[0]: STORE_NAME and
+// DELETE_NAME operate on it, and LOAD_NAME falls back to the module globals
+// (and then to a builtin) when the namespace does not contain the name.
+
+func (e *emitter) loadGlobal(instr *ir.Instruction) error {
+	if target, ok := e.globalFunc[instr.Name]; ok {
+		if len(instr.Results) > 0 && instr.Results[0] != nil {
+			e.valueFunc[instr.Results[0].ID] = target
+		}
+		e.assign(instr, fmt.Sprintf("load i64, ptr %s", e.global(instr.Name)))
+		return nil
+	}
+	if nativeBuiltin(instr.Name) && !e.shadowed[instr.Name] {
+		if len(instr.Results) > 0 && instr.Results[0] != nil {
+			e.builtin[instr.Results[0].ID] = instr.Name
+		}
+		e.assign(instr, "i64 0")
+		return nil
+	}
+	e.assign(instr, fmt.Sprintf("load i64, ptr %s", e.global(instr.Name)))
+	return nil
+}
+
+func (e *emitter) storeGlobal(instr *ir.Instruction) error {
+	value, err := e.arg(instr, 0)
+	if err != nil {
+		return err
+	}
+	e.line("  store i64 %s, ptr %s", value, e.global(instr.Name))
+	return nil
+}
+
+// classNamespace reloads the class namespace from argv[0]. The tagged pointer
+// may be a superseded alias after a dictionary growth, which every dictionary
+// helper resolves.
+func (e *emitter) classNamespace() string {
+	address := e.temp()
+	e.line("  %s = getelementptr i64, ptr %%argv, i64 0", address)
+	namespace := e.temp()
+	e.line("  %s = load i64, ptr %s", namespace, address)
+	return namespace
+}
+
+func (e *emitter) classLoadName(instr *ir.Instruction) error {
+	if instr.Name == "" {
+		return fmt.Errorf("native: LOAD_NAME has no name")
+	}
+	namespace := e.classNamespace()
+	key := e.taggedString(instr.Name)
+	index := e.temp()
+	e.line("  %s = call i64 @scute_dict_find_index(i64 %s, i64 %s)", index, namespace, key)
+	missing := e.temp()
+	e.line("  %s = icmp slt i64 %s, 0", missing, index)
+	local := e.label("name_local")
+	global := e.label("name_global")
+	done := e.label("name_done")
+	e.line("  br i1 %s, label %%%s, label %%%s", missing, global, local)
+	e.line("%s:", local)
+	localValue := e.temp()
+	e.line("  %s = call i64 @scute_dict_get(i64 %s, i64 %s)", localValue, namespace, key)
+	e.line("  br label %%%s", done)
+	e.line("%s:", global)
+	globalValue := e.loadGlobalFallback(instr)
+	e.line("  br label %%%s", done)
+	e.line("%s:", done)
+	e.assign(instr, fmt.Sprintf("phi i64 [ %s, %%%s ], [ %s, %%%s ]", localValue, local, globalValue, global))
+	return nil
+}
+
+// loadGlobalFallback emits the global/builtin arm of a class-body LOAD_NAME and
+// records callee metadata on the instruction result.
+func (e *emitter) loadGlobalFallback(instr *ir.Instruction) string {
+	if target, ok := e.globalFunc[instr.Name]; ok {
+		if len(instr.Results) > 0 && instr.Results[0] != nil {
+			e.valueFunc[instr.Results[0].ID] = target
+		}
+		value := e.temp()
+		e.line("  %s = load i64, ptr %s", value, e.global(instr.Name))
+		return value
+	}
+	if nativeBuiltin(instr.Name) && !e.shadowed[instr.Name] {
+		if len(instr.Results) > 0 && instr.Results[0] != nil {
+			e.builtin[instr.Results[0].ID] = instr.Name
+		}
+		return "0"
+	}
+	value := e.temp()
+	e.line("  %s = load i64, ptr %s", value, e.global(instr.Name))
+	return value
+}
+
+func (e *emitter) classStoreName(instr *ir.Instruction) error {
+	value, err := e.arg(instr, 0)
+	if err != nil {
+		return err
+	}
+	namespace := e.classNamespace()
+	key := e.taggedString(instr.Name)
+	live := e.temp()
+	e.line("  %s = call i64 @scute_dict_put(i64 %s, i64 %s, i64 %s)", live, namespace, key, value)
+	return nil
+}
+
+func (e *emitter) classDeleteName(instr *ir.Instruction) error {
+	namespace := e.classNamespace()
+	key := e.taggedString(instr.Name)
+	e.line("  call void @scute_dict_delete(i64 %s, i64 %s)", namespace, key)
+	return nil
+}
+
+func (e *emitter) storeAttr(instr *ir.Instruction) error {
+	receiver, err := e.arg(instr, 0)
+	if err != nil {
+		return err
+	}
+	value, err := e.arg(instr, 1)
+	if err != nil {
+		return err
+	}
+	key := e.taggedString(instr.Name)
+	e.line("  call void @scute_attr_set(i64 %s, i64 %s, i64 %s)", receiver, key, value)
+	return nil
+}
+
+func (e *emitter) deleteAttr(instr *ir.Instruction) error {
+	receiver, err := e.arg(instr, 0)
+	if err != nil {
+		return err
+	}
+	key := e.taggedString(instr.Name)
+	e.line("  call void @scute_attr_delete(i64 %s, i64 %s)", receiver, key)
+	return nil
+}
+
+// buildClass executes the class body with a fresh namespace and creates the
+// type object. P7.05 supports the no-base, no-keyword form; inheritance is
+// P7.08 and metaclass keywords are P7.09.
+func (e *emitter) buildClass(fn *ir.Function, instr *ir.Instruction) error {
+	if instr.Func == nil {
+		return fmt.Errorf("native: BUILD_CLASS has no class body")
+	}
+	if instr.Func.Kind != ir.ClassBodyUnit {
+		return fmt.Errorf("native: BUILD_CLASS body is not a class body")
+	}
+	if len(instr.Args) > 0 {
+		return fmt.Errorf("native: class inheritance is not supported yet (P7.08)")
+	}
+	if len(instr.Call) > 0 {
+		return fmt.Errorf("native: class keywords are not supported yet (P7.09)")
+	}
+	for _, slot := range instr.Func.Slots {
+		if slot.Kind == ir.CellSlot && slot.Name == "__class__" {
+			return fmt.Errorf("native: the implicit __class__ cell is not supported yet (P7.08)")
+		}
+	}
+
+	name := e.taggedString(instr.Name)
+	namespace := e.temp()
+	e.line("  %s = call i64 @scute_dict_new(i64 0)", namespace)
+	module := e.taggedString("__main__")
+	for _, entry := range []struct {
+		key   string
+		value string
+	}{
+		{"__name__", name},
+		{"__qualname__", name},
+		{"__module__", module},
+	} {
+		key := e.taggedString(entry.key)
+		live := e.temp()
+		e.line("  %s = call i64 @scute_dict_put(i64 %s, i64 %s, i64 %s)", live, namespace, key, entry.value)
+		namespace = live
+	}
+
+	closure := "0"
+	if len(instr.Cells) > 0 {
+		code := e.temp()
+		e.line("  %s = ptrtoint ptr @scute_fn_%d to i64", code, e.functionIndex(instr.Func))
+		function := e.temp()
+		e.line("  %s = call i64 @scute_function_new(i64 %s, i64 0, i64 1, i64 %d, i64 0)",
+			function, code, len(instr.Cells))
+		address := e.temp()
+		e.line("  %s = and i64 %s, -8", address, function)
+		pointer := e.temp()
+		e.line("  %s = inttoptr i64 %s to ptr", pointer, address)
+		for capture, cell := range instr.Cells {
+			slot, ok := slotIndex(fn, cell.Slot)
+			if !ok {
+				return fmt.Errorf("native: class body closure slot %q has no cell", cell.Name)
+			}
+			cellValue := e.temp()
+			e.line("  %s = load i64, ptr %%cell%d", cellValue, slot)
+			target := e.temp()
+			e.line("  %s = getelementptr i64, ptr %s, i64 %d", target, pointer, 6+capture)
+			e.line("  store i64 %s, ptr %s", cellValue, target)
+		}
+		closure = function
+	}
+
+	argv := e.temp()
+	e.line("  %s = alloca i64", argv)
+	e.line("  store i64 %s, ptr %s", namespace, argv)
+	e.line("  call i64 @scute_fn_%d(i32 1, ptr %s, i64 %s)",
+		e.functionIndex(instr.Func), argv, closure)
+
+	bases := e.temp()
+	e.line("  %s = call i64 @scute_list_new(i64 0)", bases)
+	e.assign(instr, fmt.Sprintf("call i64 @scute_type_new(i64 %s, i64 %s, i64 %s)", name, bases, namespace))
+	return nil
+}

@@ -60,19 +60,21 @@ import "fmt"
 const (
 	// containerChunkBytes is the size of one allocator mapping. Allocations
 	// larger than a chunk get a dedicated mapping of their own.
-	containerChunkBytes  = 1 << 20
-	containerReprBytes   = 1 << 20
-	containerReprLimit   = containerReprBytes - 1
-	containerKindIter    = 8
-	containerKindRange   = 9
-	containerKindSlice   = 10
-	containerKindDict    = 11
-	containerKindSet     = 12
-	containerKindMoved   = 13
-	containerKindFunc    = 14
-	containerDepthLimit  = 100
-	containerMaxIntValue = (1 << 60) - 1
-	containerMinIntValue = -(1 << 60)
+	containerChunkBytes   = 1 << 20
+	containerReprBytes    = 1 << 20
+	containerReprLimit    = containerReprBytes - 1
+	containerKindIter     = 8
+	containerKindRange    = 9
+	containerKindSlice    = 10
+	containerKindDict     = 11
+	containerKindSet      = 12
+	containerKindMoved    = 13
+	containerKindFunc     = 14
+	containerKindType     = 15
+	containerKindInstance = 16
+	containerDepthLimit   = 100
+	containerMaxIntValue  = (1 << 60) - 1
+	containerMinIntValue  = -(1 << 60)
 )
 
 // containerHelpers emits every target-independent container helper. The six
@@ -110,12 +112,14 @@ func (e *emitter) containerHelpers(m containerMessages) {
 	e.emitBuiltinScalarSupport(m)
 	e.emitMethodSupport()
 	e.emitFunctionSupport(m)
+	e.emitObjectSupport(m)
 	e.emitPrintSupport()
 }
 
 func (e *emitter) emitContainerData() {
 	e.line("@.scute_heap_ptr = internal global ptr null, align 8")
 	e.line("@.scute_heap_end = internal global ptr null, align 8")
+	e.line("@.scute_type_object = internal global i64 0, align 8")
 	e.line("@.scute_repr_buf = internal global [%d x i8] zeroinitializer, align 8", containerReprBytes)
 	e.line(`@.scute_hex = private unnamed_addr constant [17 x i8] c"0123456789abcdef\00", align 1`)
 	e.line("")
@@ -466,7 +470,13 @@ check_map:
   br i1 %%is_dict, label %%dict, label %%check_set
 check_set:
   %%is_set = icmp eq i64 %%okind, %d
-  br i1 %%is_set, label %%set, label %%bad_repr
+  br i1 %%is_set, label %%set, label %%check_type
+check_type:
+  %%is_type = icmp eq i64 %%okind, %d
+  br i1 %%is_type, label %%bad_type, label %%check_instance
+check_instance:
+  %%is_instance = icmp eq i64 %%okind, %d
+  br i1 %%is_instance, label %%bad_instance, label %%bad_repr
 dict:
   %%dictpos = call i64 @scute_repr_dict(i64 %%value, ptr %%buf, i64 %%pos, i64 %%depth)
   ret i64 %%dictpos
@@ -560,6 +570,12 @@ range_done:
   %%rtailpos = phi i64 [ %%repos, %%range ], [ %%rsteppos, %%range_step ]
   %%rclosepos = call i64 @scute_repr_cstr(ptr %s, ptr %%buf, i64 %%rtailpos)
   ret i64 %%rclosepos
+bad_type:
+  call void @scute_rt_error(ptr %s)
+  unreachable
+bad_instance:
+  call void @scute_rt_error(ptr %s)
+  unreachable
 bad_repr:
   call void @scute_rt_error(ptr %s)
   unreachable
@@ -570,8 +586,8 @@ deep_error:
 
 `,
 		containerReprLimit, m.reprFull,
-		containerKindDict, containerKindSet,
+		containerKindDict, containerKindSet, containerKindType, containerKindInstance,
 		containerDepthLimit, openList, openTuple, comma,
 		bareComma, closeList, closeTuple, rangeOpen, comma, comma, rangeClose,
-		m.iteratorRepr, m.recursion)
+		m.typeRepr, m.instanceRepr, m.iteratorRepr, m.recursion)
 }

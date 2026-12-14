@@ -99,6 +99,16 @@ type containerMessages struct {
 	absType        string
 	reversedType   string
 	enumerateStart string
+
+	notAType        string
+	attrMissing     string
+	attrTarget      string
+	typeUnsupported string
+	boundMethod     string
+	classInitValue  string
+	classArgs       string
+	typeRepr        string
+	instanceRepr    string
 }
 
 func (e *emitter) containerMessages() containerMessages {
@@ -193,5 +203,15 @@ func (e *emitter) containerMessages() containerMessages {
 		absType:        e.str("TypeError: bad operand type for abs()"),
 		reversedType:   e.str("TypeError: argument to reversed() must be a sequence"),
 		enumerateStart: e.str("TypeError: enumerate() start must be an integer"),
+
+		notAType:        e.str("TypeError: base is not a type"),
+		attrMissing:     e.str("AttributeError: attribute not found"),
+		attrTarget:      e.str("TypeError: object does not support attribute access"),
+		typeUnsupported: e.str("TypeError: type() is not supported for this value yet"),
+		boundMethod:     e.str("TypeError: bound methods are not supported yet (P7.06)"),
+		classInitValue:  e.str("TypeError: __init__() should return None, not another value"),
+		classArgs:       e.str("TypeError: class takes no arguments"),
+		typeRepr:        e.str("TypeError: repr of a class object is not supported yet"),
+		instanceRepr:    e.str("TypeError: repr of an instance is not supported yet"),
 	}
 }
