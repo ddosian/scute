@@ -26,9 +26,12 @@ func (e *emitter) loadGlobal(fn *ir.Function, instr *ir.Instruction) error {
 		if len(instr.Results) > 0 && instr.Results[0] != nil {
 			e.builtin[instr.Results[0].ID] = instr.Name
 		}
-		if nativeException(instr.Name) {
+		switch {
+		case nativeException(instr.Name):
 			e.assign(instr, "i64 "+e.exceptionClassValue(instr.Name))
-		} else {
+		case instr.Name == "NotImplemented":
+			e.assign(instr, "call i64 @scute_notimplemented_value()")
+		default:
 			e.assign(instr, "i64 0")
 		}
 		return nil
@@ -137,6 +140,9 @@ func (e *emitter) loadGlobalFallback(fn *ir.Function, instr *ir.Instruction) str
 		}
 		if nativeException(instr.Name) {
 			return e.exceptionClassValue(instr.Name)
+		}
+		if instr.Name == "NotImplemented" {
+			return e.notImplementedValue()
 		}
 		return "0"
 	}

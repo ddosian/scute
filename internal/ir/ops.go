@@ -80,6 +80,12 @@ const (
 	OpBranch
 	OpReturn
 	OpUnreachable
+
+	// OpInPlaceBinary is the augmented-assignment form of OpBinary. It carries
+	// the same operands and operator code. Backends may call an in-place
+	// operator hook (__iadd__ and friends) before falling back to the binary
+	// operation, as Python does for `a += b`.
+	OpInPlaceBinary
 )
 
 var opNames = [...]string{
@@ -145,6 +151,7 @@ var opNames = [...]string{
 	OpBranch:              "BRANCH",
 	OpReturn:              "RETURN",
 	OpUnreachable:         "UNREACHABLE",
+	OpInPlaceBinary:       "INPLACE_BINARY",
 }
 
 // String returns the opcode mnemonic.

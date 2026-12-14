@@ -1,0 +1,24 @@
+True False True
+True True True True
+False False True
+True ['left.lt', 'right.gt']
+True ['left.ge']
+9 5 14
+13 13 -7
+2.5 2 2 100
+20 5 2 15 9
+handled
+['first.add', 'second.radd']
+False True
+6 6 True ['first.add', 'second.radd', 'acc.iadd']
+3 False ['plain.add']
+4
+11
+3 3.0 True False
+3 True
+value
+True False
+True
+7 8.0
+4 False True
+True False True

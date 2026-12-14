@@ -130,6 +130,17 @@ type containerMessages struct {
 	bigOperand string
 	bigBitwise string
 	bigFloat   string
+
+	// Operator-hook diagnostics (P7.10). A dunder that returns the wrong type
+	// is an explicit error, exactly as CPython reports it.
+	dunderBool         string
+	dunderLen          string
+	dunderLenNegative  string
+	dunderInt          string
+	dunderFloat        string
+	unhashableInstance string
+	dunderHash         string
+	instanceLen        string
 }
 
 func (e *emitter) containerMessages() containerMessages {
@@ -255,5 +266,14 @@ func (e *emitter) containerMessages() containerMessages {
 		bigOperand: e.str("TypeError: unsupported operand type for big integer arithmetic"),
 		bigBitwise: e.str("NotImplementedError: bitwise operations on big integers are not supported yet"),
 		bigFloat:   e.str("NotImplementedError: mixed big integer and float comparisons are not supported yet"),
+
+		dunderBool:         e.str("TypeError: __bool__ should return bool"),
+		dunderLen:          e.str("TypeError: __len__() should return an integer"),
+		dunderLenNegative:  e.str("ValueError: __len__() should return >= 0"),
+		dunderInt:          e.str("TypeError: __int__ and __index__ should return an integer"),
+		dunderFloat:        e.str("TypeError: __float__ should return a float"),
+		unhashableInstance: e.str("TypeError: unhashable type: instance whose __hash__ is None"),
+		dunderHash:         e.str("TypeError: __hash__ method should return an integer"),
+		instanceLen:        e.str("TypeError: object has no len()"),
 	}
 }

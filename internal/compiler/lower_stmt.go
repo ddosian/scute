@@ -195,7 +195,7 @@ func (l *lowerer) lowerAugAssign(ctx *lowerContext, n *ast.AugAssign) {
 	case *ast.Name:
 		current := l.loadName(ctx, target)
 		value := l.lowerExpr(ctx, n.Value)
-		result := l.lowerBinary(ctx, current, value, n.Op, n.Span())
+		result := l.lowerInPlaceBinary(ctx, current, value, n.Op, n.Span())
 		l.storeName(ctx, target, result)
 	case *ast.Attribute:
 		object := l.lowerExpr(ctx, target.Value)
@@ -204,7 +204,7 @@ func (l *lowerer) lowerAugAssign(ctx *lowerContext, n *ast.AugAssign) {
 		load.Name = target.Attr
 		current := l.resultFor(load, ir.DynType)
 		value := l.lowerExpr(ctx, n.Value)
-		result := l.lowerBinary(ctx, current, value, n.Op, n.Span())
+		result := l.lowerInPlaceBinary(ctx, current, value, n.Op, n.Span())
 		store := l.emit(ctx, ir.OpStoreAttr, target.Span())
 		store.Args = []*ir.Value{object, result}
 		store.Name = target.Attr
@@ -215,7 +215,7 @@ func (l *lowerer) lowerAugAssign(ctx *lowerContext, n *ast.AugAssign) {
 		load.Args = []*ir.Value{object, index}
 		current := l.resultFor(load, ir.DynType)
 		value := l.lowerExpr(ctx, n.Value)
-		result := l.lowerBinary(ctx, current, value, n.Op, n.Span())
+		result := l.lowerInPlaceBinary(ctx, current, value, n.Op, n.Span())
 		store := l.emit(ctx, ir.OpStoreItem, target.Span())
 		store.Args = []*ir.Value{object, index, result}
 	default:
@@ -225,6 +225,17 @@ func (l *lowerer) lowerAugAssign(ctx *lowerContext, n *ast.AugAssign) {
 
 func (l *lowerer) lowerBinary(ctx *lowerContext, left, right *ir.Value, op ast.BinaryOp, span source.Range) *ir.Value {
 	instr := l.emit(ctx, ir.OpBinary, span)
+	instr.Args = []*ir.Value{left, right}
+	instr.Int = binaryOpCode(op)
+	return l.resultFor(instr, ir.DynType)
+}
+
+// lowerInPlaceBinary lowers an augmented assignment. The target is still
+// rebound to the result, as in Python; the distinct opcode lets the backend
+// call an in-place hook such as __iadd__ before falling back to the binary
+// operator, so a mutable user object can update itself and keep its identity.
+func (l *lowerer) lowerInPlaceBinary(ctx *lowerContext, left, right *ir.Value, op ast.BinaryOp, span source.Range) *ir.Value {
+	instr := l.emit(ctx, ir.OpInPlaceBinary, span)
 	instr.Args = []*ir.Value{left, right}
 	instr.Int = binaryOpCode(op)
 	return l.resultFor(instr, ir.DynType)

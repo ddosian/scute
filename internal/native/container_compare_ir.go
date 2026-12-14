@@ -97,7 +97,17 @@ eq_deep:
   unreachable
 check_identity:
   %%identical = icmp eq i64 %%a, %%b
-  br i1 %%identical, label %%true, label %%check_types
+  br i1 %%identical, label %%true, label %%check_instance
+check_instance:
+  %%a_inst_raw = call i64 @scute_is_instance(i64 %%a)
+  %%b_inst_raw = call i64 @scute_is_instance(i64 %%b)
+  %%a_inst = icmp ne i64 %%a_inst_raw, 0
+  %%b_inst = icmp ne i64 %%b_inst_raw, 0
+  %%any_inst = or i1 %%a_inst, %%b_inst
+  br i1 %%any_inst, label %%instance_equal, label %%check_types
+instance_equal:
+  %%inst_raw = call i64 @scute_instance_eq(i64 %%a, i64 %%b)
+  ret i64 %%inst_raw
 check_types:
   %%at = and i64 %%a, 7
   %%bt = and i64 %%b, 7
@@ -297,13 +307,19 @@ check_dict:
   br i1 %%is_dict, label %%dict_member, label %%check_set
 check_set:
   %%is_set = icmp eq i64 %%kind, %d
-  br i1 %%is_set, label %%set_member, label %%bad
+  br i1 %%is_set, label %%set_member, label %%check_instance
+check_instance:
+  %%is_instance = icmp eq i64 %%kind, %d
+  br i1 %%is_instance, label %%instance_member, label %%bad
 dict_member:
   %%infound = call i64 @scute_dict_contains(i64 %%resolved, i64 %%needle)
   ret i64 %%infound
 set_member:
   %%sfound = call i64 @scute_set_contains(i64 %%resolved, i64 %%needle)
   ret i64 %%sfound
+instance_member:
+  %%ifound = call i64 @scute_instance_contains(i64 %%resolved, i64 %%needle)
+  ret i64 %%ifound
 range:
   %%ntag2 = and i64 %%needle, 7
   %%n_int = icmp eq i64 %%ntag2, 1
@@ -346,7 +362,7 @@ bad:
   unreachable
 }
 
-`, containerKindDict, containerKindSet, m.stringMember, m.membership)
+`, containerKindDict, containerKindSet, containerKindInstance, m.stringMember, m.membership)
 }
 
 func (e *emitter) emitCompareSupport(m containerMessages) {

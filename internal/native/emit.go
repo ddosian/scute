@@ -448,6 +448,8 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 		return nil
 	case ir.OpBinary:
 		return e.containerBinary(instr)
+	case ir.OpInPlaceBinary:
+		return e.containerInPlaceBinary(instr)
 	case ir.OpCompare:
 		return e.containerCompare(instr)
 	case ir.OpTruth:

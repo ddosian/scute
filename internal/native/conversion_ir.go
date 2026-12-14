@@ -316,7 +316,14 @@ check_float:
   br i1 %%is_float, label %%floating, label %%check_string
 check_string:
   %%is_str = icmp eq i64 %%tag, 4
-  br i1 %%is_str, label %%string, label %%bad_type
+  br i1 %%is_str, label %%string, label %%check_instance
+check_instance:
+  %%inst_raw = call i64 @scute_is_instance(i64 %%value)
+  %%is_inst = icmp ne i64 %%inst_raw, 0
+  br i1 %%is_inst, label %%instance, label %%bad_type
+instance:
+  %%hooked = call i64 @scute_instance_int(i64 %%value)
+  ret i64 %%hooked
 floating:
   %%addr = and i64 %%value, -8
   %%ptr = inttoptr i64 %%addr to ptr
@@ -375,7 +382,14 @@ same:
   ret i64 %%value
 check_string:
   %%is_str = icmp eq i64 %%tag, 4
-  br i1 %%is_str, label %%string, label %%bad_type
+  br i1 %%is_str, label %%string, label %%check_instance
+check_instance:
+  %%inst_raw = call i64 @scute_is_instance(i64 %%value)
+  %%is_inst = icmp ne i64 %%inst_raw, 0
+  br i1 %%is_inst, label %%instance, label %%bad_type
+instance:
+  %%hooked = call i64 @scute_instance_float(i64 %%value)
+  ret i64 %%hooked
 string:
   %%parsed = call i64 @scute_float_from_string(i64 %%value)
   ret i64 %%parsed

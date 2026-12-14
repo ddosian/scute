@@ -143,7 +143,7 @@ func (d *dumper) instructionBody(instr *Instruction) string {
 		return fmt.Sprintf("%s %s", op, valueList(instr.Args))
 	case OpUnary:
 		return fmt.Sprintf("%s %s %s", op, UnaryOp(instr.Int), valueList(instr.Args))
-	case OpBinary:
+	case OpBinary, OpInPlaceBinary:
 		return fmt.Sprintf("%s %s %s", op, BinaryOp(instr.Int), valueList(instr.Args))
 	case OpCompare:
 		return fmt.Sprintf("%s %s %s", op, CompareOp(instr.Int), valueList(instr.Args))

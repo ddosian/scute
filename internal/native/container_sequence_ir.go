@@ -47,7 +47,13 @@ check_mapping:
   br i1 %%is_mapping, label %%mapping, label %%check_bigint
 check_bigint:
   %%is_bigint = icmp eq i64 %%kind, %d
-  br i1 %%is_bigint, label %%bigint, label %%iterator
+  br i1 %%is_bigint, label %%bigint, label %%check_instance
+check_instance:
+  %%is_instance = icmp eq i64 %%kind, %d
+  br i1 %%is_instance, label %%instance, label %%iterator
+instance:
+  %%ilen = call i64 @scute_instance_len(i64 %%resolved)
+  ret i64 %%ilen
 range:
   %%rlen = call i64 @scute_range_length(i64 %%resolved)
   %%rtagged = call i64 @scute_tag_int(i64 %%rlen)
@@ -74,7 +80,7 @@ bad:
   unreachable
 }
 
-`, containerKindDict, containerKindSet, containerKindBigInt, m.lenInt, m.lenIterator, m.lenBool, m.lenInt, m.lenFloat, m.lenNone)
+`, containerKindDict, containerKindSet, containerKindBigInt, containerKindInstance, m.lenInt, m.lenIterator, m.lenBool, m.lenInt, m.lenFloat, m.lenNone)
 }
 
 func (e *emitter) emitRangeSupport(m containerMessages) {

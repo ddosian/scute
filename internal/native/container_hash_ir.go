@@ -64,7 +64,13 @@ check_dict:
   br i1 %%is_dict, label %%dict_bad, label %%check_set
 check_set:
   %%is_set = icmp eq i64 %%kind, %d
-  br i1 %%is_set, label %%set_bad, label %%done
+  br i1 %%is_set, label %%set_bad, label %%check_instance
+check_instance:
+  %%is_instance = icmp eq i64 %%kind, %d
+  br i1 %%is_instance, label %%instance, label %%done
+instance:
+  call void @scute_check_instance_hashable(i64 %%value)
+  ret void
 check_list:
   %%is_list = icmp eq i64 %%tag, 6
   br i1 %%is_list, label %%list_bad, label %%check_tuple
@@ -106,5 +112,6 @@ slice_bad:
 }
 
 `, containerKindMoved, m.notObject, containerKindSlice, containerKindDict, containerKindSet,
+		containerKindInstance,
 		m.unhashableList, m.unhashableDict, m.unhashableSet, m.unhashableSlice)
 }

@@ -15,7 +15,8 @@ import "fmt"
 //	tag 7: tuple pointer
 //	tag 0: boxed object pointer; its first word holds the logical kind
 //	       (8 iterator, 9 range, 10 slice, 11 dict, 12 set, 13 superseded,
-//	       14 function, 15 type, 16 instance, 20 big integer)
+//	       14 function, 15 type, 16 instance, 17 bound method, 20 big integer,
+//	       25 the NotImplemented singleton)
 //
 // The tag occupies the low three bits, so only physical tags 0..7 are
 // representable. The requested iterator (8) and range (9) logical tags are
@@ -84,6 +85,7 @@ const (
 	containerKindProperty       = 22 // P7.07
 	containerKindSlotDescriptor = 23 // P7.07
 	containerKindTraceback      = 24 // P7.16
+	containerKindNotImplemented = 25 // P7.10
 	containerDepthLimit         = 100
 	containerMaxIntValue        = (1 << 60) - 1
 	containerMinIntValue        = -(1 << 60)
@@ -127,6 +129,7 @@ func (e *emitter) containerHelpers(m containerMessages) {
 	e.emitMethodSupport()
 	e.emitFunctionSupport(m)
 	e.emitObjectSupport(m)
+	e.emitOperatorSupport(m)
 	e.emitGeneratorSupport(m)
 	e.emitExceptionSupport(m)
 	e.emitBoundMethodSupport(m)
@@ -139,6 +142,10 @@ func (e *emitter) emitContainerData() {
 	e.line("@.scute_heap_ptr = internal global ptr null, align 8")
 	e.line("@.scute_heap_end = internal global ptr null, align 8")
 	e.line("@.scute_type_object = internal global i64 0, align 8")
+	// The NotImplemented singleton is a one-word boxed object (kind 25). A
+	// global record gives it a stable address, so identity checks and
+	// `is NotImplemented` work without allocating it lazily.
+	e.line("@.scute_notimplemented = internal global [1 x i64] [i64 %d], align 8", containerKindNotImplemented)
 	e.line("@.scute_repr_buf = internal global [%d x i8] zeroinitializer, align 8", containerReprBytes)
 	e.line(`@.scute_hex = private unnamed_addr constant [17 x i8] c"0123456789abcdef\00", align 1`)
 	e.line("")
@@ -506,7 +513,13 @@ check_bound:
   br i1 %%is_bound, label %%bad_bound, label %%check_bigint
 check_bigint:
   %%is_bigint = icmp eq i64 %%okind, %d
-  br i1 %%is_bigint, label %%bigint, label %%bad_repr
+  br i1 %%is_bigint, label %%bigint, label %%check_notimplemented
+check_notimplemented:
+  %%is_ni = icmp eq i64 %%okind, %d
+  br i1 %%is_ni, label %%notimplemented, label %%bad_repr
+notimplemented:
+  %%ni_pos = call i64 @scute_repr_cstr(ptr %s, ptr %%buf, i64 %%pos)
+  ret i64 %%ni_pos
 exception:
   %%exc_role_p = getelementptr i64, ptr %%optr, i64 1
   %%exc_role = load i64, ptr %%exc_role_p
@@ -647,6 +660,7 @@ deep_error:
 		containerReprLimit, m.reprFull,
 		containerKindDict, containerKindSet, containerKindType, containerKindException,
 		containerKindInstance, containerKindBoundMethod, containerKindBigInt,
+		containerKindNotImplemented, e.str("NotImplemented"),
 		openClass, closeClass,
 		containerDepthLimit, openList, openTuple, comma,
 		bareComma, closeList, closeTuple, rangeOpen, comma, comma, rangeClose,

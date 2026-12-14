@@ -30,7 +30,7 @@ func nativeBuiltin(name string) bool {
 		"str", "repr", "bool", "int", "float", "type",
 		"list", "tuple", "sorted", "sum", "min", "max",
 		"enumerate", "zip", "reversed", "abs", "all", "any", "next",
-		"property":
+		"property", "NotImplemented":
 		return true
 	default:
 		return false

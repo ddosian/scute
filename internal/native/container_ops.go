@@ -389,7 +389,7 @@ func (e *emitter) containerCompare(instr *ir.Instruction) error {
 	if err != nil {
 		return err
 	}
-	e.assign(instr, fmt.Sprintf("call i64 @scute_compare_value(i64 %d, i64 %s, i64 %s)", instr.Int, left, right))
+	e.assign(instr, e.comparisonDunderCall(ir.CompareOp(instr.Int), left, right))
 	return nil
 }
 
@@ -405,7 +405,7 @@ func (e *emitter) containerBinary(instr *ir.Instruction) error {
 	if err := e.rejectConstantBigPow(instr); err != nil {
 		return err
 	}
-	e.assign(instr, fmt.Sprintf("call i64 @scute_binary_value(i64 %d, i64 %s, i64 %s)", instr.Int, left, right))
+	e.assign(instr, e.binaryDunderCall(ir.BinaryOp(instr.Int), left, right))
 	return nil
 }
 

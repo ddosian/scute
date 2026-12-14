@@ -304,6 +304,16 @@ func verifyInstruction(fn *Function, program *Program, functions map[*Function]b
 		if instr.Int < 0 || instr.Int > int(BinaryFloorDiv) {
 			return bad("invalid binary operator %d", instr.Int)
 		}
+	case OpInPlaceBinary:
+		if err := requireArgs(2); err != nil {
+			return err
+		}
+		if err := requireResults(1); err != nil {
+			return err
+		}
+		if instr.Int < 0 || instr.Int > int(BinaryFloorDiv) {
+			return bad("invalid binary operator %d", instr.Int)
+		}
 	case OpCompare:
 		if err := requireArgs(2); err != nil {
 			return err
