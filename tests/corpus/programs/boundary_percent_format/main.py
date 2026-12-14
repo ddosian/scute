@@ -1,4 +1,4 @@
-"""Boundary: percent formatting is unsupported and currently fails as a TypeError."""
+"""Boundary: percent string formatting is unsupported and fails explicitly."""
 
 name = "scute"
 count = 3

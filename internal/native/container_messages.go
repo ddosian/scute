@@ -34,6 +34,7 @@ type containerMessages struct {
 	repeatTooLarge string
 	intOverflow    string
 	binaryType     string
+	percentFormat  string
 	unaryType      string
 	membership     string
 	stringMember   string
@@ -217,6 +218,7 @@ func (e *emitter) containerMessages() containerMessages {
 		repeatTooLarge: e.str("OverflowError: sequence repetition is too large"),
 		intOverflow:    e.str("OverflowError: integer overflow"),
 		binaryType:     e.str("TypeError: unsupported operand type(s) for arithmetic"),
+		percentFormat:  e.str("NotImplementedError: percent string formatting is not supported yet"),
 		unaryType:      e.str("TypeError: bad operand type for unary operator"),
 		membership:     e.str("TypeError: argument is not iterable"),
 		stringMember:   e.str("TypeError: 'in <string>' requires string as left operand"),

@@ -400,6 +400,13 @@ func (e *emitter) containerCompare(instr *ir.Instruction) error {
 }
 
 func (e *emitter) containerBinary(instr *ir.Instruction) error {
+	if ir.BinaryOp(instr.Int) == ir.BinaryMod && len(instr.Args) > 0 && stringConstant(instr.Args[0]) {
+		// `%` on a string is percent formatting, which the backend does not
+		// implement. Reject the statically visible shape here; a dynamically
+		// typed string takes the runtime check in @scute_binary_value so
+		// numeric modulo is never affected.
+		return fmt.Errorf("native: percent string formatting is not supported yet")
+	}
 	left, err := e.arg(instr, 0)
 	if err != nil {
 		return err
@@ -410,6 +417,15 @@ func (e *emitter) containerBinary(instr *ir.Instruction) error {
 	}
 	e.assign(instr, e.binaryDunderCall(ir.BinaryOp(instr.Int), left, right))
 	return nil
+}
+
+// stringConstant reports whether value is statically known to be a string
+// literal produced by lowering or constant folding.
+func stringConstant(value *ir.Value) bool {
+	if value == nil || value.Def == nil || value.Def.Op != ir.OpConst {
+		return false
+	}
+	return value.Def.Literal.Type == ir.StrType
 }
 
 func (e *emitter) containerNot(instr *ir.Instruction) error {

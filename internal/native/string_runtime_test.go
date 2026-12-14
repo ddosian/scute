@@ -336,6 +336,11 @@ func TestNativeStringErrors(t *testing.T) {
 			source:  "print(float(\"1e400\"))\n",
 			message: "ValueError: float() string parsing supports at most 15 significant digits",
 		},
+		{
+			name:    "percent formatting with dynamic string",
+			source:  "fmt = \"%s ran %d times\"\nprint(fmt % (\"scute\", 3))\n",
+			message: "NotImplementedError: percent string formatting is not supported yet",
+		},
 	}
 
 	for _, test := range cases {
@@ -379,6 +384,47 @@ func TestNativeConversionsRejectArgumentForms(t *testing.T) {
 			t.Parallel()
 			compileUnsupported(t, test.source, test.message)
 		})
+	}
+}
+
+// TestNativePercentFormatCompileRejection checks that a string literal on the
+// left of `%` is rejected before emission with an explicit feature-gap message.
+func TestNativePercentFormatCompileRejection(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name   string
+		source string
+	}{
+		{"one substitution", "name = \"scute\"\nprint(\"%s\" % name)\n"},
+		{"tuple substitutions", "print(\"%s ran %d times\" % (\"scute\", 3))\n"},
+		{"no conversions", "print(\"literal\" % 5)\n"},
+	}
+	for _, test := range cases {
+		test := test
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			compileUnsupported(t, test.source, "percent string formatting is not supported yet")
+		})
+	}
+}
+
+// TestNativeNumericModuloUnaffected proves the percent-formatting rejection
+// never reaches numeric modulo, including inside an f-string.
+func TestNativeNumericModuloUnaffected(t *testing.T) {
+	requireNativeRuntime(t)
+	t.Parallel()
+
+	run := runNative(t, `print(5 % 2)
+print(-7 % 3)
+print(7.5 % 2)
+print(f"{5 % 2}")
+`)
+	if run.status != 0 {
+		t.Fatalf("exit status = %d, stderr:\n%s", run.status, run.stderr)
+	}
+	if want := "1\n2\n1.5\n1\n"; run.stdout != want {
+		t.Errorf("stdout = %q, want %q", run.stdout, want)
 	}
 }
 

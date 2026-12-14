@@ -68,11 +68,24 @@ func (e *emitter) loadGlobalValue(block *ir.Block, label, name string) string {
 	return value
 }
 
-// nameErrorMessage renders CPython's NameError text for a possibly
-// module-qualified global key.
+// unsupportedBuiltins maps a builtin Python defines to the feature Scute would
+// need to implement it. A name load that reaches the builtin fallback raises
+// this feature-gap error instead of the generic NameError, which would read as
+// a typo in the user's program. These names stay out of nativeBuiltin: they
+// never produce a value, so a call can never silently reach ordinary lowering.
+var unsupportedBuiltins = map[string]string{
+	"open": "file I/O",
+}
+
+// nameErrorMessage renders the failure text for a possibly module-qualified
+// global key: an explicit unsupported-feature message for a curated builtin,
+// otherwise CPython's NameError text.
 func nameErrorMessage(name string) string {
 	if index := strings.LastIndex(name, "."); index >= 0 {
 		name = name[index+1:]
+	}
+	if feature, ok := unsupportedBuiltins[name]; ok {
+		return fmt.Sprintf("NotImplementedError: %s() is not supported yet; %s is not part of the documented standard-library subset", name, feature)
 	}
 	return fmt.Sprintf("NameError: name '%s' is not defined", name)
 }

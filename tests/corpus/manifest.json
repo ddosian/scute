@@ -76,9 +76,9 @@
       "category": "boundary: percent formatting",
       "expected_failure": {
         "kind": "boundary",
-        "reason": "percent formatting is unsupported and fails as a runtime TypeError, not an explicit backend diagnostic",
+        "reason": "percent string formatting is unsupported and now fails with an explicit backend diagnostic",
         "scute_exit": 1,
-        "error_contains": ["TypeError: unsupported operand type(s) for arithmetic"]
+        "error_contains": ["percent string formatting is not supported yet"]
       }
     },
     {
@@ -86,9 +86,12 @@
       "category": "boundary: file I/O",
       "expected_failure": {
         "kind": "boundary",
-        "reason": "file I/O is absent; open() is an undefined name rather than an explicit unsupported-file-I/O diagnostic",
+        "reason": "file I/O is absent; open() now fails with an explicit unsupported-file-I/O diagnostic",
         "scute_exit": 1,
-        "error_contains": ["NameError: name 'open' is not defined"]
+        "error_contains": [
+          "NotImplementedError: open() is not supported yet",
+          "file I/O is not part of the documented standard-library subset"
+        ]
       }
     },
     {

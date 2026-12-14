@@ -214,6 +214,79 @@ func TestNativeIterableBuiltinErrors(t *testing.T) {
 	}
 }
 
+// TestNativeUnsupportedBuiltinNames checks that a curated builtin (open) fails
+// with an explicit feature-gap error instead of a misleading NameError, while
+// ordinary undefined names and shadowed builtins keep their behaviour.
+func TestNativeUnsupportedBuiltinNames(t *testing.T) {
+	requireNativeRuntime(t)
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		source  string
+		want    string
+		message string
+	}{
+		{
+			name:    "open call",
+			source:  "open(\"data.txt\")\n",
+			message: "NotImplementedError: open() is not supported yet",
+		},
+		{
+			name:    "open name reference",
+			source:  "print(open)\n",
+			message: "NotImplementedError: open() is not supported yet",
+		},
+		{
+			name:    "open mentions file io",
+			source:  "open(\"data.txt\")\n",
+			message: "file I/O is not part of the documented standard-library subset",
+		},
+		{
+			name: "open error is catchable",
+			source: `try:
+    open("data.txt")
+except NotImplementedError:
+    print("caught")
+`,
+			want: "caught\n",
+		},
+		{
+			name:    "ordinary undefined name",
+			source:  "print(missing_name)\n",
+			message: "NameError: name 'missing_name' is not defined",
+		},
+		{
+			name:   "shadowed open",
+			source: "open = 42\nprint(open)\n",
+			want:   "42\n",
+		},
+	}
+
+	for _, test := range cases {
+		test := test
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			run := runNative(t, test.source)
+			if test.message != "" {
+				if run.status == 0 {
+					t.Fatalf("program succeeded, want an explicit failure; stdout: %q", run.stdout)
+				}
+				if !strings.Contains(run.stderr, test.message) {
+					t.Errorf("stderr = %q, want it to contain %q", run.stderr, test.message)
+				}
+				return
+			}
+			if run.status != 0 {
+				t.Fatalf("exit status = %d, stderr:\n%s", run.status, run.stderr)
+			}
+			if run.stdout != test.want {
+				t.Errorf("stdout = %q, want %q", run.stdout, test.want)
+			}
+		})
+	}
+}
+
 // TestNativeIterableBuiltinRejectArgumentForms checks that unsupported arities
 // and argument forms are compile-time diagnostics instead of being dropped.
 func TestNativeIterableBuiltinRejectArgumentForms(t *testing.T) {

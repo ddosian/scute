@@ -198,7 +198,17 @@ check_str:
   %%b_str = icmp eq i64 %%bt, 4
   %%both_str = and i1 %%a_str, %%b_str
   %%str_add = and i1 %%op_add, %%both_str
-  br i1 %%str_add, label %%str_concat, label %%check_seq
+  br i1 %%str_add, label %%str_concat, label %%check_percent
+check_percent:
+  %%op_mod0 = icmp eq i64 %%op, 5
+  %%str_mod = and i1 %%a_str, %%op_mod0
+  br i1 %%str_mod, label %%percent_format, label %%check_seq
+percent_format:
+  ; A percent sign on a str is Python's percent-formatting operator, not
+  ; modulo. The formatting implementation is a feature gap, so say so instead
+  ; of raising the generic arithmetic TypeError.
+  call void @scute_raise(ptr %s)
+  ret i64 3
 check_seq:
   %%a_list = icmp eq i64 %%at, 6
   %%b_list = icmp eq i64 %%bt, 6
@@ -329,6 +339,6 @@ delegate_call:
   ret i64 %%result
 }
 
-`, m.repeatCount, m.repeatTooLarge, containerKindSet, containerKindSet,
+`, m.repeatCount, m.repeatTooLarge, m.percentFormat, containerKindSet, containerKindSet,
 		containerKindDict, containerKindDict, m.binaryType)
 }
