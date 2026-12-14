@@ -46,6 +46,7 @@
 .extern WriteFile
 .extern ExitProcess
 .extern VirtualAlloc
+.extern GetSystemTimeAsFileTime
 
 // CHECK61 reg, scratch, err
 // Branch to `err` when `reg` is outside the signed 61-bit int payload range
@@ -139,6 +140,29 @@ scute_rt_exit:
     sub rsp, 40
     call ExitProcess
     int3
+
+// ---------------------------------------------------------------------------
+// long scute_rt_time_us(void)
+// Wall-clock microseconds since the Unix epoch through GetSystemTimeAsFileTime.
+// ---------------------------------------------------------------------------
+.globl scute_rt_time_us
+.def scute_rt_time_us
+.scl 2
+.type 32
+.endef
+.p2align 4
+scute_rt_time_us:
+    sub rsp, 40
+    lea rcx, [rsp+32]
+    call GetSystemTimeAsFileTime
+    mov rax, [rsp+32]
+    mov rcx, 116444736000000000
+    sub rax, rcx
+    mov rcx, 10
+    xor edx, edx
+    div rcx
+    add rsp, 40
+    ret
 
 // ---------------------------------------------------------------------------
 // void* scute_rt_map(size_t bytes)

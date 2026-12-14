@@ -72,6 +72,30 @@ _scute_rt_exit:
     hlt
 
 # ---------------------------------------------------------------------------
+# long _scute_rt_time_us(void)
+# Wall-clock microseconds since the Unix epoch through gettimeofday.
+# ---------------------------------------------------------------------------
+.globl _scute_rt_time_us
+_scute_rt_time_us:
+    subq $24, %rsp
+    movq %rsp, %rdi
+    xorl %esi, %esi
+    movl $0x2000074, %eax
+    syscall
+    jc .Ltime_failed
+    movq (%rsp), %rax
+    movl 8(%rsp), %ecx
+    movl $1000000, %edx
+    imulq %rdx, %rax
+    addq %rcx, %rax
+    addq $24, %rsp
+    ret
+.Ltime_failed:
+    addq $24, %rsp
+    xorl %eax, %eax
+    ret
+
+# ---------------------------------------------------------------------------
 # void* _scute_rt_map(size_t bytes)
 # Requests a fresh anonymous read/write mapping through mmap. Returns null on
 # failure; the allocator reports that as MemoryError.

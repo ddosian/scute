@@ -91,6 +91,16 @@ var modules = []Module{
 		},
 	},
 	{
+		Name: "time",
+		Entries: []Entry{
+			{Name: "__name__", Kind: Constant},
+			{Name: "__doc__", Kind: Constant},
+			{Name: "time", Kind: Function},
+			{Name: "perf_counter", Kind: Function},
+			{Name: "monotonic", Kind: Function},
+		},
+	},
+	{
 		Name: "os",
 		Entries: []Entry{
 			{Name: "__name__", Kind: Constant},

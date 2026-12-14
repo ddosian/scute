@@ -2,6 +2,7 @@ package native
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/ddosian/scute/internal/ir"
 )
@@ -46,6 +47,51 @@ const (
 // emptyString emits a tagged pointer to the module's interned empty string.
 // Concatenating with it would work too, but returning the literal directly
 // keeps f"" and str() allocation-free.
+// formatSpecLiteral returns the compile-time text of a format spec when it is
+// built only from string constants. Dynamic specs keep the runtime
+// format-check error path.
+func (e *emitter) formatSpecLiteral(value *ir.Value) (string, bool) {
+	if value == nil || value.Def == nil {
+		return "", false
+	}
+	switch value.Def.Op {
+	case ir.OpConst:
+		lit := value.Def.Literal
+		if lit.Type != ir.StrType {
+			return "", false
+		}
+		text := lit.Str
+		if lit.Raw != "" {
+			text = decodeString(lit.Raw)
+		}
+		return text, true
+	case ir.OpBuildString:
+		var b strings.Builder
+		for _, part := range value.Def.Args {
+			text, ok := e.formatSpecLiteral(part)
+			if !ok {
+				return "", false
+			}
+			b.WriteString(text)
+		}
+		return b.String(), true
+	default:
+		return "", false
+	}
+}
+
+// fixedDecimals recognises the supported `.Nf` format spec, with one decimal
+// digit of precision (0 through 9).
+func fixedDecimals(spec string) (int, bool) {
+	if len(spec) != 3 || spec[0] != '.' || spec[2] != 'f' {
+		return 0, false
+	}
+	if spec[1] < '0' || spec[1] > '9' {
+		return 0, false
+	}
+	return int(spec[1] - '0'), true
+}
+
 func (e *emitter) emptyString() string {
 	pointer := e.temp()
 	e.line("  %s = ptrtoint ptr %s to i64", pointer, e.str(""))
@@ -98,11 +144,25 @@ func (e *emitter) formattedValue(instr *ir.Instruction) error {
 		if instr.Args[1] == nil {
 			return fmt.Errorf("native: FORMATTED_VALUE has no format spec")
 		}
-		spec, err := e.value(instr.Args[1])
-		if err != nil {
-			return err
+		if spec, ok := e.formatSpecLiteral(instr.Args[1]); ok {
+			if spec != "" {
+				decimals, fixed := fixedDecimals(spec)
+				if !fixed {
+					return fmt.Errorf("native: f-string format spec %q is not supported yet", spec)
+				}
+				if instr.Int != conversionNone {
+					return fmt.Errorf("native: f-string conversion with a format spec is not supported yet")
+				}
+				e.assign(instr, fmt.Sprintf("call i64 @scute_format_fixed(i64 %s, i64 %d)", value, decimals))
+				return nil
+			}
+		} else {
+			spec, err := e.value(instr.Args[1])
+			if err != nil {
+				return err
+			}
+			e.line("  call void @scute_format_check(i64 %s)", spec)
 		}
-		e.line("  call void @scute_format_check(i64 %s)", spec)
 	}
 	switch instr.Int {
 	case conversionNone, conversionStr:

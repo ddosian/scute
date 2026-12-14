@@ -73,6 +73,38 @@ scute_rt_exit:
     hlt
 
 # ---------------------------------------------------------------------------
+# long scute_rt_time_us(void)
+# Wall-clock microseconds since the Unix epoch through clock_gettime.
+# ---------------------------------------------------------------------------
+.globl scute_rt_time_us
+scute_rt_time_us:
+    subq $24, %rsp
+    xorl %edi, %edi
+    movq %rsp, %rsi
+    movl $228, %eax
+    syscall
+    testq %rax, %rax
+    js .Ltime_failed
+    movq (%rsp), %rax
+    movl 8(%rsp), %ecx
+    movq %rax, %r8
+    movq %rcx, %rax
+    xorl %edx, %edx
+    movl $1000, %ecx
+    divq %rcx
+    movq %rax, %r9
+    movq %r8, %rax
+    movl $1000000, %ecx
+    imulq %rcx, %rax
+    addq %r9, %rax
+    addq $24, %rsp
+    ret
+.Ltime_failed:
+    addq $24, %rsp
+    xorl %eax, %eax
+    ret
+
+# ---------------------------------------------------------------------------
 # void* scute_rt_map(size_t bytes)
 # Requests a fresh anonymous read/write mapping through mmap. Returns null on
 # failure; the allocator reports that as MemoryError.

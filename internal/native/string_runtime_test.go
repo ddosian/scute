@@ -232,9 +232,10 @@ print(f"{int("4") + int(5.5)}")
 	}
 }
 
-// TestNativeStringErrors covers the explicit runtime failures: a non-empty
-// format spec, cross-type concatenation, oversized repetition and conversion
-// inputs the backend refuses by name.
+// TestNativeStringErrors covers the explicit runtime failures: cross-type
+// concatenation, oversized repetition and conversion inputs the backend
+// refuses by name. Unsupported literal format specs are compile-time
+// rejections covered elsewhere.
 func TestNativeStringErrors(t *testing.T) {
 	requireNativeRuntime(t)
 	t.Parallel()
@@ -244,16 +245,6 @@ func TestNativeStringErrors(t *testing.T) {
 		source  string
 		message string
 	}{
-		{
-			name:    "format spec",
-			source:  "print(f\"{5:>3}\")\n",
-			message: "NotImplementedError: format specifications are not supported yet",
-		},
-		{
-			name:    "format spec with width",
-			source:  "x = 1\nprint(f\"{x:03d}\")\n",
-			message: "NotImplementedError: format specifications are not supported yet",
-		},
 		{
 			name:    "str plus int",
 			source:  "print(\"a\" + 1)\n",

@@ -96,7 +96,7 @@ func (e *emitter) buildBuiltinModuleDict(mod *stdlib.Module) (string, error) {
 				return "", err
 			}
 			value = constant
-		case mod.Name == "math" && entry.Kind == stdlib.Function:
+		case (mod.Name == "math" || mod.Name == "time") && entry.Kind == stdlib.Function:
 			value = e.stdlibFunctionValue(mod.Name, entry.Name)
 		default:
 			// builtins functions are direct-call bindings, not values; os has
@@ -132,7 +132,7 @@ func (e *emitter) normalizeValue(expression string) string {
 // The value points at a small generated binder, so storing, aliasing and
 // passing the function works like any other function value.
 func (e *emitter) stdlibFunctionValue(module, name string) string {
-	arity := mathArity(name)
+	arity := stdlibArity(module, name)
 	code := e.temp()
 	e.line("  %s = ptrtoint ptr @scute_bind_%s_%s to i64", code, module, name)
 	value := e.temp()
@@ -141,7 +141,10 @@ func (e *emitter) stdlibFunctionValue(module, name string) string {
 	return value
 }
 
-func mathArity(name string) int {
+func stdlibArity(module, name string) int {
+	if module == "time" {
+		return 0
+	}
 	if name == "copysign" {
 		return 2
 	}
@@ -211,6 +214,11 @@ func (e *emitter) stdlibConstant(module, name string) (string, error) {
 		return e.taggedString("."), nil
 	case "os.pardir":
 		return e.taggedString(".."), nil
+
+	case "time.__name__":
+		return e.taggedString("time"), nil
+	case "time.__doc__":
+		return e.taggedString("Scute native time subset"), nil
 
 	case "builtins.__name__":
 		return e.taggedString("builtins"), nil
@@ -410,6 +418,31 @@ entry:
 			e.line("  %%result = call i64 @scute_math_%s(i64 %%a0)", spec.name)
 		}
 		e.line("  ret i64 %%result")
+		e.line("err:")
+		e.line("  call void @scute_rt_error(ptr %s)", arityError)
+		e.line("  unreachable")
+		e.line("}")
+		e.line("")
+	}
+	e.emitTimeSupport()
+}
+
+func (e *emitter) emitTimeSupport() {
+	arityError := e.str("TypeError: time function called with the wrong arguments")
+	e.line("declare i64 @scute_rt_time_us()")
+	for _, name := range []string{"time", "perf_counter", "monotonic"} {
+		e.line("define internal i64 @scute_bind_time_%s(i32 %%argc, ptr %%argv, i64 %%kwdict, i64 %%closure) {", name)
+		e.line("entry:")
+		e.line("  %%haskw = icmp ne i64 %%kwdict, 0")
+		e.line("  %%badargc = icmp ne i32 %%argc, 0")
+		e.line("  %%bad = or i1 %%haskw, %%badargc")
+		e.line("  br i1 %%bad, label %%err, label %%ok")
+		e.line("ok:")
+		e.line("  %%us = call i64 @scute_rt_time_us()")
+		e.line("  %%usf = sitofp i64 %%us to double")
+		e.line("  %%secs = fdiv double %%usf, 1000000.0")
+		e.line("  %%tagged = call i64 @scute_float_make(double %%secs)")
+		e.line("  ret i64 %%tagged")
 		e.line("err:")
 		e.line("  call void @scute_rt_error(ptr %s)", arityError)
 		e.line("  unreachable")

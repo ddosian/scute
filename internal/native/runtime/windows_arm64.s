@@ -38,6 +38,7 @@
 .extern WriteFile
 .extern ExitProcess
 .extern VirtualAlloc
+.extern GetSystemTimeAsFileTime
 
 // Check that \value fits the signed 61-bit integer payload range.
 .macro CHECK_RANGE value, err
@@ -73,6 +74,27 @@
     lsl x0, \value, #3
     orr x0, x0, #2
 .endm
+
+// ---------------------------------------------------------------------------
+// long scute_rt_time_us(void)
+// Wall-clock microseconds since the Unix epoch through GetSystemTimeAsFileTime.
+// ---------------------------------------------------------------------------
+.globl scute_rt_time_us
+.p2align 2
+scute_rt_time_us:
+    sub sp, sp, #16
+    mov x0, sp
+    bl GetSystemTimeAsFileTime
+    ldr x0, [sp]
+    movz x1, #0x8000
+    movk x1, #0xD53E, lsl #16
+    movk x1, #0xB1DE, lsl #32
+    movk x1, #0x019D, lsl #48
+    sub x0, x0, x1
+    mov x2, #10
+    udiv x0, x0, x2
+    add sp, sp, #16
+    ret
 
 // ---------------------------------------------------------------------------
 // Internal: rt_write_string

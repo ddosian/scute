@@ -72,6 +72,32 @@ _scute_rt_exit:
     brk #0
 
 // ---------------------------------------------------------------------------
+// long scute_rt_time_us(void)
+// Wall-clock microseconds since the Unix epoch through gettimeofday.
+// ---------------------------------------------------------------------------
+.globl _scute_rt_time_us
+.p2align 2
+_scute_rt_time_us:
+    sub sp, sp, #32
+    mov x0, sp
+    mov x1, #0
+    mov x16, #116
+    svc #0x80
+    b.cs Ltime_failed
+    ldr x0, [sp]
+    ldr w1, [sp, #8]
+    movz x2, #0x4240
+    movk x2, #0x000F, lsl #16
+    mul x0, x0, x2
+    add x0, x0, x1
+    add sp, sp, #32
+    ret
+Ltime_failed:
+    add sp, sp, #32
+    mov x0, #0
+    ret
+
+// ---------------------------------------------------------------------------
 // void* scute_rt_map(size_t bytes)
 // Requests a fresh anonymous read/write mapping through mmap. Returns null on
 // failure; the allocator reports that as MemoryError.
