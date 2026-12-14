@@ -219,6 +219,57 @@ func TestCompileCanDisableOptimization(t *testing.T) {
 	}
 }
 
+func TestCompileCanTraceOptimizerPasses(t *testing.T) {
+	t.Parallel()
+	d := compiler.New()
+	src := []byte("print(1 + 2 * 3)\n")
+	var trace strings.Builder
+	res, err := d.Compile(context.Background(), compiler.Options{
+		Filename:       "fold.py",
+		Source:         src,
+		OptimizerTrace: &trace,
+	})
+	if err != nil {
+		t.Fatalf("Compile = %v", err)
+	}
+	if err := ir.Verify(res.IR); err != nil {
+		t.Fatalf("optimised IR failed verification: %v", err)
+	}
+	out := trace.String()
+	if out == "" {
+		t.Fatal("OptimizerTrace received no output")
+	}
+	for _, want := range []string{
+		"round 1\n",
+		"pass constant-fold changes=2\n",
+		"--- ir begin ---\n",
+		"--- ir end ---\n",
+		"fixed point reached in ",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("trace is missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestCompileWithoutOptimizerTraceIsSilent(t *testing.T) {
+	t.Parallel()
+	d := compiler.New()
+	src := []byte("print(1 + 2 * 3)\n")
+	var trace strings.Builder
+	if _, err := d.Compile(context.Background(), compiler.Options{
+		Filename:            "fold.py",
+		Source:              src,
+		DisableOptimization: true,
+		OptimizerTrace:      &trace,
+	}); err != nil {
+		t.Fatalf("Compile = %v", err)
+	}
+	if trace.Len() != 0 {
+		t.Errorf("trace written while optimisation was disabled: %q", trace.String())
+	}
+}
+
 func TestCompileOptimizationPreservesVerification(t *testing.T) {
 	t.Parallel()
 	d := compiler.New()

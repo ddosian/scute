@@ -9,15 +9,19 @@ import "github.com/ddosian/scute/internal/ir"
 // handler block unless both carry exactly the same active exception regions,
 // and handler blocks are never merged at all.
 func simplifyControlFlow(p *ir.Program) (int, error) {
+	return simplifyControlFlowWith(p, newProgramAnalysis())
+}
+
+func simplifyControlFlowWith(p *ir.Program, analysis *programAnalysis) (int, error) {
 	if p == nil {
 		return 0, errNilProgram
 	}
 	changes := 0
 	for _, fn := range p.Functions {
 		for {
-			round := simplifyBranches(fn)
-			round += threadJumps(fn)
-			round += mergeBlocks(fn)
+			round := simplifyBranchesWith(fn, analysis)
+			round += threadJumpsWith(fn, analysis)
+			round += mergeBlocksWith(fn, analysis)
 			changes += round
 			if round == 0 {
 				break
@@ -31,7 +35,11 @@ func simplifyControlFlow(p *ir.Program) (int, error) {
 // known constant into a jump to the selected successor. The condition must be
 // defined by a CONST, so no side-effecting evaluation is removed.
 func simplifyBranches(fn *ir.Function) int {
-	defs := definitions(fn)
+	return simplifyBranchesWith(fn, newProgramAnalysis())
+}
+
+func simplifyBranchesWith(fn *ir.Function, analysis *programAnalysis) int {
+	defs := analysis.definitions(fn)
 	changes := 0
 	for _, block := range fn.Blocks {
 		term := block.Terminator()
@@ -61,6 +69,9 @@ func simplifyBranches(fn *ir.Function) int {
 		makeJump(term, target)
 		changes++
 	}
+	if changes > 0 {
+		analysis.invalidate(fn)
+	}
 	return changes
 }
 
@@ -74,7 +85,11 @@ func makeJump(term *ir.Instruction, target *ir.Block) {
 // trampoline's own destination. The trampoline becomes unreachable and dead
 // code elimination removes it.
 func threadJumps(fn *ir.Function) int {
-	handlers := handlerBlocks(fn)
+	return threadJumpsWith(fn, newProgramAnalysis())
+}
+
+func threadJumpsWith(fn *ir.Function, analysis *programAnalysis) int {
+	handlers := analysis.handlerBlocks(fn)
 	trampolines := make(map[*ir.Block]bool)
 	for _, block := range fn.Blocks {
 		if block == fn.Entry || handlers[block] {
@@ -115,6 +130,9 @@ func threadJumps(fn *ir.Function) int {
 		term.Blocks[0] = final
 		changes++
 	}
+	if changes > 0 {
+		analysis.invalidate(fn)
+	}
 	return changes
 }
 
@@ -124,10 +142,17 @@ func threadJumps(fn *ir.Function) int {
 // removed jump has no effect, and instruction order within the merged block is
 // preserved.
 func mergeBlocks(fn *ir.Function) int {
-	handlers := handlerBlocks(fn)
+	return mergeBlocksWith(fn, newProgramAnalysis())
+}
+
+func mergeBlocksWith(fn *ir.Function, analysis *programAnalysis) int {
+	// Removing a non-handler block does not change fn.Regions, so the handler
+	// set stays valid for this call even though the cache is invalidated after
+	// each merge.
+	handlers := analysis.handlerBlocks(fn)
 	changes := 0
 	for {
-		predecessors := predecessorCounts(fn)
+		predecessors := analysis.predecessors(fn)
 		merged := false
 		for _, block := range fn.Blocks {
 			term := block.Terminator()
@@ -149,6 +174,7 @@ func mergeBlocks(fn *ir.Function) int {
 			instructions = append(instructions, target.Instructions...)
 			block.Instructions = instructions
 			removeBlock(fn, target)
+			analysis.invalidate(fn)
 			changes++
 			merged = true
 			break
@@ -160,7 +186,7 @@ func mergeBlocks(fn *ir.Function) int {
 	return changes
 }
 
-func predecessorCounts(fn *ir.Function) map[*ir.Block]int {
+func buildPredecessorCounts(fn *ir.Function) map[*ir.Block]int {
 	counts := make(map[*ir.Block]int, len(fn.Blocks))
 	for _, block := range fn.Blocks {
 		for _, next := range successors(block) {

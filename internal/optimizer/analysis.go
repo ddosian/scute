@@ -4,8 +4,135 @@ import (
 	"github.com/ddosian/scute/internal/ir"
 )
 
+// programAnalysis lazily caches per-function analyses for one Optimize call.
+// It is owned by a single optimisation run, never shared globally, and is
+// invalidated explicitly whenever a pass mutates the IR.
+type programAnalysis struct {
+	functions map[*ir.Function]*functionAnalysis
+}
+
+// functionAnalysis holds lazily computed analyses for one function. Maps
+// returned to passes are read-only: mutate the IR through a pass and call
+// programAnalysis.invalidate afterwards instead of modifying a cached map.
+type functionAnalysis struct {
+	fn *ir.Function
+
+	defs           map[*ir.Value]*ir.Instruction
+	defsReady      bool
+	uses           map[*ir.Value]bool
+	usesReady      bool
+	handlers       map[*ir.Block]bool
+	handlersReady  bool
+	preds          map[*ir.Block]int
+	predsReady     bool
+	narrowing      map[*ir.Value]uint32
+	narrowingReady bool
+}
+
+func newProgramAnalysis() *programAnalysis {
+	return &programAnalysis{functions: make(map[*ir.Function]*functionAnalysis)}
+}
+
+func (a *programAnalysis) function(fn *ir.Function) *functionAnalysis {
+	if fa, ok := a.functions[fn]; ok {
+		return fa
+	}
+	fa := &functionAnalysis{fn: fn}
+	a.functions[fn] = fa
+	return fa
+}
+
+// invalidate discards every cached analysis for fn. A pass must call it after
+// changing fn's blocks, instructions, slots or exception regions. The entry is
+// retained so repeated invalidations do not reallocate the analysis holder.
+func (a *programAnalysis) invalidate(fn *ir.Function) {
+	if fa, ok := a.functions[fn]; ok {
+		fa.invalidate()
+	}
+}
+
+// invalidateAll discards every cached analysis for the program. Optimize calls
+// it after any pass reporting changes so stale data never crosses a mutating
+// pass boundary.
+func (a *programAnalysis) invalidateAll() {
+	for _, fa := range a.functions {
+		fa.invalidate()
+	}
+}
+
+func (fa *functionAnalysis) invalidate() {
+	fa.defs = nil
+	fa.defsReady = false
+	fa.uses = nil
+	fa.usesReady = false
+	fa.handlers = nil
+	fa.handlersReady = false
+	fa.preds = nil
+	fa.predsReady = false
+	fa.narrowing = nil
+	fa.narrowingReady = false
+}
+
 // definitions maps every SSA value in fn to its defining instruction.
-func definitions(fn *ir.Function) map[*ir.Value]*ir.Instruction {
+func (a *programAnalysis) definitions(fn *ir.Function) map[*ir.Value]*ir.Instruction {
+	fa := a.function(fn)
+	if !fa.defsReady {
+		fa.defs = buildDefinitions(fn)
+		fa.defsReady = true
+	}
+	return fa.defs
+}
+
+// uses reports every SSA value read by an instruction in fn.
+func (a *programAnalysis) uses(fn *ir.Function) map[*ir.Value]bool {
+	fa := a.function(fn)
+	if !fa.usesReady {
+		used := make(map[*ir.Value]bool)
+		for _, block := range fn.Blocks {
+			for _, instr := range block.Instructions {
+				instructionUses(instr, used)
+			}
+		}
+		fa.uses = used
+		fa.usesReady = true
+	}
+	return fa.uses
+}
+
+// handlerBlocks reports every exception handler declared by fn.
+func (a *programAnalysis) handlerBlocks(fn *ir.Function) map[*ir.Block]bool {
+	fa := a.function(fn)
+	if !fa.handlersReady {
+		fa.handlers = buildHandlerBlocks(fn)
+		fa.handlersReady = true
+	}
+	return fa.handlers
+}
+
+// predecessors counts the normal and exception-region incoming edges to each
+// block in fn.
+func (a *programAnalysis) predecessors(fn *ir.Function) map[*ir.Block]int {
+	fa := a.function(fn)
+	if !fa.predsReady {
+		fa.preds = buildPredecessorCounts(fn)
+		fa.predsReady = true
+	}
+	return fa.preds
+}
+
+// narrowingTable maps each SSA value to the concrete types that cannot safely
+// be used in every context the value appears in.
+func (a *programAnalysis) narrowingTable(fn *ir.Function) map[*ir.Value]uint32 {
+	fa := a.function(fn)
+	if !fa.narrowingReady {
+		fa.narrowing = buildNarrowingTable(fn)
+		fa.narrowingReady = true
+	}
+	return fa.narrowing
+}
+
+// buildDefinitions maps every SSA value in fn to its defining instruction.
+func buildDefinitions(fn *ir.Function) map[*ir.Value]*ir.Instruction {
 	defs := make(map[*ir.Value]*ir.Instruction)
 	for _, block := range fn.Blocks {
 		for _, instr := range block.Instructions {
@@ -40,8 +167,8 @@ func successors(b *ir.Block) []*ir.Block {
 	return nil
 }
 
-// handlerBlocks returns every exception handler declared by fn.
-func handlerBlocks(fn *ir.Function) map[*ir.Block]bool {
+// buildHandlerBlocks returns every exception handler declared by fn.
+func buildHandlerBlocks(fn *ir.Function) map[*ir.Block]bool {
 	handlers := make(map[*ir.Block]bool, len(fn.Regions))
 	for _, region := range fn.Regions {
 		if region != nil && region.Handler != nil {
@@ -131,11 +258,11 @@ func narrowingIsSafe(unsafe map[*ir.Value]uint32, value *ir.Value, typ ir.Type) 
 	return unsafe[value]&(uint32(1)<<uint(typ)) == 0
 }
 
-// narrowingTable precomputes, per SSA value, the concrete types that cannot be
-// used in every context the value appears in. A set bit means "do not narrow
-// this value to that type". Building it once per function keeps the fold and
-// propagation passes linear in the number of instructions.
-func narrowingTable(fn *ir.Function) map[*ir.Value]uint32 {
+// buildNarrowingTable precomputes, per SSA value, the concrete types that
+// cannot be used in every context the value appears in. A set bit means "do
+// not narrow this value to that type". Building it once per function keeps the
+// fold and propagation passes linear in the number of instructions.
+func buildNarrowingTable(fn *ir.Function) map[*ir.Value]uint32 {
 	unsafe := make(map[*ir.Value]uint32)
 	mark := func(value *ir.Value, typ ir.Type) {
 		if value != nil {

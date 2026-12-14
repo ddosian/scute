@@ -10,18 +10,26 @@ import "github.com/ddosian/scute/internal/ir"
 // a Python exception, and calls and displays have side effects, so they are
 // retained even when their results are unused.
 func eliminateDeadCode(p *ir.Program) (int, error) {
+	return eliminateDeadCodeWith(p, newProgramAnalysis())
+}
+
+func eliminateDeadCodeWith(p *ir.Program, analysis *programAnalysis) (int, error) {
 	if p == nil {
 		return 0, errNilProgram
 	}
 	changes := 0
 	for _, fn := range p.Functions {
-		changes += removeUnreachableBlocks(fn)
-		changes += removeUnusedInstructions(fn)
+		changes += removeUnreachableBlocksWith(fn, analysis)
+		changes += removeUnusedInstructionsWith(fn, analysis)
 	}
 	return changes, nil
 }
 
 func removeUnreachableBlocks(fn *ir.Function) int {
+	return removeUnreachableBlocksWith(fn, newProgramAnalysis())
+}
+
+func removeUnreachableBlocksWith(fn *ir.Function, analysis *programAnalysis) int {
 	if fn.Entry == nil {
 		return 0
 	}
@@ -86,18 +94,21 @@ func removeUnreachableBlocks(fn *ir.Function) int {
 		}
 		block.ExceptionRegions = kept
 	}
-	return removedBlocks + removedRegions
+	total := removedBlocks + removedRegions
+	if total > 0 {
+		analysis.invalidate(fn)
+	}
+	return total
 }
 
 func removeUnusedInstructions(fn *ir.Function) int {
+	return removeUnusedInstructionsWith(fn, newProgramAnalysis())
+}
+
+func removeUnusedInstructionsWith(fn *ir.Function, analysis *programAnalysis) int {
 	changes := 0
 	for {
-		used := make(map[*ir.Value]bool)
-		for _, block := range fn.Blocks {
-			for _, instr := range block.Instructions {
-				instructionUses(instr, used)
-			}
-		}
+		used := analysis.uses(fn)
 		removed := 0
 		for _, block := range fn.Blocks {
 			kept := make([]*ir.Instruction, 0, len(block.Instructions))
@@ -114,6 +125,7 @@ func removeUnusedInstructions(fn *ir.Function) int {
 			break
 		}
 		changes += removed
+		analysis.invalidate(fn)
 	}
 	return changes
 }

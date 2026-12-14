@@ -57,6 +57,10 @@ type Options struct {
 	// is enabled by default; this flag exists for differential tests and for
 	// inspecting unoptimised IR.
 	DisableOptimization bool
+	// OptimizerTrace, when non-nil, receives the optimiser's deterministic
+	// per-pass trace during Compile, Build and Run. It is off by default and
+	// unused when DisableOptimization is set.
+	OptimizerTrace io.Writer
 	// SearchPaths lists additional directories searched for imported local
 	// modules after the main source file's directory. The CLI does not expose
 	// a sys.path flag yet; callers that need more roots can set it directly.
@@ -218,7 +222,7 @@ func (d *Driver) lower(ctx context.Context, opts Options, res *Result, modules [
 		return fmt.Errorf("internal compiler error: generated IR failed verification: %w", err)
 	}
 	if !opts.DisableOptimization {
-		if err := optimizer.Optimize(program); err != nil {
+		if err := optimizer.OptimizeWithTrace(program, opts.OptimizerTrace); err != nil {
 			return fmt.Errorf("internal compiler error: IR optimisation failed: %w", err)
 		}
 	}

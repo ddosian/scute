@@ -20,21 +20,28 @@ type constants map[*ir.Slot]ir.Literal
 // before or after any store. It also stops at control-flow joins where the
 // predecessors disagree, and it treats deletion as an unknown value.
 func propagateConstants(p *ir.Program) (int, error) {
+	return propagateConstantsWith(p, newProgramAnalysis())
+}
+
+func propagateConstantsWith(p *ir.Program, analysis *programAnalysis) (int, error) {
 	if p == nil {
 		return 0, errNilProgram
 	}
 	changes := 0
 	for _, fn := range p.Functions {
-		n, err := propagateFunction(fn)
+		n, err := propagateFunction(fn, analysis)
 		if err != nil {
 			return 0, err
+		}
+		if n > 0 {
+			analysis.invalidate(fn)
 		}
 		changes += n
 	}
 	return changes, nil
 }
 
-func propagateFunction(fn *ir.Function) (int, error) {
+func propagateFunction(fn *ir.Function, analysis *programAnalysis) (int, error) {
 	if len(fn.Blocks) == 0 {
 		return 0, nil
 	}
@@ -42,9 +49,9 @@ func propagateFunction(fn *ir.Function) (int, error) {
 	for i, block := range fn.Blocks {
 		index[block] = i
 	}
-	defs := definitions(fn)
-	handlers := handlerBlocks(fn)
-	unsafe := narrowingTable(fn)
+	defs := analysis.definitions(fn)
+	handlers := analysis.handlerBlocks(fn)
+	unsafe := analysis.narrowingTable(fn)
 
 	states := make([]constants, len(fn.Blocks))
 	active := make([]bool, len(fn.Blocks))

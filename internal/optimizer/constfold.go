@@ -31,17 +31,23 @@ var (
 	maxInt  = big.NewInt(maxNativeInt)
 )
 
-// foldConstants replaces pure operations over known constants with a CONST
+// foldConstants runs the folding pass with a fresh analysis cache.
+func foldConstants(p *ir.Program) (int, error) {
+	return foldConstantsWith(p, newProgramAnalysis())
+}
+
+// foldConstantsWith replaces pure operations over known constants with a CONST
 // instruction carrying the exact Python result. It walks functions in program
 // order and blocks/instructions in layout order, so the output is deterministic.
-func foldConstants(p *ir.Program) (int, error) {
+func foldConstantsWith(p *ir.Program, analysis *programAnalysis) (int, error) {
 	if p == nil {
 		return 0, errNilProgram
 	}
 	changes := 0
 	for _, fn := range p.Functions {
-		defs := definitions(fn)
-		unsafe := narrowingTable(fn)
+		defs := analysis.definitions(fn)
+		unsafe := analysis.narrowingTable(fn)
+		fnChanges := 0
 		for _, block := range fn.Blocks {
 			for _, instr := range block.Instructions {
 				lit, ok := foldInstruction(instr, defs)
@@ -52,9 +58,13 @@ func foldConstants(p *ir.Program) (int, error) {
 					continue
 				}
 				replaceWithConst(instr, lit)
-				changes++
+				fnChanges++
 			}
 		}
+		if fnChanges > 0 {
+			analysis.invalidate(fn)
+		}
+		changes += fnChanges
 	}
 	return changes, nil
 }
