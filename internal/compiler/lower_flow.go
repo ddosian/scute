@@ -109,6 +109,28 @@ func (l *lowerer) emitWithHandler(ctx *lowerContext, base []*ir.ExceptionRegion,
 	caught := l.emitResult(ctx, ir.OpCatch, n.Span(), ir.DynType)
 	excSlot := l.tempSlot(ctx.fn, ".with.exc", ir.DynType, n.Span())
 	l.storeLocal(ctx, excSlot, caught, n.Span())
+
+	// An exception raised by an exit hook replaces the in-flight exception.
+	// This implicit region removes the escape entry and the with handler's
+	// handled-state entry before re-raising, so an outer handler starts from the
+	// state that surrounded the statement.
+	escapeHandler := l.newBlock(ctx, "with.escape", n.Span())
+	escapeHandler.ExceptionRegions = append([]*ir.ExceptionRegion(nil), base...)
+	escapeRegion := &ir.ExceptionRegion{ID: l.nextRegion, Handler: escapeHandler, Span: n.Span()}
+	l.nextRegion++
+	ctx.fn.Regions = append(ctx.fn.Regions, escapeRegion)
+	escapeBlock := ctx.block
+	escapeRegions := ctx.regions
+	ctx.block = escapeHandler
+	ctx.regions = base
+	escaped := l.emitResult(ctx, ir.OpCatch, n.Span(), ir.DynType)
+	l.emit(ctx, ir.OpPopExcept, n.Span())
+	l.emit(ctx, ir.OpPopExcept, n.Span())
+	l.terminateRaise(ctx, escaped, nil, n.Span(), true)
+	ctx.block = escapeBlock
+	ctx.regions = escapeRegions
+
+	ctx.regions = append(append([]*ir.ExceptionRegion(nil), base...), escapeRegion)
 	for i := len(entered) - 1; i >= 0; i-- {
 		exc := l.emitResult(ctx, ir.OpLoadLocal, n.Span(), ir.DynType)
 		exc.Def.Slot = excSlot
@@ -135,6 +157,7 @@ func (l *lowerer) emitWithHandler(ctx *lowerContext, base []*ir.ExceptionRegion,
 	reraiseBlock := l.newBlock(ctx, "with.reraise", n.Span())
 	l.terminateBranch(ctx, suppress, suppressBlock, reraiseBlock, n.Span())
 	ctx.block = suppressBlock
+	l.emit(ctx, ir.OpPopExcept, n.Span())
 	l.terminateJump(ctx, after, n.Span())
 	ctx.block = reraiseBlock
 	l.terminateRaise(ctx, nil, nil, n.Span(), true)
@@ -235,34 +258,38 @@ func (l *lowerer) lowerTry(ctx *lowerContext, n *ast.Try) {
 			if handler.Name != "" {
 				l.storeByName(ctx, handler.Name, caught, handler.Span())
 			}
-			// `except E as name` unbinds name on every exit path. The clause
-			// body is protected by a small handler that deletes the name and
-			// re-raises; transfers (return/break/continue) delete it through
-			// the cleanup stack.
+			// `except E as name` unbinds name on every exit path, and handler
+			// bodies always leave the caught exception's handled-state entry:
+			// CATCH pushed it, so the normal path, transfers and the escape
+			// region each pop it exactly once.
 			cleanupLen := len(ctx.cleanups)
 			if handler.Name != "" {
-				bodyRegion := l.exceptNameRegion(ctx, handler.Name, handler.Span(), handlerRegions)
 				ctx.cleanups = append(ctx.cleanups, cleanup{
 					kind: cleanupExceptName,
 					name: handler.Name,
 					span: handler.Span(),
 				})
-				ctx.regions = append(append([]*ir.ExceptionRegion(nil), handlerRegions...), bodyRegion)
-				// matchBody was created before the region existed; update its
-				// protection so the first body statement is covered too.
-				matchBody.ExceptionRegions = append([]*ir.ExceptionRegion(nil), ctx.regions...)
 			}
+			ctx.cleanups = append(ctx.cleanups, cleanup{
+				kind: cleanupExceptState,
+				pops: 1,
+				span: handler.Span(),
+			})
+			bodyRegion := l.exceptEscapeRegion(ctx, handler.Name, 1, handler.Span(), handlerRegions)
+			ctx.regions = append(append([]*ir.ExceptionRegion(nil), handlerRegions...), bodyRegion)
+			// matchBody was created before the region existed; update its
+			// protection so the first body statement is covered too.
+			matchBody.ExceptionRegions = append([]*ir.ExceptionRegion(nil), ctx.regions...)
 			ctx.excepts = append(ctx.excepts, caught)
 			l.lowerStmts(ctx, handler.Body)
 			ctx.excepts = ctx.excepts[:len(ctx.excepts)-1]
-			if handler.Name != "" {
-				ctx.cleanups = ctx.cleanups[:cleanupLen]
-				ctx.regions = handlerRegions
-			}
+			ctx.cleanups = ctx.cleanups[:cleanupLen]
+			ctx.regions = handlerRegions
 			if ctx.block != nil {
 				if handler.Name != "" {
 					l.deleteByName(ctx, handler.Name, handler.Span())
 				}
+				l.emit(ctx, ir.OpPopExcept, handler.Span())
 				if finallyBlock != nil {
 					l.storeLocal(ctx, reasonSlot, l.intConst(ctx, 0, handler.Span()), handler.Span())
 					l.terminateJump(ctx, finallyBlock, handler.Span())
@@ -279,7 +306,10 @@ func (l *lowerer) lowerTry(ctx *lowerContext, n *ast.Try) {
 			l.storeLocal(ctx, reasonSlot, l.intConst(ctx, 1, n.Span()), n.Span())
 			l.terminateJump(ctx, finallyBlock, n.Span())
 		} else {
-			l.terminateRaise(ctx, nil, nil, n.Span(), true)
+			// No clause matched: restore the handled-exception state the CATCH
+			// pushed, then re-raise the caught exception explicitly.
+			l.emit(ctx, ir.OpPopExcept, n.Span())
+			l.terminateRaise(ctx, caught, nil, n.Span(), true)
 		}
 	}
 
@@ -292,7 +322,10 @@ func (l *lowerer) lowerTry(ctx *lowerContext, n *ast.Try) {
 		l.terminateJump(ctx, finallyBlock, n.Span())
 
 		ctx.cleanups = ctx.cleanups[:len(ctx.cleanups)-1]
+		finallyBlock.ExceptionRegions = append(finallyBlock.ExceptionRegions,
+			l.finallyEscapeRegion(ctx, n.Span(), savedRegions, reasonSlot))
 		ctx.block = finallyBlock
+		ctx.regions = finallyBlock.ExceptionRegions
 		l.lowerStmts(ctx, n.Finally)
 		if ctx.block != nil {
 			reasonInstr := l.emit(ctx, ir.OpLoadLocal, n.Span())
@@ -312,18 +345,20 @@ func (l *lowerer) lowerTry(ctx *lowerContext, n *ast.Try) {
 			exc := l.emit(ctx, ir.OpLoadLocal, n.Span())
 			exc.Slot = excSlot
 			value := l.resultFor(exc, ir.DynType)
+			l.emit(ctx, ir.OpPopExcept, n.Span())
 			l.terminateRaise(ctx, value, nil, n.Span(), false)
 		}
 	}
 	ctx.block = after
 }
 
-// exceptNameRegion builds the implicit handler that unbinds an `except ... as
-// name` target when the clause body raises. It catches the in-flight exception,
-// deletes the name and re-raises, so an outer handler observes the original
-// exception and the name is unbound afterwards.
-func (l *lowerer) exceptNameRegion(ctx *lowerContext, name string, span source.Range, outer []*ir.ExceptionRegion) *ir.ExceptionRegion {
-	handler := l.newBlock(ctx, "except.name.handler", span)
+// exceptEscapeRegion builds the implicit handler that runs when an except (or
+// except*) clause body leaves with a different exception. It unbinds an `as`
+// name, pops the handled-exception state the handler pushed (plus its own
+// escape entry) and re-raises the in-flight exception, so an outer handler sees
+// the original exception and the state is not left stale.
+func (l *lowerer) exceptEscapeRegion(ctx *lowerContext, name string, pushed int, span source.Range, outer []*ir.ExceptionRegion) *ir.ExceptionRegion {
+	handler := l.newBlock(ctx, "except.escape", span)
 	handler.ExceptionRegions = append([]*ir.ExceptionRegion(nil), outer...)
 	region := &ir.ExceptionRegion{ID: l.nextRegion, Handler: handler, Span: span}
 	l.nextRegion++
@@ -333,27 +368,91 @@ func (l *lowerer) exceptNameRegion(ctx *lowerContext, name string, span source.R
 	savedRegions := ctx.regions
 	ctx.block = handler
 	ctx.regions = handler.ExceptionRegions
-	l.emitResult(ctx, ir.OpCatch, span, ir.DynType)
-	l.deleteByName(ctx, name, span)
-	l.terminateRaise(ctx, nil, nil, span, true)
+	escaped := l.emitResult(ctx, ir.OpCatch, span, ir.DynType)
+	if name != "" {
+		l.deleteByName(ctx, name, span)
+	}
+	for i := 0; i < pushed+1; i++ {
+		l.emit(ctx, ir.OpPopExcept, span)
+	}
+	l.terminateRaise(ctx, escaped, nil, span, true)
+	ctx.block = savedBlock
+	ctx.regions = savedRegions
+	return region
+}
+
+// finallyEscapeRegion builds the implicit handler for an exception raised by
+// the finally suite itself. The suite is shared between normal and exceptional
+// entry, so it pops the handled-exception entry only when the reason slot says
+// the suite ran for an in-flight exception, and always removes its own escape
+// entry before re-raising.
+func (l *lowerer) finallyEscapeRegion(ctx *lowerContext, span source.Range, outer []*ir.ExceptionRegion, reasonSlot *ir.Slot) *ir.ExceptionRegion {
+	handler := l.newBlock(ctx, "finally.escape", span)
+	handler.ExceptionRegions = append([]*ir.ExceptionRegion(nil), outer...)
+	region := &ir.ExceptionRegion{ID: l.nextRegion, Handler: handler, Span: span}
+	l.nextRegion++
+	ctx.fn.Regions = append(ctx.fn.Regions, region)
+
+	savedBlock := ctx.block
+	savedRegions := ctx.regions
+	ctx.block = handler
+	ctx.regions = handler.ExceptionRegions
+	escaped := l.emitResult(ctx, ir.OpCatch, span, ir.DynType)
+	// CATCH pushed the escaping exception; remove that entry before deciding
+	// whether the suite also owns the in-flight exception's entry.
+	l.emit(ctx, ir.OpPopExcept, span)
+	reasonInstr := l.emit(ctx, ir.OpLoadLocal, span)
+	reasonInstr.Slot = reasonSlot
+	reason := l.resultFor(reasonInstr, reasonSlot.Type)
+	zero := l.intConst(ctx, 0, span)
+	cmp := l.emit(ctx, ir.OpCompare, span)
+	cmp.Args = []*ir.Value{reason, zero}
+	cmp.Int = int(ir.CompareEq)
+	normal := l.resultFor(cmp, ir.BoolType)
+	popBlock := l.newBlock(ctx, "finally.escape.pop", span)
+	doneBlock := l.newBlock(ctx, "finally.escape.done", span)
+	l.terminateBranch(ctx, normal, doneBlock, popBlock, span)
+	ctx.block = popBlock
+	l.emit(ctx, ir.OpPopExcept, span)
+	l.terminateJump(ctx, doneBlock, span)
+	ctx.block = doneBlock
+	l.terminateRaise(ctx, escaped, nil, span, true)
 	ctx.block = savedBlock
 	ctx.regions = savedRegions
 	return region
 }
 
 func (l *lowerer) lowerTryStarHandlers(ctx *lowerContext, n *ast.Try, caught *ir.Value, handlerBlock, after, finallyBlock *ir.Block, reasonSlot *ir.Slot) {
-	groupSlot := l.tempSlot(ctx.fn, ".try.group", ir.DynType, n.Span())
-	l.storeLocal(ctx, groupSlot, caught, n.Span())
-	current := handlerBlock
+	base := append([]*ir.ExceptionRegion(nil), ctx.regions...)
+	origSlot := l.tempSlot(ctx.fn, ".try.group", ir.DynType, n.Span())
+	l.storeLocal(ctx, origSlot, caught, n.Span())
+	restSlot := l.tempSlot(ctx.fn, ".try.rest", ir.DynType, n.Span())
+	l.storeLocal(ctx, restSlot, caught, n.Span())
+	// Each clause records the exception its body raised, or None. The final
+	// rest goes into the last slot, exactly the list CPython's except* bytecode
+	// builds before INTRINSIC_PREP_RERAISE_STAR.
+	clauseSlots := make([]*ir.Slot, 0, len(n.Handlers)+1)
 	for _, handler := range n.Handlers {
+		slot := l.tempSlot(ctx.fn, ".try.clause", ir.DynType, handler.Span())
+		l.storeLocal(ctx, slot, l.none(ctx, handler.Span()), handler.Span())
+		clauseSlots = append(clauseSlots, slot)
+	}
+	finalSlot := l.tempSlot(ctx.fn, ".try.rest.final", ir.DynType, n.Span())
+	l.storeLocal(ctx, finalSlot, l.none(ctx, n.Span()), n.Span())
+	clauseSlots = append(clauseSlots, finalSlot)
+
+	current := handlerBlock
+	for index, handler := range n.Handlers {
 		ctx.block = current
+		ctx.regions = base
 		group := l.emitResult(ctx, ir.OpLoadLocal, handler.Span(), ir.DynType)
-		group.Def.Slot = groupSlot
+		group.Def.Slot = restSlot
 		typeValue := l.lowerExpr(ctx, handler.Type)
+		wrapFlag := l.intConst(ctx, 1, handler.Span())
 		split := l.emitResults(ctx, ir.OpSplitExceptionGroup, handler.Span(), ir.DynType, ir.DynType)
-		split[0].Def.Args = []*ir.Value{group, typeValue}
+		split[0].Def.Args = []*ir.Value{group, typeValue, wrapFlag}
 		matched, rest := split[0], split[1]
-		l.storeLocal(ctx, groupSlot, rest, handler.Span())
+		l.storeLocal(ctx, restSlot, rest, handler.Span())
 
 		matchBody := l.newBlock(ctx, "except.body", handler.Span())
 		nextBlock := l.newBlock(ctx, "except.next", handler.Span())
@@ -362,35 +461,112 @@ func (l *lowerer) lowerTryStarHandlers(ctx *lowerContext, n *ast.Try, caught *ir
 		l.terminateBranch(ctx, truth, matchBody, nextBlock, handler.Span())
 
 		ctx.block = matchBody
+		// A clause body sees the matched part as the handled exception, like
+		// CHECK_EG_MATCH. The whole try already pushed the original caught
+		// value, so transfers inside the body unwind two entries.
+		push := l.emit(ctx, ir.OpPushExcept, handler.Span())
+		push.Args = []*ir.Value{matched}
 		if handler.Name != "" {
 			l.storeByName(ctx, handler.Name, matched, handler.Span())
 		}
+		cleanupLen := len(ctx.cleanups)
+		if handler.Name != "" {
+			ctx.cleanups = append(ctx.cleanups, cleanup{
+				kind: cleanupExceptName,
+				name: handler.Name,
+				span: handler.Span(),
+			})
+		}
+		ctx.cleanups = append(ctx.cleanups, cleanup{
+			kind: cleanupExceptState,
+			pops: 2,
+			span: handler.Span(),
+		})
+		bodyRegion := l.exceptClauseEscape(ctx, handler.Name, 1, clauseSlots[index], nextBlock, handler.Span(), base)
+		ctx.regions = append(append([]*ir.ExceptionRegion(nil), base...), bodyRegion)
+		matchBody.ExceptionRegions = append([]*ir.ExceptionRegion(nil), ctx.regions...)
 		l.lowerStmts(ctx, handler.Body)
+		ctx.cleanups = ctx.cleanups[:cleanupLen]
+		ctx.regions = base
 		if ctx.block != nil {
+			if handler.Name != "" {
+				l.deleteByName(ctx, handler.Name, handler.Span())
+			}
+			l.emit(ctx, ir.OpPopExcept, handler.Span())
 			l.terminateJump(ctx, nextBlock, handler.Span())
 		}
 		current = nextBlock
 	}
 
 	ctx.block = current
-	group := l.emitResult(ctx, ir.OpLoadLocal, n.Span(), ir.DynType)
-	group.Def.Slot = groupSlot
-	truth := l.emitResult(ctx, ir.OpTruth, n.Span(), ir.BoolType)
-	truth.Def.Args = []*ir.Value{group}
-	raiseBlock := l.newBlock(ctx, "except.group", n.Span())
+	ctx.regions = base
+	rest := l.emitResult(ctx, ir.OpLoadLocal, n.Span(), ir.DynType)
+	rest.Def.Slot = restSlot
+	l.storeLocal(ctx, finalSlot, rest, n.Span())
+
+	orig := l.emitResult(ctx, ir.OpLoadLocal, n.Span(), ir.DynType)
+	orig.Def.Slot = origSlot
+	args := []*ir.Value{orig}
+	for _, slot := range clauseSlots {
+		value := l.emitResult(ctx, ir.OpLoadLocal, n.Span(), ir.DynType)
+		value.Def.Slot = slot
+		args = append(args, value)
+	}
+	merge := l.emit(ctx, ir.OpMergeExceptionGroup, n.Span())
+	merge.Args = args
+	merged := l.resultFor(merge, ir.DynType)
+	l.emit(ctx, ir.OpPopExcept, n.Span())
+	none := l.none(ctx, n.Span())
+	cmp := l.emit(ctx, ir.OpCompare, n.Span())
+	cmp.Args = []*ir.Value{merged, none}
+	cmp.Int = int(ir.CompareIs)
+	noResidual := l.resultFor(cmp, ir.BoolType)
+
 	doneBlock := after
 	if finallyBlock != nil {
 		doneBlock = l.newBlock(ctx, "except.group.done", n.Span())
 	}
-	l.terminateBranch(ctx, truth, raiseBlock, doneBlock, n.Span())
+	raiseBlock := l.newBlock(ctx, "except.group", n.Span())
+	l.terminateBranch(ctx, noResidual, doneBlock, raiseBlock, n.Span())
 	ctx.block = raiseBlock
-	l.terminateRaise(ctx, group, nil, n.Span(), false)
+	residual := l.emit(ctx, ir.OpRaise, n.Span())
+	residual.Args = []*ir.Value{merged}
+	residual.NoChain = true
 	ctx.block = doneBlock
 	if finallyBlock != nil {
 		l.storeLocal(ctx, reasonSlot, l.intConst(ctx, 0, n.Span()), n.Span())
 		l.terminateJump(ctx, finallyBlock, n.Span())
 	}
 	ctx.block = after
+}
+
+// exceptClauseEscape builds the implicit handler for an except* clause body. It
+// records the exception the body raised as the clause's merge input, restores
+// the handled-exception state and continues with the next clause, matching
+// CPython's LIST_APPEND in the except* bytecode.
+func (l *lowerer) exceptClauseEscape(ctx *lowerContext, name string, pushed int, slot *ir.Slot, next *ir.Block, span source.Range, outer []*ir.ExceptionRegion) *ir.ExceptionRegion {
+	handler := l.newBlock(ctx, "except.clause.escape", span)
+	handler.ExceptionRegions = append([]*ir.ExceptionRegion(nil), outer...)
+	region := &ir.ExceptionRegion{ID: l.nextRegion, Handler: handler, Span: span}
+	l.nextRegion++
+	ctx.fn.Regions = append(ctx.fn.Regions, region)
+
+	savedBlock := ctx.block
+	savedRegions := ctx.regions
+	ctx.block = handler
+	ctx.regions = handler.ExceptionRegions
+	escaped := l.emitResult(ctx, ir.OpCatch, span, ir.DynType)
+	if name != "" {
+		l.deleteByName(ctx, name, span)
+	}
+	l.storeLocal(ctx, slot, escaped, span)
+	for i := 0; i < pushed+1; i++ {
+		l.emit(ctx, ir.OpPopExcept, span)
+	}
+	l.terminateJump(ctx, next, span)
+	ctx.block = savedBlock
+	ctx.regions = savedRegions
+	return region
 }
 
 func (l *lowerer) returnWithCleanup(ctx *lowerContext, value *ir.Value, span source.Range) {
@@ -451,6 +627,10 @@ func (l *lowerer) emitCleanups(ctx *lowerContext, cleanupLen int) bool {
 			l.lowerStmts(ctx, action.body)
 		case cleanupExceptName:
 			l.deleteByName(ctx, action.name, action.span)
+		case cleanupExceptState:
+			for i := 0; i < action.pops; i++ {
+				l.emit(ctx, ir.OpPopExcept, action.span)
+			}
 		}
 		ctx.regions = original
 		ctx.cleanups = saved

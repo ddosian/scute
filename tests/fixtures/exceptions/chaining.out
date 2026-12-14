@@ -1,0 +1,13 @@
+context ValueError inner
+cause None suppress False
+from none None True ValueError
+cause set True True
+callee context ValueError
+clean None
+finally context ValueError
+notes ['first note', 'second note']
+str noted
+repr ValueError('noted')
+missing missing
+non-str TypeError
+manual ['seed', 'grown']

@@ -138,6 +138,8 @@ func (e *emitter) containerHelpers(m containerMessages) {
 	e.emitOperatorSupport(m)
 	e.emitGeneratorSupport(m)
 	e.emitExceptionSupport(m)
+	e.emitExceptionStateSupport(m)
+	e.emitExceptionGroupSupport()
 	e.emitTracebackSupport()
 	e.emitErrorChannelSupport()
 	e.emitWithSupport(m)
@@ -167,8 +169,9 @@ func (e *emitter) emitContainerData() {
 	e.line("@.scute_notimplemented = internal global [1 x i64] [i64 %d], align 8", containerKindNotImplemented)
 	// Cooperative error channel (ADR-0012). Zero means no pending exception;
 	// any other value is a boxed exception instance (kind 18). The current slot
-	// keeps the exception being handled so a bare RERAISE can restore it after
-	// CATCH cleared the pending flag.
+	// holds the top of the handled-exception stack, so a bare RERAISE can
+	// restore it after CATCH cleared the pending flag; the stack itself lives
+	// in @.scute_except_stack (P7.17).
 	e.line("@.scute_pending_exception = internal global i64 0, align 8")
 	e.line("@.scute_current_exception = internal global i64 0, align 8")
 	e.line("@.scute_repr_buf = internal global [%d x i8] zeroinitializer, align 8", containerReprBytes)

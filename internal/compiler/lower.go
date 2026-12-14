@@ -80,6 +80,7 @@ const (
 	cleanupWith cleanupKind = iota
 	cleanupFinally
 	cleanupExceptName
+	cleanupExceptState
 )
 
 type cleanup struct {
@@ -89,6 +90,10 @@ type cleanup struct {
 	exit    *ir.Value
 	body    []ast.Stmt
 	span    source.Range
+	// pops is the number of handled-exception entries a cleanupExceptState
+	// action removes. CATCH/PUSH_EXCEPT push one entry each; a clause that
+	// nested another handler unwinds every entry it owns.
+	pops int
 	// regions are the exception regions that must not protect the cleanup
 	// itself. A with exit must not be caught by its own body handler, and a
 	// finally suite running for a return must not be caught by the try's

@@ -7,54 +7,61 @@ import (
 	"github.com/ddosian/scute/internal/ir"
 )
 
-// Exception values, exception classes and explicit raise (P7.12/P7.14/P7.16).
+// Exception values, exception classes and explicit raise (P7.12/P7.14/P7.16/P7.17).
 //
 // A built-in exception class is a real type object (kind 15) created lazily
 // through one interned accessor per name, so `ValueError` is a stable class
 // whose MRO is the built-in hierarchy followed by `object`. That is what lets
 // `class MyError(Exception)` build a normal type through the P7.08 MRO core,
 // and it is how except clauses, isinstance and issubclass share one matching
-// rule: walk the exception instance's class MRO.
+// rule: walk the exception instance's class MRO. BaseExceptionGroup and
+// ExceptionGroup are part of that table; ExceptionGroup declares the second
+// base Exception, so it matches `except Exception` while BaseExceptionGroup
+// does not.
 //
 // An exception instance is a boxed object (tag 0) with logical kind 18 and
-// seven words:
+// eleven words:
 //
-//	[kind = 18][role = 1][class][args][cause][traceback][dict]
-//
-// `class` is the interned built-in class or the user-defined subclass type,
-// `args` is the tagged tuple of constructor arguments, `cause` is None or the
-// explicit `raise ... from` exception, `traceback` is None until the value is
-// raised (P7.16; scute_frame_capture replaces it with the tuple of frame
-// records current at the raise site), and `dict` holds user attributes set by
-// an __init__ override or later assignment. The role word stays 1 so older
-// kind-based checks keep a single meaning; the class role disappeared when
-// classes became type objects.
+//	[kind=18][role=1][class][args][cause][traceback][dict]
+//	[context][suppress][notes][exceptions]
 //
 // `class` is the interned built-in class or the user-defined subclass type,
-// `args` is the tagged tuple of constructor arguments, `cause` is None or the
-// explicit `raise ... from` exception, and `dict` holds user attributes set by
-// an __init__ override or later assignment. The role word stays 1 so older
-// kind-based checks keep a single meaning; the class role disappeared when
-// classes became type objects.
+// `args` is the tuple of constructor arguments, `cause` is None or the explicit
+// `raise ... from` exception, `traceback` is None until the value is raised
+// (P7.16; scute_frame_capture replaces it with the tuple of frame records
+// current at the raise site), and `dict` holds user attributes set by an
+// __init__ override or later assignment. The role word stays 1 so older
+// kind-based checks keep a single meaning.
+//
+// The P7.17 words are the implicit __context__ (0 when unset, CPython's NULL),
+// the __suppress_context__ flag, the __notes__ list (None until add_note) and
+// the normalized child tuple of an exception group (None for every other
+// exception). Keeping one fixed layout lets the chaining, notes and group
+// helpers run without a per-class branch; the group details live in
+// exception_group_ir.go and the handled-exception stack in
+// exception_state_ir.go.
 //
 // `raise` resolves its operand through scute_exception_resolve, which accepts
 // an instance or an exception class (constructed with no arguments) and turns
 // any other value into a TypeError with CPython's message. The resolved
-// instance's explicit cause is stored only when a `from` clause is present, so
-// re-raising an exception preserves an existing __cause__ as CPython does. The
-// exception is then published on the cooperative channel: a protected block
-// branches to its handler, otherwise the function returns to its unwind edge
-// and main renders the uncaught report through scute_rt_uncaught. Raised
-// exceptions never go through scute_rt_error; that entry stays the internal
-// diagnostics path.
+// instance's explicit cause is stored only when a `from` clause is present, and
+// any `from` clause sets __suppress_context__. Raising while another exception
+// is handled records it in __context__ (exception_state_ir.go). The exception
+// is then published on the cooperative channel: a protected block branches to
+// its handler, otherwise the function returns to its unwind edge and main
+// renders the uncaught report through scute_rt_uncaught. Raised exceptions
+// never go through scute_rt_error; that entry stays the internal diagnostics
+// path.
 //
 // Direct construction of a built-in exception class uses scute_exception_new,
 // while scute_class_call routes every exception subclass through
 // scute_exception_construct, which pre-fills args from the constructor
 // arguments (as BaseException.__new__ does) and then runs the resolved
-// __init__. BaseException installs the built-in __init__ binder in its class
-// dictionary, so super().__init__(...), inherited construction and keyword
-// rejection all match CPython.
+// __init__. BaseExceptionGroup takes a validating path in
+// scute_exception_group_construct. BaseException installs the built-in
+// __init__ and add_note binders in its class dictionary, so
+// super().__init__(...), inherited construction, keyword rejection and notes
+// all match CPython.
 
 // builtinException describes one built-in exception class and its immediate
 // base. The table is immutable and iterated in source order only.
@@ -67,9 +74,15 @@ type builtinException struct {
 // order: an entry's base always appears before it. Adding a name here is the
 // only registration needed; the class accessor, the name lookup and the MRO
 // come from this table.
+//
+// ExceptionGroup is the one class with a second base: CPython defines
+// `class ExceptionGroup(BaseExceptionGroup, Exception)`, so an ExceptionGroup
+// matches `except Exception` and a BaseExceptionGroup does not.
 var builtinExceptions = [...]builtinException{
 	{"BaseException", ""},
 	{"Exception", "BaseException"},
+	{"BaseExceptionGroup", "BaseException"},
+	{"ExceptionGroup", "BaseExceptionGroup"},
 	{"ArithmeticError", "Exception"},
 	{"LookupError", "Exception"},
 	{"ValueError", "Exception"},
@@ -92,9 +105,31 @@ var builtinExceptions = [...]builtinException{
 	{"SystemExit", "BaseException"},
 }
 
+// exceptionExtraBases returns the bases a built-in exception class declares in
+// addition to its primary base. Only ExceptionGroup needs one today.
+func exceptionExtraBases(name string) []string {
+	if name == "ExceptionGroup" {
+		return []string{"Exception"}
+	}
+	return nil
+}
+
+// Exception instance layout. Words 0-6 are the P7.12/P7.14/P7.16 record; words
+// 7-10 are P7.17 state. Keeping one fixed layout for every built-in and
+// user-defined exception is what lets the attribute, chaining and group helpers
+// run without a per-class branch.
+const (
+	exceptionWordContext    = 7
+	exceptionWordSuppress   = 8
+	exceptionWordNotes      = 9
+	exceptionWordExceptions = 10
+	exceptionWords          = 11
+)
+
 const (
 	uncaughtReportHeader     = "Traceback (most recent call last):\n"
 	uncaughtCauseSeparator   = "\n\nThe above exception was the direct cause of the following exception:\n\n"
+	uncaughtContextSep       = "\n\nDuring handling of the above exception, another exception occurred:\n\n"
 	raiseTypeMessage         = "exceptions must derive from BaseException"
 	raiseCauseMessage        = "exception causes must derive from BaseException"
 	noActiveExceptionMessage = "RuntimeError: No active exception to reraise"
@@ -139,6 +174,11 @@ func (e *emitter) exceptionClassValue(name string) string {
 // exceptionConstruct lowers a direct built-in exception constructor call such
 // as ValueError("msg"). Keyword arguments are rejected explicitly; CPython's
 // BaseException constructor takes positional arguments only.
+//
+// The two group classes are constructed through scute_exception_construct
+// because BaseExceptionGroup validates its arguments (message type, non-empty
+// sequence of exceptions, BaseException nesting) and stores the normalized
+// child tuple; building them with scute_exception_new would skip both.
 func (e *emitter) exceptionConstruct(instr *ir.Instruction, name string) error {
 	if err := e.checkPositional(name, instr); err != nil {
 		return err
@@ -151,9 +191,26 @@ func (e *emitter) exceptionConstruct(instr *ir.Instruction, name string) error {
 		}
 		values = append(values, value)
 	}
+	class := e.exceptionClassValue(name)
+	if name == "BaseExceptionGroup" || name == "ExceptionGroup" {
+		args := "null"
+		if len(values) > 0 {
+			array := e.temp()
+			e.line("  %s = alloca i64, i32 %d", array, len(values))
+			for index, value := range values {
+				slot := e.temp()
+				e.line("  %s = getelementptr i64, ptr %s, i32 %d", slot, array, index)
+				e.line("  store i64 %s, ptr %s", value, slot)
+			}
+			args = array
+		}
+		e.assign(instr, fmt.Sprintf("call i64 @scute_exception_construct(i64 %s, i32 %d, ptr %s, i64 0)",
+			class, len(values), args))
+		return nil
+	}
 	args := e.exceptionArgs(values)
 	e.assign(instr, fmt.Sprintf("call i64 @scute_exception_new(i64 %s, i64 %s, i64 %d)",
-		e.exceptionClassValue(name), args, tagNone))
+		class, args, tagNone))
 	return nil
 }
 
@@ -231,11 +288,17 @@ func (e *emitter) raise(block *ir.Block, instr *ir.Instruction) error {
 	finalTarget := e.temp()
 	e.line("  %s = load i64, ptr %s", finalTarget, targetSlot)
 	// Only an explicit `raise ... from` touches __cause__; re-raising an
-	// exception object preserves the cause it already carries.
+	// exception object preserves the cause it already carries. An explicit
+	// clause -- including `from None` -- also suppresses context display, as
+	// PyException_SetCause does.
 	if len(instr.Args) > 1 && instr.Args[1] != nil {
 		finalCause := e.temp()
 		e.line("  %s = load i64, ptr %s", finalCause, causeSlot)
 		e.line("  call void @scute_exception_set_cause(i64 %s, i64 %s)", finalTarget, finalCause)
+		e.line("  call void @scute_exception_set_suppress(i64 %s, i64 1)", finalTarget)
+	}
+	if !instr.NoChain {
+		e.line("  call void @scute_exception_chain(i64 %s)", finalTarget)
 	}
 	e.line("  call void @scute_frame_capture(i64 %s)", finalTarget)
 	if e.genSpill {
@@ -251,15 +314,34 @@ func (e *emitter) raise(block *ir.Block, instr *ir.Instruction) error {
 }
 
 // catch lowers OpCatch, the first instruction of an exception handler: it
-// takes the pending exception, clears the flag and records the current
-// exception for a bare RERAISE.
+// takes the pending exception, clears the flag and makes it the currently
+// handled exception. The handled-exception stack keeps the previous value so
+// POP_EXCEPT can restore it when the handler ends.
 func (e *emitter) catch(instr *ir.Instruction) error {
 	value := e.temp()
 	e.line("  %s = load i64, ptr @.scute_pending_exception", value)
 	e.line("  store i64 0, ptr @.scute_pending_exception")
-	e.line("  store i64 %s, ptr @.scute_current_exception", value)
+	e.line("  call void @scute_except_push(i64 %s)", value)
 	e.assign(instr, "i64 "+value)
 	return nil
+}
+
+// pushExcept lowers OpPushExcept: it makes the operand the currently handled
+// exception without touching the pending slot. The except* lowering uses it so
+// a clause body sees the matched subgroup, exactly as CHECK_EG_MATCH does.
+func (e *emitter) pushExcept(instr *ir.Instruction) error {
+	value, err := e.arg(instr, 0)
+	if err != nil {
+		return err
+	}
+	e.line("  call void @scute_except_push(i64 %s)", value)
+	return nil
+}
+
+// popExcept lowers OpPopExcept: it restores the handled exception saved by the
+// matching CATCH or PUSH_EXCEPT.
+func (e *emitter) popExcept() {
+	e.line("  call void @scute_except_pop()")
 }
 
 // matchException lowers the MATCH_EXCEPTION terminator. Matching walks the
@@ -366,6 +448,13 @@ func (e *emitter) emitExceptionRendering() {
 ; single argument is rendered with repr, matching CPython.
 define internal i64 @scute_exception_text_into(i64 %exc, ptr %buf, i64 %pos) {
 entry:
+  %isgroup = call i64 @scute_exception_is_group(i64 %exc)
+  %isgroupb = icmp ne i64 %isgroup, 0
+  br i1 %isgroupb, label %group, label %plain
+group:
+  %gpos = call i64 @scute_exception_group_text_into(i64 %exc, ptr %buf, i64 %pos)
+  ret i64 %gpos
+plain:
   %addr = and i64 %exc, -8
   %ptr = inttoptr i64 %addr to ptr
   %argsp = getelementptr i64, ptr %ptr, i64 3
@@ -417,9 +506,9 @@ withtext:
 
 ; scute_traceback_chunk renders one exception's part of the report: the
 ; traceback header and frames when the exception carries a traceback, then its
-; "Name: message" line. An exception with no recorded frames (an explicitly
-; constructed cause that was never raised) prints only its line, as CPython
-; does.
+; "Name: message" line and the __notes__ lines. An exception with no recorded
+; frames (an explicitly constructed cause that was never raised) prints only
+; its line, as CPython does.
 define internal i64 @scute_traceback_chunk(i64 %exc, i64 %header) {
 entry:
   %frames = call i64 @scute_traceback_frames(i64 %exc)
@@ -427,39 +516,73 @@ entry:
   %empty = or i64 %emptyptr, 4
   %hasframes = icmp ne i64 %frames, %empty
   %line = call i64 @scute_exception_line_value(i64 %exc)
+  %notes = call i64 @scute_exception_notes_text(i64 %exc)
+  %withnotes = call i64 @scute_str_concat(i64 %line, i64 %notes)
   br i1 %hasframes, label %framed, label %plain
 framed:
   %withheader = call i64 @scute_str_concat(i64 %header, i64 %frames)
-  %full = call i64 @scute_str_concat(i64 %withheader, i64 %line)
+  %full = call i64 @scute_str_concat(i64 %withheader, i64 %withnotes)
   ret i64 %full
 plain:
-  ret i64 %line
+  ret i64 %withnotes
 }
 
-; scute_uncaught_report renders the uncaught report. Explicit causes are
-; printed first with CPython's chaining sentence. Implicit context and notes are
-; P7.17.
-define internal i64 @scute_uncaught_report(i64 %exc, ptr %header, ptr %separator) {
+; scute_exception_chain_report renders an exception and the chain that led to
+; it. An explicit cause prints with CPython's "direct cause" sentence; otherwise
+; an unsuppressed __context__ prints with the "during handling" sentence. The
+; depth bound stops a context cycle from recursing forever.
+define internal i64 @scute_exception_chain_report(i64 %exc, i64 %header, i64 %causesep, i64 %contextsep, i64 %depth) {
+entry:
+  %deep = icmp sge i64 %depth, 100
+  br i1 %deep, label %plain, label %checkcause
+checkcause:
+  %addr = and i64 %exc, -8
+  %ptr = inttoptr i64 %addr to ptr
+  %causep = getelementptr i64, ptr %ptr, i64 4
+  %cause = load i64, ptr %causep
+  %hascause = icmp ne i64 %cause, 3
+  br i1 %hascause, label %causepath, label %checkcontext
+causepath:
+  %nextdepth = add i64 %depth, 1
+  %prefix = call i64 @scute_exception_chain_report(i64 %cause, i64 %header, i64 %causesep, i64 %contextsep, i64 %nextdepth)
+  %joined = call i64 @scute_str_concat(i64 %prefix, i64 %causesep)
+  %chunk = call i64 @scute_traceback_chunk(i64 %exc, i64 %header)
+  %full = call i64 @scute_str_concat(i64 %joined, i64 %chunk)
+  ret i64 %full
+checkcontext:
+  %contextp = getelementptr i64, ptr %ptr, i64 7
+  %context = load i64, ptr %contextp
+  %hascontext = icmp ne i64 %context, 0
+  %suppressp = getelementptr i64, ptr %ptr, i64 8
+  %suppress = load i64, ptr %suppressp
+  %suppressed = icmp ne i64 %suppress, 0
+  %showcontext = and i1 %hascontext, %suppressed
+  %visible = xor i1 %showcontext, true
+  %usecontext = and i1 %hascontext, %visible
+  br i1 %usecontext, label %contextpath, label %plain
+contextpath:
+  %nextdepth2 = add i64 %depth, 1
+  %prefix2 = call i64 @scute_exception_chain_report(i64 %context, i64 %header, i64 %causesep, i64 %contextsep, i64 %nextdepth2)
+  %joined2 = call i64 @scute_str_concat(i64 %prefix2, i64 %contextsep)
+  %chunk2 = call i64 @scute_traceback_chunk(i64 %exc, i64 %header)
+  %full2 = call i64 @scute_str_concat(i64 %joined2, i64 %chunk2)
+  ret i64 %full2
+plain:
+  %base = call i64 @scute_traceback_chunk(i64 %exc, i64 %header)
+  ret i64 %base
+}
+
+; scute_uncaught_report renders the full uncaught report for exc.
+define internal i64 @scute_uncaught_report(i64 %exc, ptr %header, ptr %causesep, ptr %contextsep) {
 entry:
   %headerp = ptrtoint ptr %header to i64
   %headerv = or i64 %headerp, 4
-  %causeaddr = and i64 %exc, -8
-  %excptr = inttoptr i64 %causeaddr to ptr
-  %causep2 = getelementptr i64, ptr %excptr, i64 4
-  %cause = load i64, ptr %causep2
-  %isnone = icmp eq i64 %cause, 3
-  br i1 %isnone, label %done, label %chained
-chained:
-  %causereport = call i64 @scute_traceback_chunk(i64 %cause, i64 %headerv)
-  %sepp = ptrtoint ptr %separator to i64
-  %sep = or i64 %sepp, 4
-  %joined = call i64 @scute_str_concat(i64 %causereport, i64 %sep)
-  %chunk = call i64 @scute_traceback_chunk(i64 %exc, i64 %headerv)
-  %full = call i64 @scute_str_concat(i64 %joined, i64 %chunk)
-  ret i64 %full
-done:
-  %base = call i64 @scute_traceback_chunk(i64 %exc, i64 %headerv)
-  ret i64 %base
+  %causep = ptrtoint ptr %causesep to i64
+  %causev = or i64 %causep, 4
+  %contextp = ptrtoint ptr %contextsep to i64
+  %contextv = or i64 %contextp, 4
+  %report = call i64 @scute_exception_chain_report(i64 %exc, i64 %headerv, i64 %causev, i64 %contextv, i64 0)
+  ret i64 %report
 }
 
 ; scute_exception_repr_into renders repr(instance): Name(repr(args)...).

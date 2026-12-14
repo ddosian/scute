@@ -135,6 +135,9 @@ func TestAnalyzeInvalidPrograms(t *testing.T) {
 		{"delete_debug", "del __debug__\n", semantic.CodeCannotAssignDebug},
 		{"parameter_debug", "def f(__debug__):\n    pass\n", semantic.CodeCannotAssignDebug},
 		{"pattern_debug", "match x:\n    case __debug__:\n        pass\n", semantic.CodeCannotAssignDebug},
+		{"return_in_except_star", "def f():\n    try:\n        raise ExceptionGroup('g', [ValueError()])\n    except* ValueError:\n        return 1\n", semantic.CodeControlFlowInExceptStar},
+		{"break_in_except_star", "while True:\n    try:\n        raise ExceptionGroup('g', [ValueError()])\n    except* ValueError:\n        break\n", semantic.CodeControlFlowInExceptStar},
+		{"continue_in_except_star", "while True:\n    try:\n        raise ExceptionGroup('g', [ValueError()])\n    except* ValueError:\n        continue\n", semantic.CodeControlFlowInExceptStar},
 	}
 
 	for _, tt := range tests {

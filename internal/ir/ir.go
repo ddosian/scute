@@ -408,6 +408,12 @@ type Instruction struct {
 	KwDefaults  []*Value
 	Annotations []*Value
 
+	// NoChain suppresses implicit exception chaining for an OpRaise. The
+	// except* residual machinery raises derived groups that already carry the
+	// handled-exception metadata; CPython's RERAISE does not record new
+	// context for them, so neither does Scute.
+	NoChain bool
+
 	Async bool
 }
 

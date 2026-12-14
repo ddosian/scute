@@ -48,6 +48,7 @@ const (
 	CodeAnnotationNamedExpr       diagnostics.Code = "SEM036"
 	CodeNonlocalTypeParam         diagnostics.Code = "SEM037"
 	CodeCannotAssignDebug         diagnostics.Code = "SEM038"
+	CodeControlFlowInExceptStar   diagnostics.Code = "SEM039"
 )
 
 // errorf records an error diagnostic for r.

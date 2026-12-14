@@ -23,10 +23,12 @@ import (
 
 func (e *emitter) emitExceptionConstruction(m containerMessages) {
 	text := `; scute_exception_new allocates an exception instance with an empty
-; attribute dictionary. args and class are stored verbatim.
+; attribute dictionary. args and class are stored verbatim. The last four words
+; are the P7.17 state: implicit __context__, __suppress_context__, __notes__ and
+; the normalized exception-group children (None for a non-group instance).
 define internal i64 @scute_exception_new(i64 %class, i64 %args, i64 %cause) {
 entry:
-  %ptr = call ptr @scute_alloc_words(i64 7)
+  %ptr = call ptr @scute_alloc_words(i64 @@WORDS@@)
   store i64 @@KIND@@, ptr %ptr
   %rolep = getelementptr i64, ptr %ptr, i64 1
   store i64 1, ptr %rolep
@@ -41,6 +43,14 @@ entry:
   %dict = call i64 @scute_dict_new(i64 0)
   %dictp = getelementptr i64, ptr %ptr, i64 6
   store i64 %dict, ptr %dictp
+  %contextp = getelementptr i64, ptr %ptr, i64 @@CONTEXT@@
+  store i64 0, ptr %contextp
+  %suppressp = getelementptr i64, ptr %ptr, i64 @@SUPPRESS@@
+  store i64 0, ptr %suppressp
+  %notesp = getelementptr i64, ptr %ptr, i64 @@NOTES@@
+  store i64 3, ptr %notesp
+  %exceptionp = getelementptr i64, ptr %ptr, i64 @@EXCEPTIONS@@
+  store i64 3, ptr %exceptionp
   %addr = ptrtoint ptr %ptr to i64
   ret i64 %addr
 }
@@ -134,15 +144,23 @@ ok:
 
 ; scute_exception_construct builds an exception subclass instance the way a
 ; class call does: the positional arguments become args before __init__ runs,
-; exactly like BaseException.__new__. The resolved __init__ is invoked when it
-; is a function value; otherwise the instance is complete.
+; exactly like BaseException.__new__. Exception groups take their own path,
+; because BaseExceptionGroup validates its arguments in __new__. Every other
+; class follows BaseException.__new__ + __init__.
 define internal i64 @scute_exception_construct(i64 %class, i32 %argc, ptr %argv, i64 %kwdict) {
 entry:
+  %isgroup = call i64 @scute_exception_is_group_class(i64 %class)
+  %groupb = icmp ne i64 %isgroup, 0
+  br i1 %groupb, label %group_path, label %plain_path
+group_path:
+  %groupinst = call i64 @scute_exception_group_construct(i64 %class, i32 %argc, ptr %argv, i64 %kwdict)
+  ret i64 %groupinst
+plain_path:
   %count = sext i32 %argc to i64
   %args = call i64 @scute_tuple_new(i64 %count)
   br label %copy_args
 copy_args:
-  %i = phi i64 [ 0, %entry ], [ %next, %copy_body ]
+  %i = phi i64 [ 0, %plain_path ], [ %next, %copy_body ]
   %copydone = icmp sge i64 %i, %count
   br i1 %copydone, label %args_built, label %copy_body
 copy_body:
@@ -153,6 +171,16 @@ copy_body:
   br label %copy_args
 args_built:
   %inst = call i64 @scute_exception_new(i64 %class, i64 %args, i64 3)
+  %ignored = call i64 @scute_exception_call_init(i64 %inst, i64 %class, i32 %argc, ptr %argv, i64 %kwdict)
+  ret i64 %inst
+}
+
+; scute_exception_call_init runs the class's resolved __init__ on an already
+; allocated instance with the original constructor arguments. A missing or
+; non-function __init__ leaves the instance complete.
+define internal i64 @scute_exception_call_init(i64 %inst, i64 %class, i32 %argc, ptr %argv, i64 %kwdict) {
+entry:
+  %count = sext i32 %argc to i64
   %initptr = ptrtoint ptr @@INITNAME@@ to i64
   %initkey = or i64 %initptr, 4
   %pair = call { i64, i64 } @scute_type_lookup_optional(i64 %class, i64 %initkey)
@@ -355,6 +383,11 @@ no:
 		"@@KIND@@", fmt.Sprintf("%d", containerKindException),
 		"@@KIND_TYPE@@", fmt.Sprintf("%d", containerKindType),
 		"@@KIND_FUNC@@", fmt.Sprintf("%d", containerKindFunc),
+		"@@WORDS@@", fmt.Sprintf("%d", exceptionWords),
+		"@@CONTEXT@@", fmt.Sprintf("%d", exceptionWordContext),
+		"@@SUPPRESS@@", fmt.Sprintf("%d", exceptionWordSuppress),
+		"@@NOTES@@", fmt.Sprintf("%d", exceptionWordNotes),
+		"@@EXCEPTIONS@@", fmt.Sprintf("%d", exceptionWordExceptions),
 		"@@INITNAME@@", e.str("__init__"),
 		"@@NOKWPREFIX@@", e.str("TypeError: "),
 		"@@NOKWSUFFIX@@", e.str("() takes no keyword arguments"),
@@ -381,8 +414,9 @@ func (e *emitter) emitExceptionClassAccessors() {
 		e.line("create:")
 		className := e.taggedString(entry.name)
 		moduleName := e.taggedString("builtins")
+		extra := exceptionExtraBases(entry.name)
 		bases := e.temp()
-		e.line("  %s = call i64 @scute_list_new(i64 1)", bases)
+		e.line("  %s = call i64 @scute_list_new(i64 %d)", bases, 1+len(extra))
 		base := e.temp()
 		if entry.base == "" {
 			e.line("  %s = call i64 @scute_object_type()", base)
@@ -390,6 +424,11 @@ func (e *emitter) emitExceptionClassAccessors() {
 			e.line("  %s = call i64 @%s()", base, exceptionClassAccessor(entry.base))
 		}
 		e.line("  call void @scute_list_init(i64 %s, i64 0, i64 %s)", bases, base)
+		for index, name := range extra {
+			extraBase := e.temp()
+			e.line("  %s = call i64 @%s()", extraBase, exceptionClassAccessor(name))
+			e.line("  call void @scute_list_init(i64 %s, i64 %d, i64 %s)", bases, index+1, extraBase)
+		}
 		dict := e.temp()
 		e.line("  %s = call i64 @scute_dict_new(i64 0)", dict)
 		for _, key := range []struct {
@@ -406,14 +445,24 @@ func (e *emitter) emitExceptionClassAccessors() {
 			dict = next
 		}
 		if entry.name == "BaseException" {
-			initKeyValue := e.taggedString("__init__")
-			initCode := e.temp()
-			e.line("  %s = ptrtoint ptr @scute_exception_init_binder to i64", initCode)
-			initFn := e.temp()
-			e.line("  %s = call i64 @scute_function_new(i64 %s, i64 0, i64 1, i64 0, i64 0)", initFn, initCode)
-			next := e.temp()
-			e.line("  %s = call i64 @scute_dict_put(i64 %s, i64 %s, i64 %s)", next, dict, initKeyValue, initFn)
-			dict = next
+			for _, method := range []struct {
+				name  string
+				code  string
+				arity int
+			}{
+				{"__init__", "@scute_exception_init_binder", 0},
+				{"add_note", "@scute_exception_add_note", 1},
+			} {
+				methodKey := e.taggedString(method.name)
+				methodCode := e.temp()
+				e.line("  %s = ptrtoint ptr %s to i64", methodCode, method.code)
+				methodFn := e.temp()
+				e.line("  %s = call i64 @scute_function_new(i64 %s, i64 %d, i64 1, i64 0, i64 %d)",
+					methodFn, methodCode, method.arity, method.arity)
+				next := e.temp()
+				e.line("  %s = call i64 @scute_dict_put(i64 %s, i64 %s, i64 %s)", next, dict, methodKey, methodFn)
+				dict = next
+			}
 		}
 		meta := e.temp()
 		e.line("  %s = call i64 @scute_type_type_value()", meta)

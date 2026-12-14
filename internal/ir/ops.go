@@ -70,7 +70,10 @@ const (
 	OpRaise
 	OpReraise
 	OpCatch
+	OpPushExcept
+	OpPopExcept
 	OpSplitExceptionGroup
+	OpMergeExceptionGroup
 	OpMatchException
 	OpMatchPattern
 	OpWithEnter
@@ -142,7 +145,10 @@ var opNames = [...]string{
 	OpRaise:               "RAISE",
 	OpReraise:             "RERAISE",
 	OpCatch:               "CATCH",
+	OpPushExcept:          "PUSH_EXCEPT",
+	OpPopExcept:           "POP_EXCEPT",
 	OpSplitExceptionGroup: "SPLIT_EXCEPTION_GROUP",
+	OpMergeExceptionGroup: "MERGE_EXCEPTION_GROUP",
 	OpMatchException:      "MATCH_EXCEPTION",
 	OpMatchPattern:        "MATCH_PATTERN",
 	OpWithEnter:           "WITH_ENTER",

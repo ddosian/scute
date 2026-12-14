@@ -200,6 +200,14 @@ func (d *dumper) instructionBody(instr *Instruction) string {
 		return fmt.Sprintf("%s %s", op, valueList(instr.Args))
 	case OpCatch:
 		return op
+	case OpPushExcept:
+		return fmt.Sprintf("%s %s", op, valueList(instr.Args))
+	case OpPopExcept:
+		return op
+	case OpSplitExceptionGroup:
+		return fmt.Sprintf("%s %s", op, valueList(instr.Args))
+	case OpMergeExceptionGroup:
+		return fmt.Sprintf("%s %s", op, valueList(instr.Args))
 	case OpMatchException:
 		return fmt.Sprintf("%s %s -> %s", op, valueList(instr.Args), blockList(instr.Blocks))
 	case OpMatchPattern:

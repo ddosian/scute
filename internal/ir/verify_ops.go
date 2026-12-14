@@ -474,11 +474,26 @@ func verifyInstruction(fn *Function, program *Program, functions map[*Function]b
 		if err := requireResults(1); err != nil {
 			return err
 		}
+	case OpPushExcept:
+		if err := requireArgs(1); err != nil {
+			return err
+		}
+	case OpPopExcept:
+		if len(instr.Args) != 0 || len(instr.Results) != 0 {
+			return bad("pop-except takes no operands or results")
+		}
 	case OpSplitExceptionGroup:
-		if err := requireArgs(2); err != nil {
+		if err := requireArgs(3); err != nil {
 			return err
 		}
 		if err := requireResults(2); err != nil {
+			return err
+		}
+	case OpMergeExceptionGroup:
+		if len(instr.Args) < 2 {
+			return bad("merge-exception-group needs the caught exception and at least one clause result")
+		}
+		if err := requireResults(1); err != nil {
 			return err
 		}
 	case OpMatchException:

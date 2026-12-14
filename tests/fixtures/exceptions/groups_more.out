@@ -1,0 +1,20 @@
+True True
+True ExceptionGroup
+g 2 tuple
+g (2 sub-exceptions)
+ExceptionGroup('g', [ValueError('a'), TypeError('b')])
+BaseExceptionGroup base (2 sub-exceptions) False False
+ExceptionGroup
+False
+empty second argument (exceptions) must be a non-empty sequence
+item Item 0 of second argument (exceptions) is not an exception
+nest Cannot nest BaseExceptions in an ExceptionGroup
+message BaseExceptionGroup.__new__() argument 1 must be str, not int
+nested match outer (1 sub-exception)
+nested rest outer (1 sub-exception)
+tuple match g (2 sub-exceptions)
+tuple rest 1 TypeError
+bare reraise 2 g (2 sub-exceptions)
+base value b (1 sub-exception)
+base exit b (1 sub-exception)
+group target catching ExceptionGroup with except* is not allowed. Use except instead.

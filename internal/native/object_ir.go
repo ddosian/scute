@@ -340,11 +340,69 @@ exc_cause_ok:
   ret i64 %%exc_cause
 exc_class_check:
   %%isexcclass = icmp eq i64 %%key, %%classkey
-  br i1 %%isexcclass, label %%exc_class_ok, label %%exc_dict_check
+  br i1 %%isexcclass, label %%exc_class_ok, label %%exc_context_check
 exc_class_ok:
   %%excclassp = getelementptr i64, ptr %%ptr, i64 2
   %%excclass = load i64, ptr %%excclassp
   ret i64 %%excclass
+exc_context_check:
+  %%ctxptr = ptrtoint ptr %s to i64
+  %%ctxkey = or i64 %%ctxptr, %d
+  %%isctx = icmp eq i64 %%key, %%ctxkey
+  br i1 %%isctx, label %%exc_context_ok, label %%exc_suppress_check
+exc_context_ok:
+  %%excctxp = getelementptr i64, ptr %%ptr, i64 7
+  %%excctx = load i64, ptr %%excctxp
+  %%ctxnone = icmp eq i64 %%excctx, 0
+  %%ctxvalue = select i1 %%ctxnone, i64 3, i64 %%excctx
+  ret i64 %%ctxvalue
+exc_suppress_check:
+  %%suppptr = ptrtoint ptr %s to i64
+  %%suppkey = or i64 %%suppptr, %d
+  %%issupp = icmp eq i64 %%key, %%suppkey
+  br i1 %%issupp, label %%exc_suppress_ok, label %%exc_notes_check
+exc_suppress_ok:
+  %%excsuppp = getelementptr i64, ptr %%ptr, i64 8
+  %%excsupp = load i64, ptr %%excsuppp
+  %%supptrue = icmp ne i64 %%excsupp, 0
+  %%suppvalue = select i1 %%supptrue, i64 %d, i64 %d
+  ret i64 %%suppvalue
+exc_notes_check:
+  %%noteskeyptr = ptrtoint ptr %s to i64
+  %%noteskey = or i64 %%noteskeyptr, %d
+  %%isnotes = icmp eq i64 %%key, %%noteskey
+  br i1 %%isnotes, label %%exc_notes_ok, label %%exc_message_check
+exc_notes_ok:
+  %%excnotesp = getelementptr i64, ptr %%ptr, i64 9
+  %%excnotes = load i64, ptr %%excnotesp
+  %%notesnone = icmp eq i64 %%excnotes, 3
+  br i1 %%notesnone, label %%exc_fallback, label %%exc_notes_value
+exc_notes_value:
+  ret i64 %%excnotes
+exc_message_check:
+  %%msgkeyptr = ptrtoint ptr %s to i64
+  %%msgkey = or i64 %%msgkeyptr, %d
+  %%ismsg = icmp eq i64 %%key, %%msgkey
+  br i1 %%ismsg, label %%exc_message_ok, label %%exc_exceptions_check
+exc_message_ok:
+  %%ismsggroup = call i64 @scute_exception_is_group(i64 %%obj)
+  %%ismsgg = icmp ne i64 %%ismsggroup, 0
+  br i1 %%ismsgg, label %%exc_message_group, label %%exc_fallback
+exc_message_group:
+  %%excmsgg = call i64 @scute_exception_group_message(i64 %%obj)
+  ret i64 %%excmsgg
+exc_exceptions_check:
+  %%excskeyptr = ptrtoint ptr %s to i64
+  %%excskey = or i64 %%excskeyptr, %d
+  %%isexcs = icmp eq i64 %%key, %%excskey
+  br i1 %%isexcs, label %%exc_exceptions_ok, label %%exc_dict_check
+exc_exceptions_ok:
+  %%isexcsgroup = call i64 @scute_exception_is_group(i64 %%obj)
+  %%isexcsg = icmp ne i64 %%isexcsgroup, 0
+  br i1 %%isexcsg, label %%exc_exceptions_group, label %%exc_fallback
+exc_exceptions_group:
+  %%excexcsp = call i64 @scute_exception_group_children(i64 %%obj)
+  ret i64 %%excexcsp
 exc_dict_check:
   %%isexcdict = icmp eq i64 %%key, %%dictkey
   br i1 %%isexcdict, label %%exc_dict_ok, label %%exc_fallback
@@ -525,6 +583,12 @@ bad:
 		containerKindException, containerKindModule,
 		e.str(exceptionArgsName), tagStr,
 		e.str("__cause__"), tagStr,
+		e.str("__context__"), tagStr,
+		e.str("__suppress_context__"), tagStr,
+		(1<<3)|tagBool, tagBool,
+		e.str("__notes__"), tagStr,
+		e.str("message"), tagStr,
+		e.str("exceptions"), tagStr,
 		containerKindProperty, containerKindSuper,
 		e.str("__mro__"), tagStr,
 		tagNone, m.attrMissing,
@@ -544,6 +608,16 @@ entry:
   %%excargskey = or i64 %%execargsptr, %d
   %%exccauseptr = ptrtoint ptr %s to i64
   %%exccausekey = or i64 %%exccauseptr, %d
+  %%excctxptr = ptrtoint ptr %s to i64
+  %%excctxkey = or i64 %%excctxptr, %d
+  %%excsuppptr = ptrtoint ptr %s to i64
+  %%excsuppkey = or i64 %%excsuppptr, %d
+  %%excnotesptr = ptrtoint ptr %s to i64
+  %%excnoteskey = or i64 %%excnotesptr, %d
+  %%excmsgptr = ptrtoint ptr %s to i64
+  %%excmsgkey = or i64 %%excmsgptr, %d
+  %%excexcskeyptr = ptrtoint ptr %s to i64
+  %%excexcskey = or i64 %%excexcskeyptr, %d
   %%tag = and i64 %%obj, 7
   %%isobj = icmp eq i64 %%tag, 0
   br i1 %%isobj, label %%object, label %%bad
@@ -641,10 +715,53 @@ exc_store_args:
   ret void
 exc_check_cause:
   %%eiscause = icmp eq i64 %%key, %%exccausekey
-  br i1 %%eiscause, label %%exc_store_cause, label %%exc_check_dict
+  br i1 %%eiscause, label %%exc_store_cause, label %%exc_check_context
 exc_store_cause:
   %%exccauseaddr = getelementptr i64, ptr %%ptr, i64 4
   store i64 %%value, ptr %%exccauseaddr
+  ; Setting __cause__ also sets __suppress_context__, like
+  ; PyException_SetCause, including when the new cause is None.
+  %%excsuppaddr = getelementptr i64, ptr %%ptr, i64 8
+  store i64 1, ptr %%excsuppaddr
+  ret void
+exc_check_context:
+  %%eisctx = icmp eq i64 %%key, %%excctxkey
+  br i1 %%eisctx, label %%exc_store_context, label %%exc_check_suppress
+exc_store_context:
+  ; __context__ is an exception instance or None; None clears the slot.
+  %%isctxnone = icmp eq i64 %%value, 3
+  %%ctxraw = select i1 %%isctxnone, i64 0, i64 %%value
+  %%excctxaddr = getelementptr i64, ptr %%ptr, i64 7
+  store i64 %%ctxraw, ptr %%excctxaddr
+  ret void
+exc_check_suppress:
+  %%eissupp = icmp eq i64 %%key, %%excsuppkey
+  br i1 %%eissupp, label %%exc_store_suppress, label %%exc_check_notes
+exc_store_suppress:
+  %%suppraw = call i64 @scute_rt_truth(i64 %%value)
+  %%excsuppp = getelementptr i64, ptr %%ptr, i64 8
+  store i64 %%suppraw, ptr %%excsuppp
+  ret void
+exc_check_notes:
+  %%eisnotes = icmp eq i64 %%key, %%excnoteskey
+  br i1 %%eisnotes, label %%exc_store_notes, label %%exc_check_message
+exc_store_notes:
+  %%excnotesaddr = getelementptr i64, ptr %%ptr, i64 9
+  store i64 %%value, ptr %%excnotesaddr
+  ret void
+exc_check_message:
+  ; message and exceptions are READONLY members on a group; on a non-group the
+  ; name falls through to the normal class/dict protocol.
+  %%eismsg = icmp eq i64 %%key, %%excmsgkey
+  %%eisexcs = icmp eq i64 %%key, %%excexcskey
+  %%isgroupname = or i1 %%eismsg, %%eisexcs
+  br i1 %%isgroupname, label %%exc_group_member, label %%exc_check_dict
+exc_group_member:
+  %%setgroup = call i64 @scute_exception_is_group(i64 %%obj)
+  %%setgroupb = icmp ne i64 %%setgroup, 0
+  br i1 %%setgroupb, label %%exc_readonly, label %%exc_check_dict
+exc_readonly:
+  call void @scute_raise_readonly()
   ret void
 exc_check_dict:
   %%eisdictname = icmp eq i64 %%key, %%dictkey
@@ -724,6 +841,11 @@ bad:
 		e.str("__class__"), tagStr,
 		e.str(exceptionArgsName), tagStr,
 		e.str("__cause__"), tagStr,
+		e.str("__context__"), tagStr,
+		e.str("__suppress_context__"), tagStr,
+		e.str("__notes__"), tagStr,
+		e.str("message"), tagStr,
+		e.str("exceptions"), tagStr,
 		containerKindInstance, containerKindType, containerKindException,
 		m.classAssign,
 		containerKindDict,

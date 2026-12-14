@@ -458,7 +458,8 @@ func checksPending(instr *ir.Instruction) bool {
 		ir.OpWithEnter, ir.OpWithExit,
 		ir.OpBuildClass, ir.OpImport,
 		ir.OpBinary, ir.OpInPlaceBinary, ir.OpUnary, ir.OpCompare,
-		ir.OpUnpack, ir.OpGetIter, ir.OpIterNext:
+		ir.OpUnpack, ir.OpGetIter, ir.OpIterNext,
+		ir.OpSplitExceptionGroup, ir.OpMergeExceptionGroup:
 		return true
 	}
 	return false
@@ -648,6 +649,15 @@ func (e *emitter) instruction(fn *ir.Function, block *ir.Block, instr *ir.Instru
 		return e.reraise(block, instr)
 	case ir.OpCatch:
 		return e.catch(instr)
+	case ir.OpPushExcept:
+		return e.pushExcept(instr)
+	case ir.OpPopExcept:
+		e.popExcept()
+		return nil
+	case ir.OpSplitExceptionGroup:
+		return e.splitExceptionGroup(instr)
+	case ir.OpMergeExceptionGroup:
+		return e.mergeExceptionGroup(instr)
 	case ir.OpMatchException:
 		return e.matchException(block, instr)
 	case ir.OpMatchPattern:
@@ -1023,8 +1033,8 @@ func (e *emitter) main() {
 // lets the pending slot travel to the module boundary in main.
 func (e *emitter) emitUncaughtReport(value string) {
 	report := e.temp()
-	e.line("  %s = call i64 @scute_uncaught_report(i64 %s, ptr %s, ptr %s)",
-		report, value, e.str(uncaughtReportHeader), e.str(uncaughtCauseSeparator))
+	e.line("  %s = call i64 @scute_uncaught_report(i64 %s, ptr %s, ptr %s, ptr %s)",
+		report, value, e.str(uncaughtReportHeader), e.str(uncaughtCauseSeparator), e.str(uncaughtContextSep))
 	reportAddr := e.temp()
 	e.line("  %s = and i64 %s, -8", reportAddr, report)
 	reportPtr := e.temp()

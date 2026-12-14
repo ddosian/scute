@@ -14,6 +14,7 @@ type validationContext struct {
 	inLoop             int
 	inComprehension    bool
 	inClassBody        bool
+	inExceptStar       bool
 	function           *FunctionInfo
 	suppressWalrusComp bool
 	annotationLabel    string
@@ -52,15 +53,24 @@ func (b *builder) validateStmt(ctx validationContext, stmt ast.Stmt) {
 	case *ast.Pass, *ast.Global, *ast.Nonlocal, *ast.Import:
 		// Nothing to validate.
 	case *ast.Break:
-		if ctx.inLoop == 0 {
+		if ctx.inExceptStar {
+			b.errorf(n.Span(), CodeControlFlowInExceptStar,
+				"'break' cannot appear in an except* block")
+		} else if ctx.inLoop == 0 {
 			b.errorf(n.Span(), CodeBreakOutsideLoop, "break outside loop")
 		}
 	case *ast.Continue:
-		if ctx.inLoop == 0 {
+		if ctx.inExceptStar {
+			b.errorf(n.Span(), CodeControlFlowInExceptStar,
+				"'continue' cannot appear in an except* block")
+		} else if ctx.inLoop == 0 {
 			b.errorf(n.Span(), CodeContinueOutsideLoop, "continue outside loop")
 		}
 	case *ast.Return:
-		if !ctx.inFunction {
+		if ctx.inExceptStar {
+			b.errorf(n.Span(), CodeControlFlowInExceptStar,
+				"'return' cannot appear in an except* block")
+		} else if !ctx.inFunction {
 			b.errorf(n.Span(), CodeReturnOutsideFunction,
 				"return outside function")
 		} else if ctx.function != nil && ctx.function.Kind == AsyncGeneratorFunction && n.Value != nil {
@@ -115,7 +125,13 @@ func (b *builder) validateStmt(ctx validationContext, stmt ast.Stmt) {
 		b.validateStmts(ctx, n.Body)
 		for _, handler := range n.Handlers {
 			b.validateExpr(ctx, handler.Type)
-			b.validateStmts(ctx, handler.Body)
+			handlerCtx := ctx
+			if n.Star {
+				// CPython rejects return/break/continue directly inside an
+				// except* clause; a nested function starts a fresh context.
+				handlerCtx.inExceptStar = true
+			}
+			b.validateStmts(handlerCtx, handler.Body)
 		}
 		b.validateStmts(ctx, n.Else)
 		b.validateStmts(ctx, n.Finally)

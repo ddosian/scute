@@ -116,6 +116,7 @@ build:
   %args = call i64 @scute_tuple_new(i64 1)
   call void @scute_tuple_init(i64 %args, i64 0, i64 %textarg)
   %exc = call i64 @scute_exception_new_named(i64 %typename, i64 %args, i64 3)
+  call void @scute_exception_chain(i64 %exc)
   call void @scute_frame_capture(i64 %exc)
   store i64 %exc, ptr @.scute_pending_exception
   ret void
