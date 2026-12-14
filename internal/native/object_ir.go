@@ -292,7 +292,10 @@ checktype:
   br i1 %%istype, label %%type_lookup, label %%checkgen
 checkgen:
   %%isgen = icmp eq i64 %%kind, %d
-  br i1 %%isgen, label %%gen_attr, label %%checkexc
+  br i1 %%isgen, label %%gen_attr, label %%checkcoro
+checkcoro:
+  %%iscoro = icmp eq i64 %%kind, %d
+  br i1 %%iscoro, label %%coro_attr, label %%checkexc
 checkexc:
   %%isexc = icmp eq i64 %%kind, %d
   br i1 %%isexc, label %%exception_attr, label %%checkmodule
@@ -405,12 +408,38 @@ exc_exceptions_group:
   ret i64 %%excexcsp
 exc_dict_check:
   %%isexcdict = icmp eq i64 %%key, %%dictkey
-  br i1 %%isexcdict, label %%exc_dict_ok, label %%exc_fallback
+  br i1 %%isexcdict, label %%exc_dict_ok, label %%exc_value_check
 exc_dict_ok:
   %%excdictp = getelementptr i64, ptr %%ptr, i64 6
   %%excdict = load i64, ptr %%excdictp
   %%excDictLive = call i64 @scute_resolve_boxed(i64 %%excdict)
   ret i64 %%excDictLive
+exc_value_check:
+  ; P7.23: StopIteration.value is args[0] when present and None otherwise,
+  ; which is what a coroutine driver reads after catching StopIteration.
+  %%valuekeyptr = ptrtoint ptr %s to i64
+  %%valuekey = or i64 %%valuekeyptr, %d
+  %%isvalue = icmp eq i64 %%key, %%valuekey
+  br i1 %%isvalue, label %%exc_value_stop, label %%exc_fallback
+exc_value_stop:
+  %%stopclass = call i64 @scute_exception_type_StopIteration()
+  %%isstop = call i64 @scute_exception_matches(i64 %%obj, i64 %%stopclass)
+  %%isstopb = icmp ne i64 %%isstop, 0
+  br i1 %%isstopb, label %%exc_value_get, label %%exc_fallback
+exc_value_get:
+  %%vargsp = getelementptr i64, ptr %%ptr, i64 3
+  %%vargs = load i64, ptr %%vargsp
+  %%vtpladdr = and i64 %%vargs, -8
+  %%vtplptr = inttoptr i64 %%vtpladdr to ptr
+  %%vtplcount = load i64, ptr %%vtplptr
+  %%vhas = icmp sgt i64 %%vtplcount, 0
+  br i1 %%vhas, label %%exc_value_first, label %%exc_value_none
+exc_value_first:
+  %%vfirstp = getelementptr i64, ptr %%vtplptr, i64 1
+  %%vfirst = load i64, ptr %%vfirstp
+  ret i64 %%vfirst
+exc_value_none:
+  ret i64 %d
 exc_fallback:
   %%excvalue = call i64 @scute_exception_attr_get(i64 %%obj, i64 %%key)
   ret i64 %%excvalue
@@ -569,6 +598,20 @@ missing_attr:
 gen_attr:
   call void @scute_raise(ptr %s)
   ret i64 3
+coro_attr:
+  ; P7.23: a coroutine exposes the narrow send method used by the documented
+  ; protocol driver. Other coroutine attributes and throw/close are later
+  ; milestones and stay explicit errors.
+  %%corosendp = ptrtoint ptr %s to i64
+  %%corosendkey = or i64 %%corosendp, %d
+  %%iscorosend = icmp eq i64 %%key, %%corosendkey
+  br i1 %%iscorosend, label %%coro_send, label %%coro_missing
+coro_send:
+  %%coromethod = call i64 @scute_coroutine_send_method(i64 %%obj)
+  ret i64 %%coromethod
+coro_missing:
+  call void @scute_raise(ptr %s)
+  ret i64 3
 bad:
   call void @scute_raise(ptr %s)
   ret i64 3
@@ -579,7 +622,7 @@ bad:
 		e.str("__dict__"), tagStr,
 		e.str("__class__"), tagStr,
 		e.str("AttributeError"), tagStr,
-		containerKindInstance, containerKindType, containerKindGenerator,
+		containerKindInstance, containerKindType, containerKindGenerator, containerKindCoroutine,
 		containerKindException, containerKindModule,
 		e.str(exceptionArgsName), tagStr,
 		e.str("__cause__"), tagStr,
@@ -589,10 +632,12 @@ bad:
 		e.str("__notes__"), tagStr,
 		e.str("message"), tagStr,
 		e.str("exceptions"), tagStr,
+		e.str("value"), tagStr, tagNone,
 		containerKindProperty, containerKindSuper,
 		e.str("__mro__"), tagStr,
 		tagNone, m.attrMissing,
-		m.genAttr, m.attrMissing)
+		m.genAttr, e.str("send"), tagStr,
+		e.str("AttributeError: coroutine object has no attribute"), m.attrMissing)
 }
 
 func (e *emitter) emitAttrSet(m containerMessages) {

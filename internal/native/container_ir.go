@@ -89,6 +89,7 @@ const (
 	containerKindSuper          = 26 // P7.08
 	containerKindClassMethod    = 27 // P7.09
 	containerKindStaticMethod   = 28 // P7.09
+	containerKindCoroutine      = 29 // P7.23
 	containerDepthLimit         = 100
 	containerMaxIntValue        = (1 << 60) - 1
 	containerMinIntValue        = -(1 << 60)
@@ -137,6 +138,7 @@ func (e *emitter) containerHelpers(m containerMessages) {
 	e.emitIntrospectionSupport(m)
 	e.emitOperatorSupport(m)
 	e.emitGeneratorSupport(m)
+	e.emitCoroutineSupport()
 	e.emitExceptionSupport(m)
 	e.emitExceptionStateSupport(m)
 	e.emitExceptionGroupSupport()

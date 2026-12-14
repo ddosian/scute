@@ -1,0 +1,15 @@
+created
+30
+6
+310
+caught boom
+finally ran
+42
+finally on error
+propagated boom
+[1, 'error:mid', 3]
+not iterable
+body 1
+1
+reused
+bad await

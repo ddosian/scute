@@ -363,8 +363,17 @@ func (e *emitter) global(name string) string {
 }
 
 func (e *emitter) function(index int, fn *ir.Function, m containerMessages) error {
+	if fn.IsAsyncGenerator {
+		return fmt.Errorf("native: async generators are not supported yet (P7.24)")
+	}
+	if fn.IsCoroutine {
+		return e.coroutineFunction(index, fn)
+	}
 	if fn.IsGenerator {
 		return e.generatorFunction(index, fn)
+	}
+	if fn.IsAsync {
+		return fmt.Errorf("native: async units are not supported yet (P7.23)")
 	}
 	e.beginPlainFunction()
 	unwind := e.label("unwind")
@@ -459,6 +468,7 @@ func checksPending(instr *ir.Instruction) bool {
 		ir.OpBuildClass, ir.OpImport,
 		ir.OpBinary, ir.OpInPlaceBinary, ir.OpUnary, ir.OpCompare,
 		ir.OpUnpack, ir.OpGetIter, ir.OpIterNext,
+		ir.OpAwait,
 		ir.OpSplitExceptionGroup, ir.OpMergeExceptionGroup:
 		return true
 	}
@@ -629,6 +639,16 @@ func (e *emitter) instruction(fn *ir.Function, block *ir.Block, instr *ir.Instru
 		return e.getIter(instr)
 	case ir.OpIterNext:
 		return e.iterNext(instr)
+	case ir.OpAwait:
+		if len(instr.Args) != 1 || instr.Args[0] == nil {
+			return fmt.Errorf("native: AWAIT needs one awaitable")
+		}
+		value, err := e.value(instr.Args[0])
+		if err != nil {
+			return err
+		}
+		e.assign(instr, fmt.Sprintf("call i64 @scute_await_value(i64 %s)", value))
+		return nil
 	case ir.OpImport:
 		return e.importValue(instr)
 	case ir.OpImportStar:
