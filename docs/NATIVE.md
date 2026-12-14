@@ -74,9 +74,9 @@ Runtime values are **64-bit tagged handles** (`i64` in LLVM IR):
 - a value is a single 64-bit word;
 - the tag distinguishes integer, boolean, `None`, string, float, list and tuple;
 - iterators, ranges, slices, dictionaries, sets, function values, user-defined
-  types and instances, bound methods, exception values, generators and local
-  modules are boxed objects with a dedicated kind word, because the three tag
-  bits can only encode tags 0–7;
+  types and instances, bound methods, exception values, generators, big
+  integers and local modules are boxed objects with a dedicated kind word,
+  because the three tag bits can only encode tags 0–7;
 - there is no `ScuteValue*`, no boxed C struct and no C union;
 - integers are signed 64-bit values in the bootstrap;
 - strings are runtime-owned handles containing a length and bytes; they are
@@ -188,8 +188,10 @@ supported.
 
 ## 6. Arithmetic, comparison and strings
 
-- Integer arithmetic is 64-bit. Overflow and division by zero are runtime
-  errors, not wrapped results.
+- Integer arithmetic uses a 61-bit tagged fast path and promotes add/subtract/
+  multiply results to boxed big integers (kind 20) instead of wrapping or
+  overflowing. Bitwise/shift/power/floor-div/mod and division by zero still
+  take the explicit error path until P7.26/P7.27.
 - Comparisons return boolean tagged values.
 - String operations work on UTF-8 byte strings. `len()`, indexing, slicing and
   iteration use Unicode code points; `+` concatenates, `*` repeats, and
@@ -317,17 +319,26 @@ The bootstrap native backend supports, on macOS/arm64:
 - `for` over list, tuple, dict, set, `range` and `str`, with `break`, `continue`
   and loop `else`, plus dict/set size-change checks during iteration;
 - list, dict and set comprehensions, including filtered and nested forms;
-- direct built-in methods on lists, dicts, sets and strings;
+- direct built-in methods on lists, dicts, sets and strings, and user-defined
+  bound methods;
 - functions with positional, keyword, default, keyword-only, `*args` and
-  `**kwargs` parameters, `return` and recursion.
+  `**kwargs` parameters, `return` and recursion;
+- closures, cells, indirect calls and function decorators;
+- class and instance namespaces, `__init__`, attribute access, bound methods and
+  one-argument `type()`;
+- basic generators (`yield`, `next`, `for` and single-pass exhaustion);
+- exception values, `raise`/`raise ... from` and uncaught reporting;
+- local absolute module imports;
+- big-integer add/subtract/multiply, comparisons and exact printing.
 
-Everything else is unsupported. In particular, the backend rejects classes and
-user-defined methods, descriptors, exceptions and `try`, generators and `yield`,
-unsupported built-in methods, tuple/string item deletion,
-non-empty f-string format specs, `%` string formatting, star-expanded call
-arguments, indirect calls with complex signatures, imports, `with`, `match`,
-stateful decorators, async, arbitrary-precision integers, the standard library
-and threads.
+Everything else is unsupported. In particular, the backend rejects descriptors
+and properties, inheritance and metaclasses, `try`/`except`/`finally` and
+traceback frames, `yield from`, `send`/`throw`/`close`, generator expressions,
+packages and relative imports, the standard library, `with`, `match`, async,
+big-integer bitwise/shift/power/floor-div/mod and conversions, mixed
+bigint/float exactness, tuple/string item deletion, non-empty f-string format
+specs, `%` string formatting, star-expanded call arguments, unsupported built-in
+method forms and threads.
 
 Unsupported constructs are rejected with an explicit backend error before
 `clang` runs. There is no silent fallback and no claim of Python compatibility

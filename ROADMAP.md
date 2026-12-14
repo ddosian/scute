@@ -630,17 +630,19 @@ decorators are covered end to end (P7.04a), and classes provide a type and
 instance core with namespaces, `__init__`, attribute access and `type()`
 (P7.05), plus first-class bound methods (P7.06). Basic generators are lazy and
 single-pass (P7.20), exception values and `raise`/`raise ... from` report
-uncaught failures (P7.12), and local absolute module imports run once and cache
-(P7.28). Container methods and ordering, dict union and slice assignment are now
-covered; descriptors, inheritance, non-empty f-string format specs and `%`
-formatting, `try`/`except`/`finally`, `yield from`/`send`/`throw`/`close`,
-generator expressions, packages, the standard library and the remaining tasks
-are still open. Sets iterate in insertion order rather than CPython hash order
-(`docs/COMPATIBILITY.md`).
+uncaught failures (P7.12), local absolute module imports run once and cache
+(P7.28), and arbitrary-precision integers support exact literals, add/sub/mul,
+comparisons, promotion/demotion and exact printing (P7.25). Container methods
+and ordering, dict union and slice assignment are now covered; descriptors,
+inheritance, non-empty f-string format specs and `%` formatting,
+`try`/`except`/`finally`, `yield from`/`send`/`throw`/`close`, generator
+expressions, big-int bitwise/power/division and conversions, packages, the
+standard library and the remaining tasks are still open. Sets iterate in
+insertion order rather than CPython hash order (`docs/COMPATIBILITY.md`).
 
 The remaining work is split into assignable packages **P7.04b, P7.07–P7.11,
-P7.13–P7.19, P7.21–P7.27 and P7.29–P7.34** below; P7.25 is in progress. The
-design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
+P7.13–P7.19, P7.21–P7.24, P7.26–P7.27 and P7.29–P7.34** below; the design
+rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 ### Work packages
 
@@ -916,13 +918,20 @@ design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 #### Numerics
 
-- [ ] **P7.25 — Big integer representation and core arithmetic**
+- [x] **P7.25 — Big integer representation and core arithmetic**
       Owner: Runtime + Codegen.
       Area: new `internal/native/bigint_ir.go` plus runtime allocation.
       Depends: P7.00.
       Deliverable: sign+magnitude boxed integers; add, subtract, multiply,
       compare, small/big promotion; exact literals outside 61 bits.
       Done when: big-int arithmetic fixtures match CPython.
+      Evidence: `bigint_ir.go`, `bigint_literal.go`, `bigint_repr_ir.go`,
+      `bigint_runtime_test.go`, `native_bigints.py`. Operands are immutable
+      base-2^32 limbs; results demote to tagged ints when they fit. Add/sub/mul,
+      all six comparisons, overflow promotion, canonical zero, truthiness,
+      `abs`, `sum`/`min`/`max`/`sorted`, printing, list elements and dict/set
+      keys work. Bitwise/shift/power/floor-div/mod, conversions and mixed
+      bigint/float exactness remain P7.26/P7.27.
 
 - [ ] **P7.26 — Big integer integration**
       Owner: Codegen.
@@ -1010,10 +1019,10 @@ design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 ### Suggested parallel lanes
 
-P7.00–P7.06, P7.12, P7.20 and P7.28 are done, including the P7.04a
+P7.00–P7.06, P7.12, P7.20, P7.25 and P7.28 are done, including the P7.04a
 function/class-decorator slice. The current frontier is P7.07 (attribute
 protocol), P7.10 (operator overloading), P7.13 (cooperative error channel,
-ADR-0012 accepted), P7.25 (big integers, in progress), P7.29 (packages) and
+ADR-0012 accepted), P7.26 (big-integer integration), P7.29 (packages) and
 P7.30 (standard-library strategy). Those can start now in separate worktrees.
 
 Sequential because they change the same value/call model:
@@ -1022,7 +1031,7 @@ Sequential because they change the same value/call model:
 - P7.13 → P7.14 → P7.15 → P7.16 → P7.17 (P7.12 is done)
 - P7.20 is done; P7.21 → P7.22 (P7.21 also needs P7.17)
 - P7.23 → P7.24 (P7.23 also needs P7.17)
-- P7.25 → P7.26 → P7.27
+- P7.25 is done; P7.26 → P7.27
 - P7.28 is done; P7.29 / P7.30 → P7.31 / P7.32
 
 Can run concurrently with those chains once their own dependencies are green:
@@ -1141,10 +1150,11 @@ behaviour.
 
 The phase stays **In progress**, not Complete. The optimiser is integrated and
 enabled by default, but meaningful coverage is blocked by Phase 7: runtime
-numeric and object-model coverage is still landing (floats are in progress,
-while arbitrary-precision integers, attribute/subscript objects, closures and a
-standard-library surface are absent), so inline caches, inlining, loop rotation
-and corpus-wide equivalence cannot be implemented honestly yet. String folding
+numeric and object-model coverage is still landing (big integers cover core
+arithmetic, but bitwise/power/division and conversions are absent, while
+descriptors, inheritance and a standard-library surface are still missing), so
+inline caches, inlining, loop rotation and corpus-wide equivalence cannot be
+implemented honestly yet. String folding
 handles already-decoded literals and plain quoted literals without escapes; a
 dedicated literal decoder is still future work. Dead stores are deliberately
 retained because Phase 8 has no local/temporary elimination pass yet. Fuzzing of

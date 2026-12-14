@@ -48,12 +48,12 @@ the 3.12 feature set is measured.
 ## Native backend status
 
 This is the current execution matrix. It describes the implemented bootstrap
-native backend, not the retired VM. Thirty-six differential fixtures pass
+native backend, not the retired VM. Thirty-seven differential fixtures pass
 against CPython 3.12 on macOS/arm64 (`native_basics`, `native_floats`, and the
 `native_*` container, dict, set, string, method, f-string, conversion, builtin,
-call-argument, decorator, class, generator, unpacking, slicing, scoping and
-ordering/union fixture set); the remaining fixtures are skipped because they use
-unsupported features. Linux and Windows runtimes are work in progress and are
+call-argument, decorator, class, generator, big-integer, unpacking, slicing,
+scoping and ordering/union fixture set); the remaining fixtures are skipped
+because they use unsupported features. Linux and Windows runtimes are work in progress and are
 not tested claims.
 
 | Feature | Status | Notes |
@@ -61,7 +61,8 @@ not tested claims.
 | macOS/arm64 target | Tested | `darwin_arm64.s`, `-lSystem` only for dyld |
 | Linux/arm64, Linux/amd64, Windows/amd64, Windows/arm64 | In progress | Runtime files being added; not validated until CI |
 | Module-level code | Tested | Generated as the native module entry |
-| `int` | Tested (limited) | 64-bit signed; overflow and big integers are runtime errors |
+| `int` | Tested (limited) | 61-bit tagged fast path; arithmetic results promote to boxed big integers instead of overflowing. Bitwise/shift/power/floor-div/mod and string conversions remain limited |
+| Big integers | Tested (limited) | Exact decimal/hex/octal/binary literals, sign+magnitude base-2^32 limbs, add/sub/mul, all comparisons, promotion/demotion, canonical zero, truthiness, `abs`, `sum`/`min`/`max`/`sorted`, exact printing, list elements and dict/set keys; no bitwise/shift/power/floor-div/mod, `int(str)`/`str(int)` formatting or mixed bigint/float exactness |
 | `float` | Tested (limited) | Arithmetic, mixed int/float, comparisons, special values and repr; fixed 65,536-cell runtime pool |
 | `bool`, `None` | Tested | Tagged singleton values |
 | `str` | Tested (limited) | UTF-8 strings; code-point `len`, indexing, slicing and iteration; `+` concatenation and `*` repetition; comparison and substring membership; `upper`/`lower` (ASCII), `strip`, `split`, `join`, `startswith`, `endswith`, `replace`, `find`, `count`; no `%` formatting |
@@ -99,8 +100,9 @@ and relative imports, standard-library modules, built-in method values that
 escape a call, unsupported built-in methods and argument forms, tuple/string
 item deletion, non-empty f-string format specs, `%` string formatting, `with`,
 `match`, descriptor-correct class decorators, async, star-expanded call
-arguments, indirect calls with complex signatures, arbitrary-precision integers
-and threads.
+arguments, indirect calls with complex signatures, big-integer
+bitwise/shift/power/floor-div/mod, big-integer conversions/formatting, mixed
+bigint/float exactness and threads.
 Floats use a fixed runtime pool and containers use a general bump allocator that
 maps fresh chunks as needed; neither frees storage, and exhaustion is an explicit
 `MemoryError`.

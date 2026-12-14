@@ -9,8 +9,9 @@ Status: stages 0 and 1, P7.02 (cells and closures), P7.03 (indirect call
 binding), P7.04a (function decorators and class-decorator application), P7.05
 (type and instance core), P7.06 (bound methods), P7.12 (exception values and
 explicit raise), P7.20 (basic generators) and P7.28 (local absolute imports)
-are implemented. P7.04b, P7.07–P7.11, P7.13–P7.19, P7.21–P7.27 and P7.29–P7.34
-are not; P7.25 is in progress.
+are implemented. P7.25 (big-integer core arithmetic) is also implemented.
+P7.04b, P7.07–P7.11, P7.13–P7.19, P7.21–P7.24, P7.26–P7.27 and P7.29–P7.34 are
+not.
 
 The assignable package IDs live in `ROADMAP.md` Phase 7. Mapping:
 
@@ -266,6 +267,13 @@ iteration and context managers.
   through a shared integer layer that handles small and big values.
 - Preserve exact floor/modulo/power/shift semantics and `int(str)`/`str(int)`
   round-tripping.
+
+Current status (P7.25, done): sign+magnitude base-2^32 big integers support
+exact literals, add/sub/mul, all six comparisons, small/big promotion and
+demotion, canonical zero, truthiness, `abs`, `sum`/`min`/`max`/`sorted`, exact
+printing, list elements and dict/set keys. Bitwise/shift/power/floor-div/mod,
+conversions, formatting, `range` integration and mixed bigint/float exactness
+are P7.26/P7.27.
 
 Acceptance: the numeric matrix fixture, big-int arithmetic/bitwise/power,
 exact `float`/`int` interactions and overflow boundaries match CPython.

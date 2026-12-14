@@ -386,25 +386,34 @@ The bootstrap native backend supports, on macOS/arm64:
 - `str`/`repr`/`bool`/`int`/`float` conversions;
 - `list`/`tuple`/`sorted`/`sum`/`min`/`max`/`enumerate`/`zip`/`reversed`/
   `abs`/`all`/`any` builtins;
-- direct built-in methods on lists, dicts, sets and strings;
-- arithmetic and comparisons, including container equality, membership and set
-  operators;
+- direct built-in methods on lists, dicts, sets and strings, and user-defined
+  bound methods;
+- arithmetic, comparisons and big-integer add/sub/mul with exact printing,
+  including container equality, membership and set operators;
 - `len` for `str`, `list`, `tuple`, `dict`, `set` and `range`;
 - assignment, including list item assignment and dict assignment/deletion;
 - `if` and `while`;
 - `for` over list, tuple, dict, set, `range` and `str`, with `break`, `continue`
   and loop `else`;
 - list, dict and set comprehensions;
+- slicing, unpacking and sequence/structure displays;
 - user-defined functions with positional, keyword, default, keyword-only,
-  `*args` and `**kwargs` parameters, `return` and recursion.
+  `*args` and `**kwargs` parameters, `return` and recursion;
+- closures, cells, indirect calls and function decorators;
+- class and instance namespaces, `__init__`, attribute access, bound methods and
+  one-argument `type()`;
+- basic generators (`yield`, `next`, `for` and single-pass exhaustion);
+- exception values with `raise`/`raise ... from` and uncaught reporting;
+- local absolute module imports.
 
-Everything else — classes, methods and descriptors, exceptions and `try`,
-generators and `yield`, closures and cells, unsupported built-in methods,
-star-expanded call arguments, calls
-through aliases, imports, `with`, `match`, decorators, async,
-arbitrary-precision integers and the standard library
-— is unsupported. The backend returns an explicit error naming the construct.
-There is no fallback to a bytecode VM.
+Everything else — descriptors and properties, inheritance and metaclasses,
+`try`/`except`/`finally` and traceback frames, `yield from`,
+`send`/`throw`/`close`, generator expressions, packages and relative imports,
+the standard library, `with`, `match`, async, big-integer bitwise/shift/power/
+floor-div/mod and conversions, mixed bigint/float exactness, star-expanded call
+arguments and unsupported built-in method forms — is unsupported. The backend
+returns an explicit error naming the construct. There is no fallback to a
+bytecode VM.
 
 Testing: deterministic LLVM IR emission, rejection of unsupported IR, native
 execution of the supported subset, integration tests for `build`/`compile`/`run`
