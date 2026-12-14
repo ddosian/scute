@@ -14,7 +14,8 @@ import "fmt"
 //	tag 6: list pointer
 //	tag 7: tuple pointer
 //	tag 0: boxed object pointer; its first word holds the logical kind
-//	       (8 iterator, 9 range, 10 slice, 11 dict, 12 set, 13 superseded)
+//	       (8 iterator, 9 range, 10 slice, 11 dict, 12 set, 13 superseded,
+//	       14 function, 15 type, 16 instance, 20 big integer)
 //
 // The tag occupies the low three bits, so only physical tags 0..7 are
 // representable. The requested iterator (8) and range (9) logical tags are
@@ -93,6 +94,8 @@ func (e *emitter) containerHelpers(m containerMessages) {
 	e.emitContainerData()
 	e.emitHeapAlloc(m)
 	e.emitContainerPrimitives(m)
+	e.emitBigIntSupport(m)
+	e.emitBigIntReprSupport(m)
 	e.emitListAliasSupport()
 	e.emitRepr(m)
 	e.emitHashSupport(m)
@@ -495,7 +498,10 @@ check_instance:
   br i1 %%is_instance, label %%bad_instance, label %%check_bound
 check_bound:
   %%is_bound = icmp eq i64 %%okind, %d
-  br i1 %%is_bound, label %%bad_bound, label %%bad_repr
+  br i1 %%is_bound, label %%bad_bound, label %%check_bigint
+check_bigint:
+  %%is_bigint = icmp eq i64 %%okind, %d
+  br i1 %%is_bigint, label %%bigint, label %%bad_repr
 exception:
   %%exc_role_p = getelementptr i64, ptr %%optr, i64 1
   %%exc_role = load i64, ptr %%exc_role_p
@@ -525,6 +531,9 @@ dict:
 set:
   %%setpos = call i64 @scute_repr_set(i64 %%value, ptr %%buf, i64 %%pos, i64 %%depth)
   ret i64 %%setpos
+bigint:
+  %%bigpos = call i64 @scute_bigint_repr(i64 %%value, ptr %%buf, i64 %%pos)
+  ret i64 %%bigpos
 check_str:
   br i1 %%is_str, label %%string, label %%scalar
 scalar:
@@ -632,7 +641,7 @@ deep_error:
 `,
 		containerReprLimit, m.reprFull,
 		containerKindDict, containerKindSet, containerKindType, containerKindException,
-		containerKindInstance, containerKindBoundMethod,
+		containerKindInstance, containerKindBoundMethod, containerKindBigInt,
 		openClass, closeClass,
 		containerDepthLimit, openList, openTuple, comma,
 		bareComma, closeList, closeTuple, rangeOpen, comma, comma, rangeClose,

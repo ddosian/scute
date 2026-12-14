@@ -410,9 +410,9 @@ func (e *emitter) containerBinary(instr *ir.Instruction) error {
 }
 
 // rejectConstantBigPow refuses a power whose operands are literal constants and
-// whose exact result needs arbitrary precision. The native subset has no big
-// integers, so this is a compile-time unsupported diagnostic instead of a
-// runtime overflow after the program has already produced output.
+// whose exact result needs arbitrary precision. Big-integer power is P7.26, so
+// this is a compile-time unsupported diagnostic instead of a runtime overflow
+// after the program has already produced output.
 func (e *emitter) rejectConstantBigPow(instr *ir.Instruction) error {
 	if instr.Int != int(ir.BinaryPow) || len(instr.Args) != 2 {
 		return nil
@@ -430,11 +430,11 @@ func (e *emitter) rejectConstantBigPow(instr *ir.Instruction) error {
 		return nil
 	}
 	if exponent.BitLen() > 12 {
-		return fmt.Errorf("native: big integers are not supported yet")
+		return fmt.Errorf("native: big integer power is not supported yet")
 	}
 	result := new(big.Int).Exp(base, exponent, nil)
 	if result.Cmp(big.NewInt(containerMinIntValue)) < 0 || result.Cmp(big.NewInt(containerMaxIntValue)) > 0 {
-		return fmt.Errorf("native: big integers are not supported yet")
+		return fmt.Errorf("native: big integer power is not supported yet")
 	}
 	return nil
 }

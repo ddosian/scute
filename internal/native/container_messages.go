@@ -114,6 +114,10 @@ type containerMessages struct {
 
 	stopIteration string
 	genAttr       string
+
+	bigOperand string
+	bigBitwise string
+	bigFloat   string
 }
 
 func (e *emitter) containerMessages() containerMessages {
@@ -223,5 +227,9 @@ func (e *emitter) containerMessages() containerMessages {
 
 		stopIteration: e.str("StopIteration"),
 		genAttr:       e.str("TypeError: generator send/throw/close are not supported yet (P7.21)"),
+
+		bigOperand: e.str("TypeError: unsupported operand type for big integer arithmetic"),
+		bigBitwise: e.str("NotImplementedError: bitwise operations on big integers are not supported yet"),
+		bigFloat:   e.str("NotImplementedError: mixed big integer and float comparisons are not supported yet"),
 	}
 }

@@ -101,6 +101,13 @@ check_identity:
 check_types:
   %%at = and i64 %%a, 7
   %%bt = and i64 %%b, 7
+  %%a_bigraw = call i64 @scute_is_bigint(i64 %%a)
+  %%b_bigraw = call i64 @scute_is_bigint(i64 %%b)
+  %%a_isbig = icmp ne i64 %%a_bigraw, 0
+  %%b_isbig = icmp ne i64 %%b_bigraw, 0
+  %%has_big = or i1 %%a_isbig, %%b_isbig
+  br i1 %%has_big, label %%bigint_equal, label %%check_seq
+check_seq:
   %%a_list = icmp eq i64 %%at, 6
   %%b_list = icmp eq i64 %%bt, 6
   %%a_tuple = icmp eq i64 %%at, 7
@@ -173,14 +180,28 @@ iter:
   %%same_ptr = icmp eq i64 %%a, %%b
   %%iraw = zext i1 %%same_ptr to i64
   ret i64 %%iraw
+bigint_equal:
+  %%bigcmp = call i64 @scute_bigint_cmp_value(i64 %%a, i64 %%b)
+  %%big_incomparable = icmp eq i64 %%bigcmp, 2
+  br i1 %%big_incomparable, label %%false, label %%bigint_check_float
+bigint_check_float:
+  %%big_unsupported = icmp eq i64 %%bigcmp, 3
+  br i1 %%big_unsupported, label %%big_float_error, label %%bigint_compare
+bigint_compare:
+  %%big_same = icmp eq i64 %%bigcmp, 0
+  %%big_raw = zext i1 %%big_same to i64
+  ret i64 %%big_raw
 true:
   ret i64 1
 false:
   ret i64 0
+big_float_error:
+  call void @scute_rt_error(ptr %s)
+  unreachable
 }
 
 `, containerDepthLimit, m.orderRecursion, containerDepthLimit, m.orderRecursion,
-		containerKindDict, containerKindDict, containerKindSet, containerKindSet)
+		containerKindDict, containerKindDict, containerKindSet, containerKindSet, m.bigFloat)
 }
 
 func (e *emitter) emitContainsSupport(m containerMessages) {
@@ -345,6 +366,13 @@ deep_error:
 order_body:
   %%at = and i64 %%a, 7
   %%bt = and i64 %%b, 7
+  %%a_bigraw = call i64 @scute_is_bigint(i64 %%a)
+  %%b_bigraw = call i64 @scute_is_bigint(i64 %%b)
+  %%a_isbig = icmp ne i64 %%a_bigraw, 0
+  %%b_isbig = icmp ne i64 %%b_bigraw, 0
+  %%has_big = or i1 %%a_isbig, %%b_isbig
+  br i1 %%has_big, label %%bigint_order, label %%check_seq
+check_seq:
   %%a_list = icmp eq i64 %%at, 6
   %%b_list = icmp eq i64 %%bt, 6
   %%a_tuple = icmp eq i64 %%at, 7
@@ -406,6 +434,21 @@ check_eq:
   %%eqraw = ashr i64 %%eqt, 3
   %%iseq = icmp ne i64 %%eqraw, 0
   br i1 %%iseq, label %%equal, label %%greater
+bigint_order:
+  %%bigcmp = call i64 @scute_bigint_cmp_value(i64 %%a, i64 %%b)
+  %%big_incomparable = icmp eq i64 %%bigcmp, 2
+  br i1 %%big_incomparable, label %%big_order_error, label %%bigint_check_float
+bigint_check_float:
+  %%big_unsupported = icmp eq i64 %%bigcmp, 3
+  br i1 %%big_unsupported, label %%big_order_float, label %%bigint_order_result
+bigint_order_result:
+  ret i64 %%bigcmp
+big_order_error:
+  call void @scute_rt_error(ptr %s)
+  unreachable
+big_order_float:
+  call void @scute_rt_error(ptr %s)
+  unreachable
 }
 
 define internal i64 @scute_compare_value(i64 %%op, i64 %%a, i64 %%b) {
@@ -427,6 +470,13 @@ check_identity:
 check_order:
   %%at = and i64 %%a, 7
   %%bt = and i64 %%b, 7
+  %%a_bigraw = call i64 @scute_is_bigint(i64 %%a)
+  %%b_bigraw = call i64 @scute_is_bigint(i64 %%b)
+  %%a_isbig = icmp ne i64 %%a_bigraw, 0
+  %%b_isbig = icmp ne i64 %%b_bigraw, 0
+  %%has_big = or i1 %%a_isbig, %%b_isbig
+  br i1 %%has_big, label %%order_seq, label %%check_seq_order
+check_seq_order:
   %%a_list = icmp eq i64 %%at, 6
   %%b_list = icmp eq i64 %%bt, 6
   %%a_tuple = icmp eq i64 %%at, 7
@@ -494,5 +544,5 @@ unorderable:
   unreachable
 }
 
-`, containerDepthLimit, m.orderRecursion, m.unorderable)
+`, containerDepthLimit, m.orderRecursion, m.unorderable, m.bigFloat, m.unorderable)
 }

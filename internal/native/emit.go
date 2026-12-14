@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"strconv"
 	"strings"
 
@@ -29,6 +30,8 @@ type emitter struct {
 	out           strings.Builder
 	strings       map[string]string
 	stringList    []string
+	bigints       map[string]string
+	bigintList    []bigIntConst
 	globals       map[string]string
 	globalList    []string
 	nextTemp      int
@@ -66,6 +69,7 @@ func emit(program *ir.Program) (string, error) {
 	e := &emitter{
 		program:       program,
 		strings:       make(map[string]string),
+		bigints:       make(map[string]string),
 		globals:       make(map[string]string),
 		valueFunc:     make(map[int]*ir.Function),
 		globalFunc:    make(map[string]*ir.Function),
@@ -410,7 +414,7 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 		if err != nil {
 			return err
 		}
-		e.assign(instr, fmt.Sprintf("call i64 @scute_rt_unary(i64 %d, i64 %s)", instr.Int, value))
+		e.assign(instr, fmt.Sprintf("call i64 @scute_unary_value(i64 %d, i64 %s)", instr.Int, value))
 		return nil
 	case ir.OpBinary:
 		return e.containerBinary(instr)
@@ -568,11 +572,17 @@ func (e *emitter) constValue(instr *ir.Instruction) error {
 		if lit.Int != nil {
 			text = lit.Int.String()
 		}
-		n, err := strconv.ParseInt(strings.ReplaceAll(text, "_", ""), 0, 64)
-		if err != nil || n > (1<<60)-1 || n < -(1<<60) {
-			return fmt.Errorf("native: big integers are not supported yet")
+		n, ok := parseIntegerLiteral(text)
+		if !ok {
+			return fmt.Errorf("native: invalid integer literal %q", lit.Raw)
 		}
-		e.assign(instr, fmt.Sprintf("i64 %d", (n<<3)|tagInt))
+		minInt := big.NewInt(containerMinIntValue)
+		maxInt := big.NewInt(containerMaxIntValue)
+		if n.Cmp(minInt) >= 0 && n.Cmp(maxInt) <= 0 {
+			e.assign(instr, fmt.Sprintf("i64 %d", (n.Int64()<<3)|tagInt))
+		} else {
+			e.assign(instr, e.bigIntValue(n))
+		}
 	case ir.StrType:
 		text := lit.Str
 		if lit.Raw != "" {
@@ -800,6 +810,20 @@ func (e *emitter) finish() string {
 	for i, value := range e.stringList {
 		bytes := append([]byte(value), 0)
 		out.WriteString(fmt.Sprintf("@.str%d = private unnamed_addr constant [%d x i8] c\"%s\", align 8\n", i, len(bytes), llvmString(bytes)))
+	}
+	for i, constant := range e.bigintList {
+		if len(constant.limbs) == 0 {
+			out.WriteString(fmt.Sprintf("@.big%d = private unnamed_addr constant [0 x i64] zeroinitializer, align 8\n", i))
+			continue
+		}
+		out.WriteString(fmt.Sprintf("@.big%d = private unnamed_addr constant [%d x i64] [", i, len(constant.limbs)))
+		for j, limb := range constant.limbs {
+			if j > 0 {
+				out.WriteString(", ")
+			}
+			out.WriteString(fmt.Sprintf("i64 %d", limb))
+		}
+		out.WriteString("], align 8\n")
 	}
 	for i := range e.globalList {
 		out.WriteString(fmt.Sprintf("@.g%d = global i64 %d\n", i, tagNone))

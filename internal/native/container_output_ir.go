@@ -36,7 +36,10 @@ object:
   %%is_mapping = or i1 %%is_dict, %%is_set
   br i1 %%is_range, label %%range, label %%check_mapping
 check_mapping:
-  br i1 %%is_mapping, label %%mapping, label %%iterator
+  br i1 %%is_mapping, label %%mapping, label %%check_bigint
+check_bigint:
+  %%is_bigint = icmp eq i64 %%kind, %d
+  br i1 %%is_bigint, label %%bigint, label %%iterator
 mapping:
   %%mlenp = getelementptr i64, ptr %%optr, i64 1
   %%mlen = load i64, ptr %%mlenp
@@ -48,6 +51,12 @@ range:
   %%rtruth = icmp ne i64 %%rlen, 0
   %%rraw = zext i1 %%rtruth to i64
   ret i64 %%rraw
+bigint:
+  %%blenp = getelementptr i64, ptr %%optr, i64 2
+  %%blen = load i64, ptr %%blenp
+  %%btruth = icmp ne i64 %%blen, 0
+  %%braw = zext i1 %%btruth to i64
+  ret i64 %%braw
 iterator:
   ret i64 1
 delegate:
@@ -63,7 +72,7 @@ entry:
   ret i64 %%tagged
 }
 
-`, containerKindDict, containerKindSet)
+`, containerKindDict, containerKindSet, containerKindBigInt)
 }
 
 func (e *emitter) emitPrintSupport() {

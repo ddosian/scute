@@ -148,10 +148,33 @@ define internal i64 @scute_binary_value(i64 %%op, i64 %%a, i64 %%b) {
 entry:
   %%at = and i64 %%a, 7
   %%bt = and i64 %%b, 7
+  %%a_bigraw = call i64 @scute_is_bigint(i64 %%a)
+  %%b_bigraw = call i64 @scute_is_bigint(i64 %%b)
+  %%a_big = icmp ne i64 %%a_bigraw, 0
+  %%b_big = icmp ne i64 %%b_bigraw, 0
+  %%a_int0 = icmp eq i64 %%at, 1
+  %%a_bool = icmp eq i64 %%at, 2
+  %%a_small = or i1 %%a_int0, %%a_bool
+  %%b_int0 = icmp eq i64 %%bt, 1
+  %%b_bool = icmp eq i64 %%bt, 2
+  %%b_small = or i1 %%b_int0, %%b_bool
+  %%a_num = or i1 %%a_small, %%a_big
+  %%b_num = or i1 %%b_small, %%b_big
+  %%both_num = and i1 %%a_num, %%b_num
+  %%op_add = icmp eq i64 %%op, 0
+  %%op_sub = icmp eq i64 %%op, 1
+  %%op_mul = icmp eq i64 %%op, 2
+  %%arith01 = or i1 %%op_add, %%op_sub
+  %%arith = or i1 %%arith01, %%op_mul
+  %%numeric = and i1 %%both_num, %%arith
+  br i1 %%numeric, label %%numeric_op, label %%check_str
+numeric_op:
+  %%numresult = call i64 @scute_numeric_binary(i64 %%op, i64 %%a, i64 %%b)
+  ret i64 %%numresult
+check_str:
   %%a_str = icmp eq i64 %%at, 4
   %%b_str = icmp eq i64 %%bt, 4
   %%both_str = and i1 %%a_str, %%b_str
-  %%op_add = icmp eq i64 %%op, 0
   %%str_add = and i1 %%op_add, %%both_str
   br i1 %%str_add, label %%str_concat, label %%check_seq
 check_seq:
@@ -206,13 +229,12 @@ set_ops:
   %%setresult = call i64 @scute_set_binary(i64 %%op, i64 %%a, i64 %%b)
   ret i64 %%setresult
 check_repeat:
-  %%op_mul = icmp eq i64 %%op, 2
-  %%a_int0 = icmp eq i64 %%at, 1
-  %%a_bool = icmp eq i64 %%at, 2
-  %%a_int = or i1 %%a_int0, %%a_bool
-  %%b_int0 = icmp eq i64 %%bt, 1
-  %%b_bool = icmp eq i64 %%bt, 2
-  %%b_int = or i1 %%b_int0, %%b_bool
+  %%a_int1 = icmp eq i64 %%at, 1
+  %%a_bool1 = icmp eq i64 %%at, 2
+  %%a_int = or i1 %%a_int1, %%a_bool1
+  %%b_int1 = icmp eq i64 %%bt, 1
+  %%b_bool1 = icmp eq i64 %%bt, 2
+  %%b_int = or i1 %%b_int1, %%b_bool1
   %%a_seq0 = or i1 %%a_list, %%a_tuple
   %%b_seq0 = or i1 %%b_list, %%b_tuple
   %%a_seq = or i1 %%a_seq0, %%a_str
