@@ -10,6 +10,42 @@ import (
 	"github.com/ddosian/scute/internal/native"
 )
 
+// TestNativeStringLiteralForms covers triple-quoted literals, implicitly
+// concatenated literals, prefixes and escapes end to end. Expected output was
+// cross-checked against CPython 3.12.
+func TestNativeStringLiteralForms(t *testing.T) {
+	requireNativeRuntime(t)
+	t.Parallel()
+
+	source := `message = """scute
+runs native"""
+print(message)
+print(len(message))
+print(repr(message))
+joined = ("scute "
+          "runs "
+          "native")
+print(joined)
+print("a" 'b' """c""" '''d''')
+print(r"raw\n" "normal\n")
+print("tab\tend")
+print("""quote " and ' inside""")
+print("""escaped \""" delimiter""")
+print("line \
+continued")
+print("hex:\x41\x42")
+`
+	want := "scute\nruns native\n17\n'scute\\nruns native'\nscute runs native\nabcd\nraw\\nnormal\n\ntab\tend\nquote \" and ' inside\nescaped \"\"\" delimiter\nline continued\nhex:AB\n"
+
+	run := runNative(t, source)
+	if run.status != 0 {
+		t.Fatalf("exit status = %d, stderr:\n%s", run.status, run.stderr)
+	}
+	if run.stdout != want {
+		t.Errorf("stdout mismatch\n got: %q\nwant: %q", run.stdout, want)
+	}
+}
+
 // TestNativeStrings covers string concatenation, repetition and the unchanged
 // comparison path. Expected output was cross-checked against CPython.
 func TestNativeStrings(t *testing.T) {

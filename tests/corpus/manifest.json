@@ -93,23 +93,11 @@
     },
     {
       "name": "defect_triple_quote",
-      "category": "defect: triple-quoted literals",
-      "expected_failure": {
-        "kind": "defect",
-        "reason": "a triple-quoted literal keeps two closing quote characters (string decodeString bug)",
-        "scute_exit": 0,
-        "stdout_contains": ["native\"\""]
-      }
+      "category": "string literals"
     },
     {
       "name": "defect_adjacent_strings",
-      "category": "defect: adjacent string literals",
-      "expected_failure": {
-        "kind": "defect",
-        "reason": "adjacent string literals are emitted with their quote characters and indentation instead of being concatenated",
-        "scute_exit": 0,
-        "stdout_contains": ["scute \"", "\"runs "]
-      }
+      "category": "string literals"
     },
     {
       "name": "defect_updated_dict",

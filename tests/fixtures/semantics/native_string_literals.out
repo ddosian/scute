@@ -1,0 +1,23 @@
+scute
+runs native
+17
+'scute\nruns native'
+scute runs native
+abcd
+leftright
+linecontinued
+quote " and ' inside
+single ' and " inside
+escaped """ delimiter
+ends with quote " 
+raw\n\t\x41
+raw \" quote
+unicode prefix
+tab	sep
+'line\nbreak'
+'carriage\rreturn'
+hex:ABC
+backslash:\
+line continuation
+3
+'adjacent literals'

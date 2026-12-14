@@ -232,6 +232,56 @@ func TestParseSpans(t *testing.T) {
 	}
 }
 
+// TestParseStringConstantsKeepSourceSpelling pins the merge shape the native
+// literal decoder relies on: a triple-quoted literal and a run of implicitly
+// concatenated literals each become one Constant whose Text is the verbatim
+// source span, including the whitespace and comments between chunks.
+func TestParseStringConstantsKeepSourceSpelling(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"triple", "x = \"\"\"a\nb\"\"\"\n", "\"\"\"a\nb\"\"\""},
+		{"adjacent", "x = (\"a\"\n     \"b\")\n", "\"a\"\n     \"b\""},
+		{"adjacent_comment", "x = (\"a\"  # note\n     \"b\")\n", "\"a\"  # note\n     \"b\""},
+		{"adjacent_continuation", "x = \"a\" \\\n    \"b\"\n", "\"a\" \\\n    \"b\""},
+	}
+	for _, test := range cases {
+		test := test
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			res, file := parse(t, test.src)
+			if res.HasErrors() {
+				t.Fatalf("diagnostics: %s", renderDiagnostics(res, test.src))
+			}
+			if len(res.Module.Body) != 1 {
+				t.Fatalf("module has %d statements, want 1", len(res.Module.Body))
+			}
+			assign, ok := res.Module.Body[0].(*ast.Assign)
+			if !ok {
+				t.Fatalf("statement is %T, want *ast.Assign", res.Module.Body[0])
+			}
+			constant, ok := assign.Value.(*ast.Constant)
+			if !ok {
+				t.Fatalf("value is %T, want *ast.Constant", assign.Value)
+			}
+			if constant.Kind != ast.Str {
+				t.Errorf("constant kind = %v, want Str", constant.Kind)
+			}
+			if constant.Text != test.want {
+				t.Errorf("constant text = %q, want %q", constant.Text, test.want)
+			}
+			span := constant.Span()
+			if got := string(file.Text()[span.Start:span.End]); got != test.want {
+				t.Errorf("span text = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestParseAllRepositoryFixtures(t *testing.T) {
 	t.Parallel()
 

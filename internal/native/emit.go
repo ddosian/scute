@@ -1149,69 +1149,10 @@ func slotIndex(fn *ir.Function, slot *ir.Slot) (int, bool) {
 	return 0, false
 }
 
-func decodeString(text string) string {
-	original := text
-	i := 0
-	for i < len(text) && isPrefix(text[i]) {
-		i++
-	}
-	if i >= len(text) || (text[i] != '\'' && text[i] != '"') {
-		return original
-	}
-	quote := text[i]
-	i++
-	if i+2 < len(text) && text[i] == quote && text[i+1] == quote {
-		i += 2
-	}
-	end := len(text)
-	if end > i && text[end-1] == quote {
-		end--
-	}
-	text = text[i:end]
-	var b strings.Builder
-	for j := 0; j < len(text); j++ {
-		if text[j] != '\\' || j+1 >= len(text) {
-			b.WriteByte(text[j])
-			continue
-		}
-		j++
-		switch text[j] {
-		case 'n':
-			b.WriteByte('\n')
-		case 'r':
-			b.WriteByte('\r')
-		case 't':
-			b.WriteByte('\t')
-		case '\\', '\'', '"':
-			b.WriteByte(text[j])
-		case 'x':
-			if j+2 < len(text) {
-				if value, err := strconv.ParseUint(text[j+1:j+3], 16, 8); err == nil {
-					b.WriteByte(byte(value))
-					j += 2
-				}
-			}
-		default:
-			b.WriteByte('\\')
-			b.WriteByte(text[j])
-		}
-	}
-	return b.String()
-}
-
 // isFloatRangeError reports whether strconv.ParseFloat rejected a literal only
 // because it is outside the finite double range. Python accepts such literals
 // and yields an infinity, so the emitter does the same.
 func isFloatRangeError(err error) bool {
 	var numberError *strconv.NumError
 	return errors.As(err, &numberError) && errors.Is(numberError.Err, strconv.ErrRange)
-}
-
-func isPrefix(c byte) bool {
-	switch c {
-	case 'r', 'R', 'b', 'B', 'u', 'U', 'f', 'F':
-		return true
-	default:
-		return false
-	}
 }

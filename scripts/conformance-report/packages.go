@@ -59,6 +59,7 @@ var phase7Packages = []workPackage{
 			"semantics/native_sorted.py",
 			"semantics/native_str_methods.py",
 			"semantics/native_string_indexing.py",
+			"semantics/native_string_literals.py",
 			"semantics/native_string_ops.py",
 			"semantics/native_tuples.py",
 			"semantics/native_unpacking.py",
