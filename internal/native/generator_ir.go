@@ -127,6 +127,10 @@ func (e *emitter) beginPlainFunction() {
 	e.genFrame = nil
 	e.genSpill = false
 	e.appendCells = make(map[int]string)
+	// The frame record is per emitted function; function() pushes a new one
+	// before the entry block.
+	e.frameReg = ""
+	e.frameLines = nil
 }
 
 func (e *emitter) emitGeneratorCreate(index int, fn *ir.Function, frame *generatorFrame) error {
@@ -170,6 +174,10 @@ func (e *emitter) emitGeneratorResume(index int, fn *ir.Function, frame *generat
 	e.genFrame = frame
 	e.genSpill = true
 	e.appendCells = make(map[int]string)
+	// Generator bodies stay off the frame stack until P7.21 gives them
+	// exception propagation across suspensions.
+	e.frameReg = ""
+	e.frameLines = nil
 	resumes, byKey := generatorResumes(fn)
 
 	e.line("define internal { i64, i64 } @scute_gen_%d(i64 %%gen) {", index)

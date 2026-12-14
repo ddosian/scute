@@ -18,6 +18,8 @@ func TestChecksPendingCoversConvertedFamilies(t *testing.T) {
 		ir.OpCall,
 		ir.OpLoadItem, ir.OpStoreItem, ir.OpDeleteItem,
 		ir.OpLoadAttr, ir.OpStoreAttr, ir.OpDeleteAttr,
+		ir.OpWithEnter, ir.OpWithExit,
+		ir.OpBuildClass, ir.OpImport,
 		ir.OpBinary, ir.OpInPlaceBinary, ir.OpUnary, ir.OpCompare,
 		ir.OpUnpack, ir.OpGetIter, ir.OpIterNext,
 	}

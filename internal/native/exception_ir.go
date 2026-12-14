@@ -10,15 +10,17 @@ import (
 // Exception values and explicit raise (P7.12).
 //
 // An exception value is a boxed object (tag 0) with logical kind 18. The layout
-// is five i64 words:
+// is six i64 words:
 //
-//	[kind = 18][role][type name][payload][cause]
+//	[kind = 18][role][type name][payload][cause][traceback]
 //
 // role 0 is a built-in exception class and therefore a callable constructor:
 // `payload` names the immediate base class (a tagged string, or None for
 // BaseException) and `cause` is None. role 1 is an exception instance:
 // `payload` is the tagged tuple of positional constructor arguments and `cause`
-// is either None or another exception instance.
+// is either None or another exception instance. `traceback` is None until the
+// value is raised (P7.16); scute_frame_capture replaces it with the tuple of
+// frame records current at the raise site.
 //
 // The class hierarchy is limited to the built-in names below. User-defined
 // exception classes inherit from Exception and therefore need the P7.08
@@ -201,6 +203,7 @@ func (e *emitter) raise(block *ir.Block, instr *ir.Instruction) error {
 	finalCause := e.temp()
 	e.line("  %s = load i64, ptr %s", finalCause, causeSlot)
 	e.line("  call void @scute_exception_set_cause(i64 %s, i64 %s)", finalTarget, finalCause)
+	e.line("  call void @scute_frame_capture(i64 %s)", finalTarget)
 	if e.genSpill {
 		// Generator bodies do not participate in the cooperative channel yet
 		// (P7.21); keep the immediate uncaught report so they cannot emit a
@@ -286,7 +289,7 @@ func (e *emitter) emitPropagate(block *ir.Block) {
 func (e *emitter) emitExceptionSupport(m containerMessages) {
 	text := `define internal i64 @scute_exception_class(i64 %name, i64 %base) {
 entry:
-  %ptr = call ptr @scute_alloc_words(i64 5)
+  %ptr = call ptr @scute_alloc_words(i64 6)
   store i64 @@KIND@@, ptr %ptr
   %rolep = getelementptr i64, ptr %ptr, i64 1
   store i64 0, ptr %rolep
@@ -296,13 +299,15 @@ entry:
   store i64 %base, ptr %basep
   %causep = getelementptr i64, ptr %ptr, i64 4
   store i64 3, ptr %causep
+  %tbp = getelementptr i64, ptr %ptr, i64 5
+  store i64 3, ptr %tbp
   %addr = ptrtoint ptr %ptr to i64
   ret i64 %addr
 }
 
 define internal i64 @scute_exception_new(i64 %name, i64 %args, i64 %cause) {
 entry:
-  %ptr = call ptr @scute_alloc_words(i64 5)
+  %ptr = call ptr @scute_alloc_words(i64 6)
   store i64 @@KIND@@, ptr %ptr
   %rolep = getelementptr i64, ptr %ptr, i64 1
   store i64 1, ptr %rolep
@@ -312,6 +317,8 @@ entry:
   store i64 %args, ptr %argsp
   %causep = getelementptr i64, ptr %ptr, i64 4
   store i64 %cause, ptr %causep
+  %tbp = getelementptr i64, ptr %ptr, i64 5
+  store i64 3, ptr %tbp
   %addr = ptrtoint ptr %ptr to i64
   ret i64 %addr
 }
@@ -447,9 +454,30 @@ withtext:
   ret i64 %line
 }
 
-; scute_uncaught_report renders the P7.12 traceback-shaped report. Explicit
-; causes are printed first with CPython's chaining sentence; frames, implicit
-; context and notes are P7.16/P7.17.
+; scute_traceback_chunk renders one exception's part of the report: the
+; traceback header and frames when the exception carries a traceback, then its
+; "Name: message" line. An exception with no recorded frames (an explicitly
+; constructed cause that was never raised) prints only its line, as CPython
+; does.
+define internal i64 @scute_traceback_chunk(i64 %exc, i64 %header) {
+entry:
+  %frames = call i64 @scute_traceback_frames(i64 %exc)
+  %emptyptr = ptrtoint ptr @@EMPTY@@ to i64
+  %empty = or i64 %emptyptr, 4
+  %hasframes = icmp ne i64 %frames, %empty
+  %line = call i64 @scute_exception_line_value(i64 %exc)
+  br i1 %hasframes, label %framed, label %plain
+framed:
+  %withheader = call i64 @scute_str_concat(i64 %header, i64 %frames)
+  %full = call i64 @scute_str_concat(i64 %withheader, i64 %line)
+  ret i64 %full
+plain:
+  ret i64 %line
+}
+
+; scute_uncaught_report renders the uncaught report. Explicit causes are
+; printed first with CPython's chaining sentence. Implicit context and notes are
+; P7.17.
 define internal i64 @scute_uncaught_report(i64 %exc, ptr %header, ptr %separator) {
 entry:
   %headerp = ptrtoint ptr %header to i64
@@ -458,20 +486,18 @@ entry:
   %excptr = inttoptr i64 %causeaddr to ptr
   %causep2 = getelementptr i64, ptr %excptr, i64 4
   %cause = load i64, ptr %causep2
-  %line = call i64 @scute_exception_line_value(i64 %exc)
-  %base = call i64 @scute_str_concat(i64 %headerv, i64 %line)
   %isnone = icmp eq i64 %cause, 3
   br i1 %isnone, label %done, label %chained
 chained:
-  %causeline = call i64 @scute_exception_line_value(i64 %cause)
-  %causereport = call i64 @scute_str_concat(i64 %headerv, i64 %causeline)
+  %causereport = call i64 @scute_traceback_chunk(i64 %cause, i64 %headerv)
   %sepp = ptrtoint ptr %separator to i64
   %sep = or i64 %sepp, 4
   %joined = call i64 @scute_str_concat(i64 %causereport, i64 %sep)
-  %reopened = call i64 @scute_str_concat(i64 %joined, i64 %headerv)
-  %full = call i64 @scute_str_concat(i64 %reopened, i64 %line)
+  %chunk = call i64 @scute_traceback_chunk(i64 %exc, i64 %headerv)
+  %full = call i64 @scute_str_concat(i64 %joined, i64 %chunk)
   ret i64 %full
 done:
+  %base = call i64 @scute_traceback_chunk(i64 %exc, i64 %headerv)
   ret i64 %base
 }
 
@@ -562,6 +588,7 @@ finish:
 		"@@SEP@@", e.str(": "),
 		"@@COMMA@@", e.str(", "),
 		"@@KEYWORDERR@@", m.exceptionKeyword,
+		"@@EMPTY@@", e.str(""),
 	)
 	e.out.WriteString(replacer.Replace(text))
 }

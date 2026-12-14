@@ -84,13 +84,18 @@ func lowerProgramModules(modules []moduleSource) (prog *ir.Program, err error) {
 		if index == 0 {
 			l.prog.Module = module
 		}
-		l.prog.Modules = append(l.prog.Modules, ir.ModuleInfo{
+		info := ir.ModuleInfo{
 			Name:        unit.name,
 			Function:    module,
 			Exports:     exports,
 			IsPackage:   unit.isPackage,
 			PackagePath: unit.packageDir,
-		})
+		}
+		if unit.file != nil {
+			info.File = unit.file.Name()
+			info.LineStarts = unit.file.LineStarts()
+		}
+		l.prog.Modules = append(l.prog.Modules, info)
 	}
 	return l.prog, nil
 }

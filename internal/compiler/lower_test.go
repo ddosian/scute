@@ -3,6 +3,7 @@ package compiler
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ddosian/scute/internal/ir"
@@ -96,5 +97,38 @@ func TestLowerPrograms(t *testing.T) {
 			t.Parallel()
 			lowerTestSource(t, tt.src)
 		})
+	}
+}
+
+// TestLowerProgramRecordsModuleSourceMetadata covers the metadata native
+// tracebacks consume: the module's display filename and its line table. Offsets
+// in instruction spans map through that table to one-based lines.
+func TestLowerProgramRecordsModuleSourceMetadata(t *testing.T) {
+	t.Parallel()
+
+	src := "x = 1\n\nraise ValueError('boom')\n"
+	program := lowerTestSource(t, src)
+	if len(program.Modules) != 1 {
+		t.Fatalf("modules = %d, want 1", len(program.Modules))
+	}
+	info := program.Modules[0]
+	if info.Name != "__main__" {
+		t.Errorf("module name = %q, want __main__", info.Name)
+	}
+	if info.File != "test.py" {
+		t.Errorf("module file = %q, want test.py", info.File)
+	}
+	if len(info.LineStarts) != 4 {
+		t.Fatalf("line starts = %v, want four lines", info.LineStarts)
+	}
+	if got := info.LineFor(0); got != 1 {
+		t.Errorf("LineFor(0) = %d, want 1", got)
+	}
+	raise := strings.Index(src, "raise")
+	if raise < 0 {
+		t.Fatal("fixture has no raise")
+	}
+	if got := info.LineFor(raise); got != 3 {
+		t.Errorf("LineFor(raise offset %d) = %d, want 3", raise, got)
 	}
 }

@@ -123,6 +123,15 @@ func (f *File) HadBOM() bool { return f.hadBOM }
 // line when the text ends with a newline.
 func (f *File) NumLines() int { return len(f.lines) }
 
+// LineStarts returns a copy of the byte offset of each physical line's start.
+// Element i is the start of line i+1. Consumers that must map offsets to lines
+// without holding the file — generated code carrying runtime line metadata, for
+// example — can binary search the returned slice. A copy is returned so the
+// file's index cannot be mutated through it.
+func (f *File) LineStarts() []int {
+	return append([]int(nil), f.lines...)
+}
+
 // Position converts a byte offset into a source position. Offsets outside the
 // file are clamped to the nearest valid position, which keeps diagnostics
 // rendering safe for buggy offsets.

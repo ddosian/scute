@@ -1,0 +1,6 @@
+Traceback (most recent call last):
+  File "testdata/traceback_nested.py", line 16, in <module>
+  File "testdata/traceback_nested.py", line 13, in outer
+  File "testdata/traceback_nested.py", line 9, in middle
+  File "testdata/traceback_nested.py", line 5, in divide
+ZeroDivisionError: division by zero

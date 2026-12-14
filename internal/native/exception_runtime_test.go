@@ -2,6 +2,7 @@ package native_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -25,22 +26,22 @@ func TestNativeExceptionRaiseBuiltins(t *testing.T) {
 		{
 			name:   "value error",
 			source: "raise ValueError(\"boom\")\n",
-			stderr: "Traceback (most recent call last):\nValueError: boom\n",
+			stderr: "Traceback (most recent call last):\n  File \"container.py\", line 1, in <module>\nValueError: boom\n",
 		},
 		{
 			name:   "type error",
 			source: "raise TypeError(\"bad\")\n",
-			stderr: "Traceback (most recent call last):\nTypeError: bad\n",
+			stderr: "Traceback (most recent call last):\n  File \"container.py\", line 1, in <module>\nTypeError: bad\n",
 		},
 		{
 			name:   "bare class",
 			source: "raise ValueError\n",
-			stderr: "Traceback (most recent call last):\nValueError\n",
+			stderr: "Traceback (most recent call last):\n  File \"container.py\", line 1, in <module>\nValueError\n",
 		},
 		{
 			name:   "assertion",
 			source: "assert False, \"nope\"\n",
-			stderr: "Traceback (most recent call last):\nAssertionError: nope\n",
+			stderr: "Traceback (most recent call last):\n  File \"container.py\", line 1, in <module>\nAssertionError: nope\n",
 		},
 	}
 
@@ -85,7 +86,7 @@ raise exc
 	if run.stdout != wantOut {
 		t.Errorf("stdout = %q, want %q", run.stdout, wantOut)
 	}
-	wantErr := "Traceback (most recent call last):\nValueError: ('a', 2)\n"
+	wantErr := "Traceback (most recent call last):\n  File \"container.py\", line 12, in <module>\nValueError: ('a', 2)\n"
 	if run.stderr != wantErr {
 		t.Errorf("stderr = %q, want %q", run.stderr, wantErr)
 	}
@@ -129,7 +130,7 @@ func TestNativeExceptionRaiseFrom(t *testing.T) {
 	t.Run("from none", func(t *testing.T) {
 		t.Parallel()
 		run := runNative(t, "raise ValueError(\"x\") from None\n")
-		want := "Traceback (most recent call last):\nValueError: x\n"
+		want := "Traceback (most recent call last):\n  File \"container.py\", line 1, in <module>\nValueError: x\n"
 		if run.stderr != want {
 			t.Errorf("stderr = %q, want %q", run.stderr, want)
 		}
@@ -149,7 +150,7 @@ func TestNativeExceptionRaiseFrom(t *testing.T) {
 	t.Run("invalid cause", func(t *testing.T) {
 		t.Parallel()
 		run := runNative(t, "raise ValueError(\"x\") from 5\n")
-		want := "Traceback (most recent call last):\nTypeError: exception causes must derive from BaseException\n"
+		want := "Traceback (most recent call last):\n  File \"container.py\", line 1, in <module>\nTypeError: exception causes must derive from BaseException\n"
 		if run.stderr != want {
 			t.Errorf("stderr = %q, want %q", run.stderr, want)
 		}
@@ -165,17 +166,18 @@ func TestNativeExceptionRaiseNonException(t *testing.T) {
 	cases := []struct {
 		name   string
 		source string
+		at     int
 	}{
-		{name: "int", source: "raise 5\n"},
-		{name: "none", source: "raise None\n"},
-		{name: "ordinary instance", source: "class C:\n    pass\nraise C()\n"},
+		{name: "int", source: "raise 5\n", at: 1},
+		{name: "none", source: "raise None\n", at: 1},
+		{name: "ordinary instance", source: "class C:\n    pass\nraise C()\n", at: 3},
 	}
 	for _, test := range cases {
 		test := test
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			run := runNative(t, test.source)
-			want := "Traceback (most recent call last):\nTypeError: exceptions must derive from BaseException\n"
+			want := fmt.Sprintf("Traceback (most recent call last):\n  File \"container.py\", line %d, in <module>\nTypeError: exceptions must derive from BaseException\n", test.at)
 			if run.stderr != want {
 				t.Errorf("stderr = %q, want %q", run.stderr, want)
 			}
@@ -195,7 +197,7 @@ func TestNativeExceptionIndirectConstructor(t *testing.T) {
 	run := runNative(t, `E = ValueError
 raise E("indirect")
 `)
-	want := "Traceback (most recent call last):\nValueError: indirect\n"
+	want := "Traceback (most recent call last):\n  File \"container.py\", line 2, in <module>\nValueError: indirect\n"
 	if run.stderr != want {
 		t.Errorf("stderr = %q, want %q", run.stderr, want)
 	}
@@ -213,7 +215,7 @@ func TestNativeExceptionShadowing(t *testing.T) {
 	run := runNative(t, `ValueError = TypeError
 raise ValueError("shadowed")
 `)
-	want := "Traceback (most recent call last):\nTypeError: shadowed\n"
+	want := "Traceback (most recent call last):\n  File \"container.py\", line 2, in <module>\nTypeError: shadowed\n"
 	if run.stderr != want {
 		t.Errorf("stderr = %q, want %q", run.stderr, want)
 	}

@@ -384,3 +384,24 @@ func TestLoad(t *testing.T) {
 		t.Error("Load(missing) returned nil error")
 	}
 }
+
+// TestLineStarts pins the line table copied into IR module metadata: element i
+// is the byte offset of line i+1, and callers cannot mutate the file index.
+func TestLineStarts(t *testing.T) {
+	t.Parallel()
+	f := source.FromBytes("lines.py", []byte("one\ntwo\r\nthree\n"))
+	got := f.LineStarts()
+	want := []int{0, 4, 9, 15}
+	if len(got) != len(want) {
+		t.Fatalf("LineStarts() = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("LineStarts()[%d] = %d, want %d", i, got[i], want[i])
+		}
+	}
+	got[0] = 99
+	if again := f.LineStarts(); again[0] != 0 {
+		t.Errorf("mutating the returned slice changed the file: %v", again)
+	}
+}

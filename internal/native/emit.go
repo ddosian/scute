@@ -63,6 +63,15 @@ type emitter struct {
 	genFrame *generatorFrame
 	genSpill bool
 
+	// frameReg is the current plain function's frame-stack record, a ptr SSA
+	// value defined before the entry block and updated before each
+	// possibly-raising instruction. It is empty inside generator bodies, which
+	// do not join the frame stack until P7.21 gives them exception support.
+	// frameLines is the current module's source line table (nil when the
+	// program carries no metadata, as in emitter unit tests).
+	frameReg   string
+	frameLines []int
+
 	// unwind is the label of the current function's unwind edge (see
 	// docs/decisions/0012-cooperative-error-channel.md). A converted raising
 	// instruction whose block has no exception region branches there.
@@ -376,6 +385,7 @@ func (e *emitter) function(index int, fn *ir.Function, m containerMessages) erro
 		return err
 	}
 	e.prepareAppendCells(fn)
+	e.beginFrame(fn)
 	e.line("  br label %%b%d", fn.Entry.ID)
 	for _, block := range fn.Blocks {
 		if err := e.block(fn, block); err != nil {
@@ -383,6 +393,7 @@ func (e *emitter) function(index int, fn *ir.Function, m containerMessages) erro
 		}
 	}
 	e.line("%s:", unwind)
+	e.endFrame()
 	e.line("  ret i64 %d", tagNone)
 	e.line("}")
 	e.line("")
@@ -395,6 +406,9 @@ func (e *emitter) block(fn *ir.Function, block *ir.Block) error {
 		return fmt.Errorf("native: empty block b%d", block.ID)
 	}
 	for _, instr := range block.Instructions {
+		if tracebackLineUpdate(instr) {
+			e.setFrameLine(instr)
+		}
 		if err := e.instruction(fn, block, instr); err != nil {
 			return err
 		}
@@ -411,6 +425,11 @@ func (e *emitter) block(fn *ir.Function, block *ir.Block) error {
 // followed by a pending check, so a helper that raises can never escape a
 // protected block. Instructions whose helpers still call scute_rt_error are
 // deliberately absent; see docs and the helper comments.
+//
+// BUILD_CLASS and IMPORT execute generated module or class-body code that uses
+// the channel, so an exception escaping either one must reach the enclosing
+// handler or unwind edge immediately instead of letting the caller continue
+// with a pending exception. Their helpers themselves do not raise.
 func checksPending(instr *ir.Instruction) bool {
 	if instr == nil {
 		return false
@@ -420,6 +439,7 @@ func checksPending(instr *ir.Instruction) bool {
 		ir.OpLoadItem, ir.OpStoreItem, ir.OpDeleteItem,
 		ir.OpLoadAttr, ir.OpStoreAttr, ir.OpDeleteAttr,
 		ir.OpWithEnter, ir.OpWithExit,
+		ir.OpBuildClass, ir.OpImport,
 		ir.OpBinary, ir.OpInPlaceBinary, ir.OpUnary, ir.OpCompare,
 		ir.OpUnpack, ir.OpGetIter, ir.OpIterNext:
 		return true
@@ -653,9 +673,11 @@ func (e *emitter) instruction(fn *ir.Function, block *ir.Block, instr *ir.Instru
 			if err != nil {
 				return err
 			}
+			e.endFrame()
 			e.line("  ret i64 %s", value)
 			return nil
 		}
+		e.endFrame()
 		e.line("  ret i64 %d", tagNone)
 		return nil
 	default:

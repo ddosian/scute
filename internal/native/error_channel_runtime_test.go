@@ -1,6 +1,7 @@
 package native_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -545,81 +546,97 @@ func TestNativeErrorChannelUncaught(t *testing.T) {
 		name   string
 		source string
 		line   string
+		at     int
 	}{
 		{
 			name:   "list index",
 			source: "print([1, 2][5])\n",
 			line:   "IndexError: list index out of range",
+			at:     1,
 		},
 		{
 			name:   "dict key",
 			source: "d = {\"a\": 1}\nprint(d[\"b\"])\n",
 			line:   "KeyError: 'b'",
+			at:     2,
 		},
 		{
 			name:   "attribute",
 			source: "class C:\n    pass\nprint(C().missing)\n",
 			line:   "AttributeError: attribute not found",
+			at:     3,
 		},
 		{
 			name:   "not callable",
 			source: "value = 5\nvalue()\n",
 			line:   "TypeError: object is not callable",
+			at:     2,
 		},
 		{
 			name:   "floor division by zero",
 			source: "print(1 // 0)\n",
 			line:   "ZeroDivisionError: integer division or modulo by zero",
+			at:     1,
 		},
 		{
 			name:   "float division by zero",
 			source: "print(1.0 / 0.0)\n",
 			line:   "ZeroDivisionError: division by zero",
+			at:     1,
 		},
 		{
 			name:   "unsupported operand type",
 			source: "print(\"x\" - 1)\n",
 			line:   "TypeError: unsupported operand type(s) for arithmetic",
+			at:     1,
 		},
 		{
 			name:   "bad unary operand",
 			source: "print(-\"x\")\n",
 			line:   "TypeError: bad operand type for unary operator",
+			at:     1,
 		},
 		{
 			name:   "unorderable types",
 			source: "print(1 < \"a\")\n",
 			line:   "TypeError: unorderable types",
+			at:     1,
 		},
 		{
 			name:   "unpack too few",
 			source: "a, b = [1]\n",
 			line:   "ValueError: not enough values to unpack (expected 2, got 1)",
+			at:     1,
 		},
 		{
 			name:   "unpack too many",
 			source: "a, b = [1, 2, 3]\n",
 			line:   "ValueError: too many values to unpack (expected 2)",
+			at:     1,
 		},
 		{
 			name:   "non iterable target",
 			source: "for value in 5:\n    print(value)\n",
 			line:   "TypeError: object is not iterable",
+			at:     1,
 		},
 		{
 			name:   "non iterator value",
 			source: "print(next(5))\n",
 			line:   "TypeError: object is not an iterator",
+			at:     1,
 		},
 		{
 			name:   "shift overflow",
 			source: "print(1 << 100000)\n",
 			line:   "OverflowError: shift count is too large",
+			at:     1,
 		},
 		{
 			name:   "power overflow",
 			source: "print(2 ** 100000)\n",
 			line:   "OverflowError: big integer power result is too large",
+			at:     1,
 		},
 	}
 
@@ -631,7 +648,7 @@ func TestNativeErrorChannelUncaught(t *testing.T) {
 			if run.status != 1 {
 				t.Fatalf("status = %d, want 1 (stderr: %s)", run.status, run.stderr)
 			}
-			want := "Traceback (most recent call last):\n" + test.line + "\n"
+			want := fmt.Sprintf("Traceback (most recent call last):\n  File \"container.py\", line %d, in <module>\n%s\n", test.at, test.line)
 			if run.stderr != want {
 				t.Errorf("stderr = %q, want %q", run.stderr, want)
 			}

@@ -13,6 +13,7 @@ package ir
 
 import (
 	"math/big"
+	"sort"
 
 	"github.com/ddosian/scute/internal/source"
 )
@@ -262,6 +263,15 @@ type ModuleInfo struct {
 	// Exports lists the module-level names in deterministic order. The backend
 	// uses it to populate module objects and to expand from-import *.
 	Exports []string
+	// File is the display name of the module's source file, as passed to the
+	// compiler. Native tracebacks render it in "File ..." lines. It is empty
+	// for a namespace package, which has no source file.
+	File string
+	// LineStarts holds the byte offset of each source line start, so a backend
+	// can map an instruction's source range to a one-based line number without
+	// depending on the source package. Element i starts line i+1. It is empty
+	// for a namespace package.
+	LineStarts []int
 	// IsPackage marks a package: a module backed by __init__.py or by a
 	// directory portion (a namespace package). Package module objects expose
 	// __path__, the directories searched for submodules.
@@ -269,6 +279,24 @@ type ModuleInfo struct {
 	// PackagePath is the directory searched for a package's submodules. It is
 	// empty for plain modules.
 	PackagePath string
+}
+
+// LineFor returns the one-based source line containing the byte offset, using
+// the module's recorded line table. Offsets outside the source are clamped to
+// the first or last line. A module without a line table reports line 1.
+func (m *ModuleInfo) LineFor(offset int) int {
+	if len(m.LineStarts) == 0 {
+		return 1
+	}
+	// LineStarts is ascending, so the number of starts at or below offset is
+	// the one-based line number.
+	line := sort.Search(len(m.LineStarts), func(i int) bool {
+		return m.LineStarts[i] > offset
+	})
+	if line == 0 {
+		return 1
+	}
+	return line
 }
 
 // ModuleGlobalName returns the IR global name that holds name in module.
