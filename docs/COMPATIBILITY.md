@@ -82,7 +82,9 @@ the differential harness in `tests/conformance/`.
 | No C runtime | The runtime is hand-written assembly; there is no C ABI or C runtime. | Avoids a second implementation language and libc. |
 | No GIL or threads | Concurrency is unsupported until a model is designed. | No threading runtime yet. |
 | No CPython C-extension ABI | Packages with native extensions cannot run. | Out of scope; no CPython ABI. |
-| Compiled standard library | The pinned `sys`/`math`/`os`/`time`/`builtins` subset plus pinned pure-Python `collections`, `itertools`, `functools`, `json`, `re`, `pathlib` and `dataclasses`; other modules fail with `IMP001`. | Explicit failures; [STDLIB.md](STDLIB.md) is the source of truth. |
+| Compiled standard library | The pinned `sys`/`math`/`os`/`time`/`builtins` subset plus pinned pure-Python `collections`, `itertools`, `functools`, `json`, `re`, `pathlib`, `dataclasses`, `bisect`, `heapq`, `string`, `textwrap` and `statistics`; other modules fail with `IMP001`. | Explicit failures; [STDLIB.md](STDLIB.md) is the source of truth. |
+| Native extension modules are not loadable | A searched module that exists only as a native extension (`.so`, `.pyd`, `.dylib`, ABI-tagged) reports `IMP006`; Scute does not embed CPython or load CPython binary extensions. [ADR-0015](decisions/0015-native-extensions.md) selects a direct C-ABI FFI layer with Scute-native bindings; packages such as `pygame` will need a Scute-native layer over SDL2 rather than their upstream CPython wheels. | Keeps the product path free of an embedded interpreter/C runtime; explicit diagnostic instead of a fake or silent shim. |
+| Namespace `__path__` is primary-only | The compiler resolves every PEP 420 namespace package portion across search roots, but the runtime `__path__` value currently lists only the first portion. | Package metadata carries one directory today; exposing all portions is a Phase 11 follow-up. |
 
 ---
 

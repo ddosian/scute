@@ -53,8 +53,9 @@ currently supports:
 - **Imports and standard library:** local modules, `__init__.py` packages,
   relative imports and namespace packages compiled into the artifact; pinned
   native `sys`, `math`, `os`, `time`, `builtins` and pinned pure-Python
-  `collections`, `itertools`, `functools`, `json`, `re`, `pathlib` and
-  `dataclasses` subsets. See [STDLIB.md](STDLIB.md) for every available name.
+  `collections`, `itertools`, `functools`, `json`, `re`, `pathlib`,
+  `dataclasses`, `bisect`, `heapq`, `string`, `textwrap` and `statistics`
+  subsets. See [STDLIB.md](STDLIB.md) for every available name.
   There is **no host Python fallback** and no third-party or C-extension
   support.
 
@@ -77,6 +78,8 @@ scute build program.py          # produce ./program native executable
 scute build program.py -o app   # choose the output path
 scute compile program.py -o app # alias for build
 scute run program.py            # build a temporary executable and run it
+scute run -I lib program.py     # add an import search root
+PYTHONPATH=lib scute run program.py
 echo 'print("hi")' | scute check -
 ```
 
@@ -115,8 +118,14 @@ Scute fails in four distinct ways ([NATIVE.md](NATIVE.md) §9):
 Common diagnostics specific to Scute:
 
 - **`IMP001`** — a module outside the pinned subset was imported (or the local
-  file/package was not found on the search path). Check [STDLIB.md](STDLIB.md);
-  `internal`/third-party packages are not available.
+  file/package was not found on the search path). Add roots with
+  `-I`/`--import-path` or `PYTHONPATH` for pure-Python code that fits the
+  supported language subset; check [STDLIB.md](STDLIB.md). Native extension
+  packages (for example `pygame`) are not available.
+- **`IMP006`** — a module resolves only to a native extension file
+  (`.so`/`.pyd`/`.dylib`/ABI-tagged). Scute does not load CPython binary
+  extensions; Phase 11 tracks the FFI boundary and a Scute-native `pygame`
+  layer.
 - **`IMP004` / missing-attribute errors** — a name exists in CPython's module
   but not in Scute's pinned subset (for example `collections.namedtuple`,
   `functools.lru_cache`, `sys.argv`, `os.path`). See [STDLIB.md](STDLIB.md).

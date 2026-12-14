@@ -11,11 +11,16 @@ All notable changes to Scute are recorded here. The format follows
 
 ### Added
 
-- Roadmap Phase 11 — Imports and Ecosystem Compatibility: planned work packages
-  for configurable import search paths, installed pure-Python packages, the
-  remaining Python 3.12 standard library, dynamic imports, the native
-  extension/FFI boundary and a `pygame` compatibility track. Not implemented
-  yet; see `ROADMAP.md`.
+- Phase 11 imports progress (in progress): CLI `-I`/`--import-path` and
+  `PYTHONPATH` import search roots with compiler `Options.SearchPaths` wiring;
+  multi-portion PEP 420 namespace package resolution across search roots;
+  `IMP006` diagnostics for extension-only modules (`.so`/`.pyd`/`.dylib`/
+  ABI-tagged); accepted ADR-0015 defining a direct target-C-ABI shared-library
+  FFI boundary with Scute-native bindings (rejecting embedded CPython) plus
+  pygame compatibility research; and pure-Python stdlib batch 3 adding
+  `bisect`, `heapq`, `string`, `textwrap` and `statistics`. The remaining
+  standard library, `sys.path`/`sys.modules`, FFI loader implementation, dynamic
+  imports and pygame remain open in `ROADMAP.md`.
 
 - Phase 9 production readiness completed: the curated real-world corpus grew
   from 20 to 50 deterministic programs (46 exact CPython matches, 4 documented

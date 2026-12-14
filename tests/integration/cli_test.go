@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -53,10 +54,16 @@ func TestMain(m *testing.M) {
 
 func runCLI(t *testing.T, stdin string, args ...string) (stdout, stderr string, exit int) {
 	t.Helper()
+	return runCLIWithEnv(t, stdin, nil, args...)
+}
+
+func runCLIWithEnv(t *testing.T, stdin string, env map[string]string, args ...string) (stdout, stderr string, exit int) {
+	t.Helper()
 	cmd := exec.Command(scuteBin, args...)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
+	cmd.Env = commandEnv(env)
 	var out, errOut bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errOut
@@ -69,6 +76,48 @@ func runCLI(t *testing.T, stdin string, args ...string) (stdout, stderr string, 
 		return out.String(), errOut.String(), exitErr.ExitCode()
 	}
 	return out.String(), errOut.String(), 0
+}
+
+// commandEnv builds a deterministic child environment: host PYTHONPATH is
+// removed so tests do not depend on the developer's environment, and overrides
+// replace any inherited values for the same variable.
+func commandEnv(overrides map[string]string) []string {
+	env := make([]string, 0, len(os.Environ())+len(overrides))
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if sameEnvKey(name, "PYTHONPATH") {
+			continue
+		}
+		if hasEnvOverride(overrides, name) {
+			continue
+		}
+		env = append(env, entry)
+	}
+	keys := make([]string, 0, len(overrides))
+	for name := range overrides {
+		keys = append(keys, name)
+	}
+	sort.Strings(keys)
+	for _, name := range keys {
+		env = append(env, name+"="+overrides[name])
+	}
+	return env
+}
+
+func hasEnvOverride(overrides map[string]string, name string) bool {
+	for candidate := range overrides {
+		if sameEnvKey(candidate, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func sameEnvKey(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }
 
 func TestBinaryVersion(t *testing.T) {
@@ -322,6 +371,111 @@ func TestBinaryRunsPackageImports(t *testing.T) {
 	if want := "pkg init\n7\n6\n10\n"; stdout != want {
 		t.Errorf("stdout = %q, want %q", stdout, want)
 	}
+}
+
+func TestBinaryImportSearchPaths(t *testing.T) {
+	libDir := t.TempDir()
+	extraDir := t.TempDir()
+	writeIntegrationTree(t, libDir, map[string]string{
+		"helper.py": "VALUE = 42\n\ndef add(a, b):\n    return a + b\n",
+		"alpha.py":  "VALUE = 'alpha'\n",
+	})
+	writeIntegrationTree(t, extraDir, map[string]string{
+		"beta.py": "VALUE = 'beta'\n",
+	})
+
+	mainDir := t.TempDir()
+	main := filepath.Join(mainDir, "main.py")
+	if err := os.WriteFile(main, []byte("import helper\nprint(helper.VALUE)\nprint(helper.add(2, 3))\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	splitMain := filepath.Join(mainDir, "split_main.py")
+	if err := os.WriteFile(splitMain, []byte("import alpha\nimport beta\nprint(alpha.VALUE)\nprint(beta.VALUE)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	missingMain := filepath.Join(mainDir, "missing_main.py")
+	if err := os.WriteFile(missingMain, []byte("import does_not_exist\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := "42\n5\n"
+	sep := string(os.PathListSeparator)
+
+	t.Run("run with -I", func(t *testing.T) {
+		stdout, stderr, exit := runCLI(t, "", "run", "-I", libDir, main)
+		if exit != 0 {
+			t.Fatalf("exit = %d, stderr = %q", exit, stderr)
+		}
+		if stdout != want {
+			t.Errorf("stdout = %q, want %q", stdout, want)
+		}
+	})
+
+	t.Run("run with --import-path=", func(t *testing.T) {
+		stdout, stderr, exit := runCLI(t, "", "run", "--import-path="+libDir, main)
+		if exit != 0 {
+			t.Fatalf("exit = %d, stderr = %q", exit, stderr)
+		}
+		if stdout != want {
+			t.Errorf("stdout = %q, want %q", stdout, want)
+		}
+	})
+
+	t.Run("compile with --import-path", func(t *testing.T) {
+		output := filepath.Join(t.TempDir(), "program")
+		if runtime.GOOS == "windows" {
+			output += ".exe"
+		}
+		stdout, stderr, exit := runCLI(t, "", "compile", main, "--import-path", libDir, "-o", output)
+		if exit != 0 {
+			t.Fatalf("exit = %d, stderr = %q", exit, stderr)
+		}
+		if stdout != "" {
+			t.Errorf("stdout = %q, want empty", stdout)
+		}
+		cmd := exec.Command(output)
+		var out, errOut bytes.Buffer
+		cmd.Stdout = &out
+		cmd.Stderr = &errOut
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("running compiled executable: %v (stderr %q)", err, errOut.String())
+		}
+		if out.String() != want {
+			t.Errorf("executable stdout = %q, want %q", out.String(), want)
+		}
+	})
+
+	t.Run("run with PYTHONPATH", func(t *testing.T) {
+		stdout, stderr, exit := runCLIWithEnv(t, "", map[string]string{"PYTHONPATH": libDir}, "run", main)
+		if exit != 0 {
+			t.Fatalf("exit = %d, stderr = %q", exit, stderr)
+		}
+		if stdout != want {
+			t.Errorf("stdout = %q, want %q", stdout, want)
+		}
+	})
+
+	t.Run("PYTHONPATH split ignores empty components", func(t *testing.T) {
+		pythonPath := libDir + sep + sep + extraDir + sep
+		stdout, stderr, exit := runCLIWithEnv(t, "", map[string]string{"PYTHONPATH": pythonPath}, "run", splitMain)
+		if exit != 0 {
+			t.Fatalf("exit = %d, stderr = %q", exit, stderr)
+		}
+		if want := "alpha\nbeta\n"; stdout != want {
+			t.Errorf("stdout = %q, want %q", stdout, want)
+		}
+	})
+
+	t.Run("missing module still fails", func(t *testing.T) {
+		_, stderr, exit := runCLI(t, "", "run", "-I", libDir, missingMain)
+		if exit != 1 {
+			t.Errorf("exit = %d, want 1", exit)
+		}
+		for _, want := range []string{"error[IMP001]", "cannot find module"} {
+			if !strings.Contains(stderr, want) {
+				t.Errorf("stderr missing %q:\n%s", want, stderr)
+			}
+		}
+	})
 }
 
 func TestBinaryCheckJSON(t *testing.T) {

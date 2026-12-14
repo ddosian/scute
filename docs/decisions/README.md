@@ -43,6 +43,7 @@ dependencies.
 | [0012](0012-cooperative-error-channel.md) | Cooperative error channel for catchable exceptions | Accepted |
 | [0013](0013-stability-policy.md) | Stability policy for the native runtime ABI and internal APIs | Accepted |
 | [0014](0014-cross-compilation.md) | Cross-compilation by explicit target selection | Accepted |
+| [0015](0015-native-extensions.md) | Native extensions via a target-C-ABI FFI binding layer | Accepted |
 
 ## Template
 

@@ -26,16 +26,18 @@ and testable.
 | 8 | Optimisation | **Complete** (folding, analysis reuse, local elimination, inlining, loop rotation, inline caches, fuzzing) |
 | 9 | Production readiness | **Complete** (six-target CI and release verification, support-claim audit, 50-program corpus, release readiness) |
 | 10 | Cross-compilation | **Complete** (target selection, cross-link support, six-host CI matrix and release matrix) |
-| 11 | Imports and ecosystem compatibility | **Not started** (full stdlib, installed pure-Python packages, native extensions and pygame) |
+| 11 | Imports and ecosystem compatibility | **In progress** (import paths, multi-portion namespaces, `IMP006`, ADR-0015 and stdlib batch 3 landed; full stdlib, sys objects, FFI and pygame remain) |
 | 12 | Runtime foundations: memory and containers | **Not started** (reclaiming memory management, hash-based containers, finalization and identity) |
 | 13 | Concurrency and async runtime | **Not started** (threading/GIL model, scheduler, timers and I/O readiness) |
 | 14 | Language completeness, performance and 1.0 readiness | **Not started** (remaining 3.12 gaps, introspection objects, optimisation/tooling, release readiness) |
 
 **Current milestone:** Phases 0–10 are complete; Phase 11 — Imports and
-Ecosystem Compatibility is the next milestone and is not started. Phases 12–14
-are planned follow-ons after Phase 11: runtime memory and containers, then
-concurrency and async, then language completeness, performance and 1.0
-readiness. The frontend and verified IR exist, the native backend emits textual
+Ecosystem Compatibility is in progress (configured search paths, multi-portion
+namespace packages, `IMP006`, ADR-0015 and pure-Python stdlib batch 3 have
+landed; `sys.path`/`sys.modules`, the remaining standard library, FFI loader
+implementation and pygame remain). Phases 12–14 are planned follow-ons after
+Phase 11: runtime memory and containers, then concurrency and async, then
+language completeness, performance and 1.0 readiness. The frontend and verified IR exist, the native backend emits textual
 LLVM IR linked with per-target hand-written assembly runtimes, the Phase 7
 compatibility surface is
 closed by the 77-fixture conformance suite, and the Phase 9 production-readiness
@@ -1622,7 +1624,7 @@ runtime; extending the runtime's Windows imports must update
 
 ## Phase 11 — Imports and Ecosystem Compatibility
 
-**Status:** Not started
+**Status:** In progress (import path contract, namespace merging, `IMP006`, ADR-0015 and stdlib batch 3 landed; full stdlib, `sys.path`/`sys.modules`, FFI loader implementation and pygame remain)
 
 **Objectives:** make imports work beyond the pinned local/pure-Python subset:
 support configurable import search paths and installed pure-Python packages,
@@ -1652,6 +1654,9 @@ external ABI require an ADR before implementation.
       read-only `sys.path` view and define precedence relative to built-ins and
       embedded modules. Tests cover precedence, duplicate roots, missing roots,
       traversal rejection and cross-target builds without host Python.
+      *Progress:* `-I`/`--import-path` and `PYTHONPATH` are wired through the
+      CLI and `Options.SearchPaths` with unit/integration tests; `sys.path` is
+      still unavailable.
 
 - [ ] **P11.02 — Installed pure-Python packages**
       Owner: Compiler + Runtime.
@@ -1662,6 +1667,10 @@ external ABI require an ADR before implementation.
       imports, and clear diagnostics pointing at the first unsupported
       construct. No `__pycache__`/bytecode dependency; source is compiled into
       the artifact.
+      *Progress:* multi-portion PEP 420 namespace resolution across search
+      roots is implemented and tested, including regular-package/module
+      precedence; extension-only modules report `IMP006`; runtime `__path__`
+      still exposes only the primary namespace portion.
 
 - [ ] **P11.03 — Python 3.12 standard-library completion**
       Owner: Runtime + Codegen + Testing.
@@ -1675,6 +1684,9 @@ external ABI require an ADR before implementation.
       equivalents with tests; every supported name is measured against CPython
       3.12 and documented. Modules that cannot be supported remain explicit
       diagnostics, never silent stubs.
+      *Progress:* pure-Python batch 3 adds `bisect`, `heapq`, `string`,
+      `textwrap` and `statistics` with CPython-3.12-pinned runtime tests; file
+      I/O and the remaining standard library are still open.
 
 - [ ] **P11.04 — Native extension boundary (ADR)**
       Owner: Architect + Runtime + Codegen.
@@ -1687,6 +1699,11 @@ external ABI require an ADR before implementation.
       (for example `IMP006`) when a module resolves only to a native extension
       that the selected target/backend cannot load, instead of reporting the
       package as absent.
+      *Progress:* ADR-0015 accepts a direct target-C-ABI shared-library FFI
+      layer with Scute-native bindings and rejects embedding CPython; compiler
+      import resolution reports `IMP006` for `.so`/`.pyd`/`.dylib`/ABI-tagged
+      extension-only modules. Runtime loading, binding declarations and
+      marshalling remain to be implemented.
 
 - [ ] **P11.05 — Dynamic imports and import hooks**
       Owner: Compiler + Runtime.
@@ -1719,6 +1736,9 @@ external ABI require an ADR before implementation.
       `README.md` and `ROADMAP.md` updated with measured import coverage and
       known failures; corpus programs covering real third-party-style imports
       including the pygame smoke case.
+      *Progress:* `IMP006` is implemented with extension-name and precedence
+      tests and documented; broader import-security documentation and the
+      pygame smoke corpus remain open.
 
 ### Acceptance criteria
 

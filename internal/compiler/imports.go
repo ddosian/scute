@@ -29,6 +29,11 @@ const (
 	// CodeRelativeImport reports a relative import that cannot be resolved from
 	// the importing module's package.
 	CodeRelativeImport diagnostics.Code = "IMP005"
+	// CodeNativeExtensionUnsupported reports an import that resolves only to a
+	// native extension module (.so/.pyd/.dylib). Scute has no native extension
+	// boundary yet (Phase 11 P11.04), so the module is reported as present but
+	// unsupported rather than missing.
+	CodeNativeExtensionUnsupported diagnostics.Code = "IMP006"
 )
 
 // moduleUnit is a module or package in the import graph. Native built-in
@@ -39,17 +44,27 @@ const (
 // __init__.py: it has no source or AST either, but it is a real module object
 // with an empty body and a __path__.
 type moduleUnit struct {
-	name       string
-	file       *source.File
-	mod        *ast.Module
-	info       *semantic.Info
-	builtin    bool
-	isPackage  bool
+	name      string
+	file      *source.File
+	mod       *ast.Module
+	info      *semantic.Info
+	builtin   bool
+	isPackage bool
+	// packageDir is the primary directory searched for submodules. It is the
+	// only entry of a regular package's __path__; for a multi-portion PEP 420
+	// namespace package it is the first portion in search-path order. The
+	// native backend currently renders only this primary directory in
+	// __path__; compiler-side resolution uses packageDirs to search every
+	// portion.
 	packageDir string
-	namespace  bool
-	stars      []string
-	globals    map[string]bool
-	exports    []string
+	// packageDirs lists every directory that may contain a package's
+	// submodules, in search-path order. Regular packages have one entry;
+	// multi-portion namespace packages have one entry per portion.
+	packageDirs []string
+	namespace   bool
+	stars       []string
+	globals     map[string]bool
+	exports     []string
 }
 
 func (u *moduleUnit) finish() {
@@ -349,11 +364,20 @@ func (l *moduleLoader) load(from *moduleUnit, name string, span source.Range) *m
 		return nil
 	}
 
+	if loc.extension {
+		l.addDiag(from, span, CodeNativeExtensionUnsupported,
+			"cannot import module %q: found native extension module %q; native extension modules are not supported yet (Phase 11 P11.04)",
+			name, loc.path)
+		l.state[name] = importDone
+		return nil
+	}
+
 	unit := &moduleUnit{
-		name:       name,
-		isPackage:  loc.isPackage,
-		packageDir: loc.packageDir,
-		namespace:  loc.namespace,
+		name:        name,
+		isPackage:   loc.isPackage,
+		packageDir:  loc.packageDir,
+		packageDirs: append([]string(nil), loc.packageDirs...),
+		namespace:   loc.namespace,
 	}
 	// Register the unit before reading or analysing its source so imports of
 	// the package being initialized can find it (a legal package self-import).
@@ -449,10 +473,31 @@ func isAncestorModule(name string, from *moduleUnit) bool {
 
 // moduleLocation is where a dotted import name was found.
 type moduleLocation struct {
-	path       string
-	isPackage  bool
+	path      string
+	isPackage bool
+	// packageDir is the primary directory searched for submodules: the first
+	// namespace portion in search-path order, or the regular package dir.
 	packageDir string
-	namespace  bool
+	// packageDirs lists every directory searched for submodules in
+	// search-path order. It has one entry for a regular package and one entry
+	// per portion for a multi-portion PEP 420 namespace package.
+	packageDirs []string
+	namespace   bool
+	// extension marks a location that resolved to a native extension file
+	// rather than Python source. load reports IMP006 for it.
+	extension bool
+}
+
+// searchDirs returns the directories that can contain submodules of the
+// resolved package.
+func (loc moduleLocation) searchDirs() []string {
+	if len(loc.packageDirs) > 0 {
+		return loc.packageDirs
+	}
+	if loc.packageDir != "" {
+		return []string{loc.packageDir}
+	}
+	return nil
 }
 
 // resolve locates a dotted module or package name on the local search path
@@ -473,11 +518,20 @@ func (l *moduleLoader) resolve(name string) (moduleLocation, bool) {
 		if !ok {
 			return moduleLocation{}, false
 		}
+		if found.extension {
+			// A native extension cannot be an intermediate package component.
+			// load diagnoses the extension parent before resolving its child;
+			// rejecting here also keeps direct resolve calls conservative.
+			if wantPackage {
+				return moduleLocation{}, false
+			}
+			return found, true
+		}
 		if wantPackage && !found.isPackage {
 			return moduleLocation{}, false
 		}
 		loc = found
-		roots = []string{found.packageDir}
+		roots = found.searchDirs()
 	}
 	return loc, true
 }
@@ -496,24 +550,33 @@ func validModulePart(part string) bool {
 	return filepath.IsLocal(part)
 }
 
-// resolveComponent finds one dotted component under roots. A regular package
-// (a directory with __init__.py) wins over a module file, which wins over a
-// namespace package portion (a directory without __init__.py). Namespace
-// packages use the first portion found on the search path; Scute does not yet
-// merge portions from later entries.
+// resolveComponent finds one dotted component under roots. Resolution follows
+// Python's path-entry order: a regular package (a directory with __init__.py)
+// or an extension/module file found in an earlier root stops the search, while
+// namespace package portions (directories without __init__.py) are collected
+// across every root and only win when no regular package or module file is
+// found anywhere on the search path. Within one root the precedence is regular
+// package, extension file, source module, namespace portion; path order decides
+// between roots. All namespace portions are returned in search-path order so a
+// dotted import can search every portion.
 func (l *moduleLoader) resolveComponent(roots []string, part string, wantPackage bool) (moduleLocation, bool) {
-	var namespaced *moduleLocation
+	var namespaceDirs []string
 	for _, root := range roots {
 		dir := filepath.Join(root, part)
 		if info, err := os.Stat(dir); err == nil && info.IsDir() {
 			initPath := filepath.Join(dir, "__init__.py")
 			if init, err := os.Stat(initPath); err == nil && !init.IsDir() {
-				return moduleLocation{path: initPath, isPackage: true, packageDir: dir}, true
+				return moduleLocation{
+					path:        initPath,
+					isPackage:   true,
+					packageDir:  dir,
+					packageDirs: []string{dir},
+				}, true
 			}
-			if namespaced == nil {
-				candidate := moduleLocation{isPackage: true, packageDir: dir, namespace: true}
-				namespaced = &candidate
-			}
+			namespaceDirs = append(namespaceDirs, dir)
+		}
+		if extPath, ok := nativeExtensionPath(root, part); ok {
+			return moduleLocation{path: extPath, extension: true}, true
 		}
 		if wantPackage {
 			continue
@@ -523,10 +586,67 @@ func (l *moduleLoader) resolveComponent(roots []string, part string, wantPackage
 			return moduleLocation{path: filePath}, true
 		}
 	}
-	if namespaced != nil {
-		return *namespaced, true
+	if len(namespaceDirs) > 0 {
+		return moduleLocation{
+			path:        "",
+			isPackage:   true,
+			packageDir:  namespaceDirs[0],
+			packageDirs: namespaceDirs,
+			namespace:   true,
+		}, true
 	}
 	return moduleLocation{}, false
+}
+
+// nativeExtensionPath reports whether root contains a native extension module
+// file named after part. Recognised forms are part.so, part.pyd, part.dylib,
+// part.abi3.so and CPython's part.cpython-*.so. Candidate suffixes are ranked
+// (CPython-tagged .so, .abi3.so, .so, .pyd, .dylib) and ties prefer the
+// lexicographically first name, so the result is deterministic. Only files
+// directly under root are inspected, so a match remains confined to the search
+// root.
+func nativeExtensionPath(root, part string) (string, bool) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return "", false
+	}
+	prefix := part + "."
+	bestRank := 0
+	bestName := ""
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		suffix := name[len(prefix):]
+		rank := 0
+		switch {
+		case strings.HasPrefix(suffix, "cpython-") && strings.HasSuffix(suffix, ".so") && len(suffix) > len("cpython-.so"):
+			rank = 1
+		case suffix == "abi3.so":
+			rank = 2
+		case suffix == "so":
+			rank = 3
+		case suffix == "pyd":
+			rank = 4
+		case suffix == "dylib":
+			rank = 5
+		default:
+			continue
+		}
+		path := filepath.Join(root, name)
+		if info, err := os.Stat(path); err != nil || info.IsDir() {
+			continue
+		}
+		if bestName == "" || rank < bestRank || (rank == bestRank && name < bestName) {
+			bestName = name
+			bestRank = rank
+		}
+	}
+	if bestName == "" {
+		return "", false
+	}
+	return filepath.Join(root, bestName), true
 }
 
 // moduleSources converts the loaded graph into lowering inputs. The entry

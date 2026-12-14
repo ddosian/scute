@@ -162,9 +162,10 @@ var modules = []Module{
 			{Name: "dir", Kind: Function},
 		},
 	},
-	// Pure-Python batch 1 (P7.31) and batch 2 (P7.32). Their exported names are
-	// compiled from the embedded sources, so Entries is empty and the compiler
-	// validates from-imports against the compiled module's globals.
+	// Pure-Python batch 1 (P7.31), batch 2 (P7.32) and batch 3 (P11.03). Their
+	// exported names are compiled from the embedded sources, so Entries is
+	// empty and the compiler validates from-imports against the compiled
+	// module's globals.
 	{Name: "collections", PurePython: true},
 	{Name: "itertools", PurePython: true},
 	{Name: "functools", PurePython: true},
@@ -172,6 +173,11 @@ var modules = []Module{
 	{Name: "re", PurePython: true},
 	{Name: "pathlib", PurePython: true},
 	{Name: "dataclasses", PurePython: true},
+	{Name: "bisect", PurePython: true},
+	{Name: "heapq", PurePython: true},
+	{Name: "string", PurePython: true},
+	{Name: "textwrap", PurePython: true},
+	{Name: "statistics", PurePython: true},
 }
 
 // pureSources maps a pure-Python built-in module name to its embedded file.
@@ -184,9 +190,14 @@ var pureSources = map[string]string{
 	"re":          "lib/re.py",
 	"pathlib":     "lib/pathlib.py",
 	"dataclasses": "lib/dataclasses.py",
+	"bisect":      "lib/bisect.py",
+	"heapq":       "lib/heapq.py",
+	"string":      "lib/string.py",
+	"textwrap":    "lib/textwrap.py",
+	"statistics":  "lib/statistics.py",
 }
 
-//go:embed lib/collections.py lib/itertools.py lib/functools.py lib/json.py lib/re.py lib/pathlib.py lib/dataclasses.py
+//go:embed lib/collections.py lib/itertools.py lib/functools.py lib/json.py lib/re.py lib/pathlib.py lib/dataclasses.py lib/bisect.py lib/heapq.py lib/string.py lib/textwrap.py lib/statistics.py
 var pureLib embed.FS
 
 // Source returns the pinned pure-Python source for a built-in module. The

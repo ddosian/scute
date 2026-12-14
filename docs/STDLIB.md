@@ -9,12 +9,15 @@ The registry lives in `internal/stdlib/stdlib.go`. The compiler uses it to
 resolve imports and validate from-imports; the native emitter uses it to build
 module objects and lower calls.
 
-**Current scope:** this page describes the pinned subset from Phase 7. Broader
-import support — configurable search paths, installed pure-Python packages,
-the rest of the CPython 3.12 standard library, dynamic imports and native
-extension/FFI boundaries for packages such as `pygame` — is planned as
-[ROADMAP.md](../ROADMAP.md) Phase 11. Until those packages land, modules outside
-this subset fail with `IMP001` as described below.
+**Current scope:** this page describes the pinned subset from Phase 7 plus the
+Phase 11 work landed so far: configurable CLI/`PYTHONPATH` search roots,
+multi-portion namespace resolution and pure-Python batch 3 (`bisect`, `heapq`,
+`string`, `textwrap`, `statistics`). The rest of the CPython 3.12 standard
+library, `sys.path`/`sys.modules`, dynamic imports and the native extension/FFI
+loader (ADR-0015, including a Scute-native `pygame` layer over SDL2) remain
+open in [ROADMAP.md](../ROADMAP.md) Phase 11. Modules genuinely outside the
+current subset fail with `IMP001`; extension-only modules found on the search
+path fail with `IMP006`.
 
 ---
 
@@ -38,8 +41,9 @@ this subset fail with `IMP001` as described below.
 6. **Growth is deliberate.** Adding a module or an attribute updates this file,
    `docs/LANGUAGE_SUPPORT.md` and the tests in the same change.
 
-The pure-Python batches are P7.31 (`collections`, `itertools`, `functools`)
-and P7.32 (`json`, `re`, `pathlib`, `dataclasses`). Their sources live in
+The pure-Python batches are P7.31 (`collections`, `itertools`, `functools`),
+P7.32 (`json`, `re`, `pathlib`, `dataclasses`) and the P11.03 batch 3
+(`bisect`, `heapq`, `string`, `textwrap`, `statistics`). Their sources live in
 `internal/stdlib/lib/` and are embedded with `//go:embed`;
 `internal/compiler/imports.go` compiles them through the normal frontend and
 import graph, so they share module caching and diagnostics. They are pinned
@@ -259,23 +263,113 @@ and `weakref_slot` raise explicit `TypeError`. The generated `__init__` uses
 `*args/**kwargs` rather than a real signature, `default_factory` supports the
 common builtin types, and generated repr uses `__name__`.
 
-## 15. Import interaction
+## 15. `bisect`
+
+Pinned pure-Python subset matching CPython 3.12's bisection algorithms.
+
+| Name | Behaviour |
+|------|-----------|
+| `bisect_left`, `bisect_right`, `bisect` | Return the insertion index in a sorted sequence, with optional `lo=0`, `hi=None` and keyword-only `key=None`. `bisect` is an alias for `bisect_right`. Negative `lo` raises `ValueError("lo must be non-negative")`. |
+| `insort_left`, `insort_right`, `insort` | Insert with `list.insert` at the matching bisection index, with the same bounds and `key=` support. `insort` is an alias for `insort_right`. |
+
+The search compares with `<` only, matching CPython's bisect ordering. Missing
+names are absent and fail explicitly.
+
+## 16. `heapq`
+
+Pinned pure-Python heap queue subset.
+
+| Name | Behaviour |
+|------|-----------|
+| `heappush(heap, item)`, `heappop(heap)`, `heapreplace(heap, item)`, `heappushpop(heap, item)`, `heapify(heap)` | Standard min-heap operations on a `list`, mirroring CPython 3.12's pure-Python algorithms. Non-list arguments raise the CPython-shaped `TypeError`; popping or replacing in an empty heap raises `IndexError("index out of range")`. |
+| `nsmallest(n, iterable, key=None)`, `nlargest(n, iterable, key=None)` | Stable selection equivalent to `sorted(..., reverse=True)[:n]`; ties retain input order. Non-positive `n` returns `[]`, and `n` larger than the input returns the full sorted result. |
+| `merge(*iterables, key=None, reverse=False)` | Lazy generator yielding the sorted merge of sorted inputs, stable by iterable order. Unlike CPython it materialises each input on first iteration because the runtime has no first-class `iter()` builtin, so infinite inputs hang. |
+
+The internal max-heap helpers (`_heapify_max`, `_heappop_max`,
+`_heapreplace_max`) are absent; importing them is an explicit error.
+
+## 17. `string`
+
+Pinned pure-Python subset.
+
+Constants are byte-identical to CPython 3.12: `whitespace`,
+`ascii_lowercase`, `ascii_uppercase`, `ascii_letters`, `digits`, `hexdigits`,
+`octdigits`, `punctuation` and `printable`.
+
+| Name | Behaviour |
+|------|-----------|
+| `capwords(s, sep=None)` | Splits with `sep` (whitespace runs when `None`), capitalises each word and joins with `sep` or a single space. Empty `sep` raises `ValueError("empty separator")`. |
+
+**Divergence:** `capwords` uses ASCII case mapping; a non-ASCII code point
+raises `NotImplementedError` instead of consulting Unicode case tables.
+`Formatter` and `Template` are absent and fail explicitly.
+
+## 18. `textwrap`
+
+Pinned pure-Python subset.
+
+| Name | Behaviour |
+|------|-----------|
+| `TextWrapper` | Mutable options `width`, `initial_indent`, `subsequent_indent`, `expand_tabs`, `replace_whitespace`, `fix_sentence_endings`, `break_long_words`, `drop_whitespace`, `break_on_hyphens`, `tabsize`, `max_lines` and `placeholder`, with `wrap(text)` and `fill(text)`. |
+| `wrap(text, width=70, **kwargs)`, `fill(text, width=70, **kwargs)` | Convenience wrappers constructing `TextWrapper`. |
+| `shorten(text, width, **kwargs)` | Collapses whitespace and truncates to one line with `placeholder`; `max_lines=` is rejected as a duplicate argument. |
+| `dedent(text)` | Removes the common leading spaces/tabs across non-blank lines, normalises whitespace-only lines to empty lines, and preserves line endings. Mixed tabs and spaces are not considered equal, matching CPython. |
+| `indent(text, prefix, predicate=None)` | Prefixes lines selected by `predicate` (by default non-whitespace lines), preserving line endings. |
+
+**Divergences:** word/punctuation classification is ASCII-only (ASCII letters,
+digits and underscore are word characters; other code points are ordinary
+characters), and whitespace handling recognises the six US-ASCII whitespace
+characters CPython's `textwrap` uses. `indent()` line splitting covers `\n`,
+`\r\n`, `\r`, `\v` and `\f` rather than the full Unicode line-break set.
+Invalid `width` and oversized `placeholder` raise CPython's `ValueError`
+messages.
+
+## 19. `statistics`
+
+Pinned pure-Python subset using exact integer-ratio arithmetic for int, bool
+and float inputs.
+
+| Name | Behaviour |
+|------|-----------|
+| `StatisticsError` | `ValueError` subclass raised for empty/under-sized data and empty `mode` input. |
+| `mean(data)`, `fmean(data)` | Exact arithmetic mean; `mean` returns `int` for exact int/bool results and otherwise `float`. `fmean` always returns a float via rounded exact sum then division. `fmean(weights=...)` raises an explicit `TypeError`. |
+| `median(data)`, `median_low(data)`, `median_high(data)` | Sorted middle value; even-length `median` interpolates as `(a + b) / 2`. |
+| `mode(data)`, `multimode(data)` | Most frequent value(s), retaining first-occurrence order for ties and multimodes. |
+| `pvariance(data, mu=None)`, `variance(data, xbar=None)` | Population/sample variance; optional supplied center is applied with ordinary numeric subtraction like CPython. Return type follows CPython's int/float coercion. |
+| `pstdev(data, mu=None)`, `stdev(data, xbar=None)` | Square roots of population/sample variance using CPython's exact round-to-odd integer square-root method for correctly rounded floats. |
+
+**Divergences:** non-finite floats produce IEEE `NaN`/infinity results for all
+of these functions, whereas CPython 3.12 happens to raise `AttributeError` from
+`stdev`/`pstdev` on infinite input. `Decimal`, `Fraction` and custom real
+types are unsupported, and `NormalDist`, `quantiles`, `median_grouped`,
+geometric/harmonic means, covariance/correlation and linear regression are
+absent.
+
+## 20. Import interaction
 
 - Local absolute modules/packages (`import helper`, `from pkg import name`,
   `import pkg.mod`) and the built-in modules above share one resolver. The
-  entry directory and `Options.SearchPaths` are searched first; built-in and
-  embedded pure-Python modules take precedence only when no local file or
-  package has that name.
+  entry directory, explicit `-I`/`--import-path` roots, `PYTHONPATH`
+  components (CLI) and `Options.SearchPaths` (Go API) are searched first in
+  that order; built-in and embedded pure-Python modules take precedence only
+  when no local file or package has that name.
 - `__init__.py` packages, submodules/subpackages, relative imports and
-  `__path__` are supported after P7.29. Namespace packages use the first
-  search-path portion.
+  `__path__` are supported after P7.29. PEP 420 namespace packages merge all
+  matching search-path portions for resolution with CPython-compatible
+  precedence (regular package > extension file > `.py` module > namespace
+  portion within a root; earlier roots win search-path order). The runtime
+  `__path__` value still exposes only the primary first portion.
 - `from math import *` and other star imports from built-in modules are
   rejected explicitly. Embedded pure-Python modules keep the built-in
   no-star-import rule. Star imports from local modules remain supported.
 - A module outside the subset is an `IMP001` diagnostic naming the search path
   and the documented subset; it never falls back to the host interpreter.
+  When a name resolves only to a native extension file (`.so`, `.pyd`,
+  `.dylib`, `.abi3.so` or a CPython `cpython-*` tag), the compiler reports
+  `IMP006` naming the module and path: native extension modules are not
+  supported yet (ADR-0015 defines the future Scute-native FFI boundary).
 
-## 16. Testing
+## 21. Testing
 
 - Differential fixtures: `native_stdlib.py` compares the documented
   `sys`/`math`/`os`/`builtins` surface with CPython; `native_time.py` checks the
@@ -289,7 +383,13 @@ common builtin types, and generated repr uses `__name__`.
   `internal/native/stdlib_pure_runtime_test.go` covers the embedded module
   surface and explicit errors; `internal/stdlib/stdlib_test.go` checks the
   embedded registry; `internal/native/stdlib_batch2_runtime_test.go` covers the
-  batch-2 surface and repr/str hooks.
+  batch-2 surface and repr/str hooks; `internal/native/stdlib_batch3_runtime_test.go`
+  covers the batch-3 surface with CPython 3.12-pinned outputs, options,
+  compile diagnostics and explicit error paths.
+  `internal/compiler/import_compat_test.go` covers multi-portion namespace
+  resolution, search-path precedence and `IMP006` extension diagnostics;
+  `internal/cli/importpath_test.go` and `tests/integration/cli_test.go` cover
+  `-I`/`--import-path` and `PYTHONPATH`.
   `internal/native/time_format_runtime_test.go` covers clocks, aliases and
   fixed-format specs.
 - The fixtures are part of the per-area conformance report in P7.33.

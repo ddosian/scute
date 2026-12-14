@@ -70,6 +70,9 @@ func FuzzImportResolution(f *testing.F) {
 		}
 		assertResolvedWithinRoot(t, root, loc.path)
 		assertResolvedWithinRoot(t, root, loc.packageDir)
+		for _, dir := range loc.packageDirs {
+			assertResolvedWithinRoot(t, root, dir)
+		}
 	})
 }
 
@@ -109,5 +112,8 @@ func TestImportResolutionRejectsNonLocalComponents(t *testing.T) {
 		}
 		assertResolvedWithinRoot(t, root, loc.path)
 		assertResolvedWithinRoot(t, root, loc.packageDir)
+		for _, dir := range loc.packageDirs {
+			assertResolvedWithinRoot(t, root, dir)
+		}
 	}
 }

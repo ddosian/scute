@@ -68,16 +68,31 @@ func parseJSONDiagnostics(t *testing.T, text string) testJSONEnvelope {
 	return env
 }
 
+func noEnv(string) (string, bool) { return "", false }
+
 func run(t *testing.T, stdin string, color bool, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	return runWithLookupEnv(t, stdin, color, noEnv, args...)
+}
+
+func runWithLookupEnv(t *testing.T, stdin string, color bool, lookupEnv func(string) (string, bool), args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 	var out, errOut bytes.Buffer
 	code = cli.Run(context.Background(), cli.Env{
-		Stdin:  strings.NewReader(stdin),
-		Stdout: &out,
-		Stderr: &errOut,
-		Color:  color,
+		Stdin:     strings.NewReader(stdin),
+		Stdout:    &out,
+		Stderr:    &errOut,
+		Color:     color,
+		LookupEnv: lookupEnv,
 	}, args)
 	return out.String(), errOut.String(), code
+}
+
+func envLookup(values map[string]string) func(string) (string, bool) {
+	return func(name string) (string, bool) {
+		value, ok := values[name]
+		return value, ok
+	}
 }
 
 func writeSource(t *testing.T, name, content string) string {
@@ -87,6 +102,13 @@ func writeSource(t *testing.T, name, content string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func writeModule(t *testing.T, dir, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestHelp(t *testing.T) {
@@ -286,6 +308,117 @@ func TestBuildHelpMentionsDynamicTargets(t *testing.T) {
 				t.Errorf("%s help missing %q:\n%s", cmd, want, stdout)
 			}
 		}
+	}
+}
+
+func TestImportPathHelp(t *testing.T) {
+	t.Parallel()
+	for _, cmd := range []string{"check", "build", "compile", "run"} {
+		cmd := cmd
+		t.Run(cmd, func(t *testing.T) {
+			t.Parallel()
+			stdout, _, code := run(t, "", false, cmd, "-h")
+			if code != cli.ExitOK {
+				t.Fatalf("%s -h exit = %d", cmd, code)
+			}
+			for _, want := range []string{"-I DIR", "--import-path DIR", "--import-path=DIR", "PYTHONPATH", "FILE's directory"} {
+				if !strings.Contains(stdout, want) {
+					t.Errorf("%s help missing %q:\n%s", cmd, want, stdout)
+				}
+			}
+		})
+	}
+}
+
+func TestImportPathFlagValidation(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"missing short directory", []string{"-I"}, "requires a directory"},
+		{"missing long directory", []string{"--import-path"}, "requires a directory"},
+		{"empty short equals", []string{"-I="}, "requires a non-empty directory"},
+		{"empty long equals", []string{"--import-path="}, "requires a non-empty directory"},
+		{"empty short argument", []string{"-I", ""}, "requires a non-empty directory"},
+		{"flag instead of directory", []string{"-I", "--json"}, "requires a directory"},
+	}
+	for _, cmd := range []string{"check", "build", "compile", "run"} {
+		cmd := cmd
+		t.Run(cmd, func(t *testing.T) {
+			t.Parallel()
+			for _, tc := range cases {
+				tc := tc
+				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
+					args := append([]string{cmd}, tc.args...)
+					_, stderr, code := run(t, "", false, args...)
+					if code != cli.ExitUsage {
+						t.Errorf("exit = %d, want %d; stderr = %q", code, cli.ExitUsage, stderr)
+					}
+					for _, want := range []string{tc.want, "usage: scute " + cmd} {
+						if !strings.Contains(stderr, want) {
+							t.Errorf("stderr missing %q: %q", want, stderr)
+						}
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestImportSearchPathResolution(t *testing.T) {
+	t.Parallel()
+	firstLib := t.TempDir()
+	secondLib := t.TempDir()
+	writeModule(t, firstLib, "helper.py", "VALUE = 'first'\n")
+	writeModule(t, secondLib, "helper.py", "VALUE = 'second'\n")
+	writeModule(t, firstLib, "alpha.py", "VALUE = 'alpha'\n")
+	writeModule(t, secondLib, "beta.py", "VALUE = 'beta'\n")
+
+	sourceDir := t.TempDir()
+	main := filepath.Join(sourceDir, "main.py")
+	if err := os.WriteFile(main, []byte("import helper\nprint(helper.VALUE)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	splitMain := filepath.Join(sourceDir, "split_main.py")
+	if err := os.WriteFile(splitMain, []byte("import alpha\nimport beta\nprint(alpha.VALUE)\nprint(beta.VALUE)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	sep := string(os.PathListSeparator)
+	cases := []struct {
+		name string
+		args []string
+		env  map[string]string
+		want string
+	}{
+		{"single short flag", []string{"-I", firstLib, main}, nil, "first\n"},
+		{"single long equals", []string{"--import-path=" + secondLib, main}, nil, "second\n"},
+		{"repeated flags keep order", []string{"-I", firstLib, "-I", secondLib, main}, nil, "first\n"},
+		{"repeated flags reversed", []string{"--import-path", secondLib, "-I", firstLib, main}, nil, "second\n"},
+		{"pythonpath fallback", []string{main}, map[string]string{"PYTHONPATH": firstLib}, "first\n"},
+		{"split ignores empty components", []string{splitMain}, map[string]string{"PYTHONPATH": firstLib + sep + sep + secondLib + sep}, "alpha\nbeta\n"},
+		{"explicit flag precedes pythonpath", []string{"-I", secondLib, main}, map[string]string{"PYTHONPATH": firstLib}, "second\n"},
+		{"short equals precedes pythonpath", []string{"-I=" + secondLib, main}, map[string]string{"PYTHONPATH": firstLib}, "second\n"},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			args := append([]string{"run"}, tc.args...)
+			stdout, stderr, code := runWithLookupEnv(t, "", false, envLookup(tc.env), args...)
+			if code != cli.ExitOK {
+				t.Fatalf("exit = %d, want %d; stderr = %q", code, cli.ExitOK, stderr)
+			}
+			if stdout != tc.want {
+				t.Errorf("stdout = %q, want %q", stdout, tc.want)
+			}
+			if stderr != "" {
+				t.Errorf("stderr = %q, want empty", stderr)
+			}
+		})
 	}
 }
 

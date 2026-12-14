@@ -14,6 +14,7 @@ reading material for implementers.
 | [testing-strategy.md](testing-strategy.md) | How do we test a compiler against CPython without lying to ourselves? |
 | [cpython-lexer-line-structure.md](cpython-lexer-line-structure.md) | How does CPython 3.12 tokenize lines, indentation, continuations and EOF? |
 | [cpython-lexer-literals.md](cpython-lexer-literals.md) | How does CPython 3.12 tokenize numbers, strings, escapes, f-strings and comments? |
+| [pygame-compat.md](pygame-compat.md) | What does `import pygame` require from Scute, and what staged subset is realistic over SDL2 FFI? |
 
 Useful sources named in the reports:
 

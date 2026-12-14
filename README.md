@@ -32,7 +32,12 @@ security review, machine-readable diagnostics, versioned benchmark snapshots,
 clean-checkout bootstrap verification, and a six-target reproducible release
 workflow with per-runner artifact smoke tests. Cross-compilation support
 (`--target OS/ARCH`, Phase 10) emits all six native targets from any supported
-host using clang and LLVM lld. No tagged release has been published yet.
+host using clang and LLVM lld. Phase 11 is in progress: `-I`/`--import-path`
+and `PYTHONPATH` search roots, multi-portion namespace packages, `IMP006`
+extension diagnostics, ADR-0015's FFI boundary decision and stdlib batch 3
+(`bisect`, `heapq`, `string`, `textwrap`, `statistics`) have landed; the full
+standard library, `sys.path`/`sys.modules`, FFI loading and `pygame` remain. No
+tagged release has been published yet.
 
 Phase 7 closed the compatibility milestone for the measured native subset:
 classes, inheritance and metaclasses; descriptors/properties/slots;
@@ -75,6 +80,7 @@ What exists today:
 | CLI (`check`, `build`, `compile`, `run`, `version`, `help`) | Working; `build`/`compile` produce native executables, `run` builds and executes, `check` needs no toolchain |
 | Cross-compilation | `build`/`compile --target OS/ARCH` emits all six supported targets from any supported host with clang + LLVM lld |
 | Native differential subset | all 77 fixtures match CPython 3.12; none are skipped |
+| Import paths | `-I`/`--import-path` and `PYTHONPATH` add roots; multi-portion namespace packages resolve across roots; extension-only modules report `IMP006` |
 | Real-world corpus | 50 deterministic programs: 46 exact CPython matches, 4 documented boundaries, 0 defects; see [docs/PHASE9_REPORT.md](docs/PHASE9_REPORT.md) |
 | Multi-module compilation and imports | Local modules, packages, relative imports and a pinned stdlib subset compile into the artifact |
 | Memory management | Not implemented; the bootstrap runtime does not reclaim |
@@ -110,10 +116,11 @@ the supported surface or await the first release tag and are tracked in
   semantics.
 - A scheduler/event loop, custom `__await__`, and file I/O or standard-library
   modules outside the documented subset.
-- Full import compatibility (Phase 11): configurable import paths and installed
-  pure-Python packages, the complete Python 3.12 standard library, dynamic
-  imports, and a native extension/FFI boundary — the prerequisite for packages
-  such as `pygame`.
+- Full import compatibility (Phase 11, in progress): configured import paths
+  and multi-portion pure-Python namespace packages have landed, while
+  `sys.path`/`sys.modules`, the complete Python 3.12 standard library, dynamic
+  imports, the native extension/FFI loader and a Scute-native `pygame` layer
+  remain.
 - The first tagged release: the release workflow builds and smoke-tests all six
   artifacts before publishing, but no tag has been pushed and checksums are
   unsigned.
@@ -188,6 +195,8 @@ scute build program.py -o app   # build ./app
 scute build program.py --target linux/arm64 -o app # cross-compile
 scute compile program.py -o app # alias for build; native executable
 scute run program.py            # build a temporary executable and run it
+scute run -I lib program.py     # add an import search root (repeatable)
+scute build program.py --import-path lib
 scute version                   # build metadata
 scute help [command]            # help, per command too
 ```
@@ -198,7 +207,10 @@ scute help [command]            # help, per command too
 `linux/amd64`, `windows/amd64` and `windows/arm64`; the default is the host
 target. Cross-target builds need clang and LLVM lld, but no target SDK.
 `scute run` executes host-target programs only. Program arguments for `run` are
-not forwarded yet. Use `-` as the file name to read from standard input:
+not forwarded yet. `-I DIR`/`--import-path DIR` (repeatable) and the `PYTHONPATH`
+environment variable add import search roots after the entry file's directory;
+built-in and embedded modules still resolve only when no local module/package
+matches. Use `-` as the file name to read from standard input:
 
 ```sh
 echo 'print("hi")' | scute check -

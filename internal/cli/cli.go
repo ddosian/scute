@@ -9,10 +9,10 @@ package cli
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/ddosian/scute/internal/compiler"
@@ -40,6 +40,9 @@ type Env struct {
 	Stderr io.Writer
 	// Color enables ANSI colors in diagnostics.
 	Color bool
+	// LookupEnv looks up an environment variable such as PYTHONPATH. Nil
+	// defaults to os.LookupEnv.
+	LookupEnv func(string) (string, bool)
 }
 
 // App executes CLI commands. Use [Run] unless testing internals.
@@ -65,7 +68,36 @@ func normalize(env Env) Env {
 	if env.Stderr == nil {
 		env.Stderr = io.Discard
 	}
+	if env.LookupEnv == nil {
+		env.LookupEnv = os.LookupEnv
+	}
 	return env
+}
+
+// importSearchPaths returns the explicit import roots followed by entries from
+// PYTHONPATH. The compiler always searches the entry source's directory first,
+// before these roots.
+func (a *App) importSearchPaths(explicit []string) []string {
+	return resolveImportPaths(explicit, a.env.LookupEnv)
+}
+
+// resolveImportPaths appends non-empty PYTHONPATH components after the explicit
+// roots. Explicit flags therefore take precedence over PYTHONPATH.
+func resolveImportPaths(explicit []string, lookupEnv func(string) (string, bool)) []string {
+	if lookupEnv == nil {
+		lookupEnv = os.LookupEnv
+	}
+	paths := append([]string(nil), explicit...)
+	pythonPath, ok := lookupEnv("PYTHONPATH")
+	if !ok || pythonPath == "" {
+		return paths
+	}
+	for _, entry := range strings.Split(pythonPath, string(os.PathListSeparator)) {
+		if entry != "" {
+			paths = append(paths, entry)
+		}
+	}
+	return paths
 }
 
 func (a *App) run(ctx context.Context, args []string) int {
@@ -108,49 +140,56 @@ type command struct {
 	details string
 }
 
+// importPathHelp documents the shared import search-path flags and precedence
+// in every command help text.
+const importPathHelp = "Import search paths: repeat -I DIR or --import-path DIR (also -I=DIR and\n" +
+	"--import-path=DIR) to add directories in order. FILE's directory is searched\n" +
+	"first, explicit flags next, then PYTHONPATH entries; empty PYTHONPATH\n" +
+	"components are ignored and empty directories are rejected."
+
 // commands lists subcommands in help order.
 var commands = []command{
 	{
 		name:    "check",
 		summary: "check a Python source file",
-		usage:   "scute check FILE [--json]",
+		usage:   "scute check FILE [-I DIR] [--import-path DIR] [--json]",
 		details: "Runs the implemented frontend: source validation, lexical analysis,\n" +
 			"parsing and semantic analysis. No artifact is produced. Prints diagnostics\n" +
 			"and exits non-zero if the file does not compile. Use \"-\" to read standard\n" +
 			"input. With --json, diagnostics are emitted as a versioned JSON envelope on\n" +
-			"standard error.",
+			"standard error.\n" + importPathHelp,
 	},
 	{
 		name:    "build",
 		summary: "build a native executable from Python",
-		usage:   "scute build FILE [-o PATH] [--target OS/ARCH] [--json]",
+		usage:   "scute build FILE [-o PATH] [--target OS/ARCH] [-I DIR] [--import-path DIR] [--json]",
 		details: "Compiles FILE to a native executable. The default output is FILE without\n" +
 			"its .py suffix; use -o PATH to choose. --target selects the executable\n" +
 			"target (for example linux/amd64 or windows/arm64); the default is the host.\n" +
 			"Supported targets: " + targetList() + ". Cross-target builds need clang and\n" +
 			"the LLVM lld linkers on PATH. Use \"-\" for standard input (requires -o). The\n" +
 			"backend currently supports a subset of Python. With --json, diagnostics are\n" +
-			"emitted as a versioned JSON envelope on standard error.",
+			"emitted as a versioned JSON envelope on standard error.\n" + importPathHelp,
 	},
 	{
 		name:    "compile",
 		summary: "compile a Python source file to a native executable",
-		usage:   "scute compile FILE [-o PATH] [--target OS/ARCH] [--json]",
+		usage:   "scute compile FILE [-o PATH] [--target OS/ARCH] [-I DIR] [--import-path DIR] [--json]",
 		details: "Alias for build: compiles FILE to a native executable. The default\n" +
 			"output is FILE without its .py suffix; use -o PATH to choose. --target\n" +
 			"selects the executable target (for example linux/amd64 or windows/arm64);\n" +
 			"the default is the host. Cross-target builds need clang and the LLVM lld\n" +
 			"linkers on PATH. With --json, diagnostics are emitted as a versioned JSON\n" +
-			"envelope on standard error.",
+			"envelope on standard error.\n" + importPathHelp,
 	},
 	{
 		name:    "run",
 		summary: "compile and execute a Python source file",
-		usage:   "scute run FILE [--json]",
+		usage:   "scute run FILE [-I DIR] [--import-path DIR] [--json]",
 		details: "Builds FILE to a temporary native executable and runs it. The program's\n" +
 			"standard streams and exit status pass through. Unsupported features fail\n" +
 			"with an explicit backend diagnostic. With --json, compiler diagnostics are\n" +
-			"emitted as a versioned JSON envelope on standard error.",
+			"emitted as a versioned JSON envelope on standard error.\n" + importPathHelp,
 	},
 	{
 		name:    "version",
@@ -220,50 +259,101 @@ func commandHelp(c command) string {
 	return b.String()
 }
 
-// flagOptions holds the common command flags parsed by [App.parseFlags].
+// flagOptions holds the command flags parsed by [App.parseFlags].
 type flagOptions struct {
 	// JSON emits diagnostics as a machine-readable JSON envelope.
 	JSON bool
+	// SearchPaths lists explicit import directories in command-line order.
+	SearchPaths []string
+	// Output is the -o/--output path for build and compile.
+	Output string
+	// Target is the --target specification for build and compile.
+	Target string
+	// TargetSet reports whether --target was supplied, even if empty.
+	TargetSet bool
 }
 
-// parseFlags parses the flags accepted by cmd and reports whether the command
-// is already finished (help shown or usage error) along with the exit code to
-// use.
-func (a *App) parseFlags(cmd string, args []string) (rest []string, opts flagOptions, exit int, done bool) {
-	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	fs.Usage = func() {}
-	fs.BoolVar(&opts.JSON, "json", false, "emit diagnostics as JSON")
-	if err := fs.Parse(reorderFlags(args)); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			fmt.Fprint(a.env.Stdout, commandHelp(mustCommand(cmd)))
-			return nil, flagOptions{}, ExitOK, true
-		}
-		fmt.Fprintf(a.env.Stderr, "scute: %s: %v\n", cmd, err)
-		fmt.Fprintf(a.env.Stderr, "usage: %s\n", commandUsage(cmd))
-		return nil, flagOptions{}, ExitUsage, true
-	}
-	return fs.Args(), opts, ExitOK, false
-}
-
-// reorderFlags moves boolean flags before positional arguments so commands
-// accept flags on either side of FILE, matching the hand-written build parser.
-// The commands that use it have only boolean flags; "--" ends flag parsing.
-func reorderFlags(args []string) []string {
-	var flags, positional []string
+// parseFlags parses the flags accepted by cmd, in any position relative to
+// FILE, and reports whether the command is already finished (help shown or
+// usage error) along with the exit code to use. The build commands additionally
+// accept -o/--output and --target.
+func (a *App) parseFlags(cmd string, args []string, allowBuildFlags bool) (rest []string, opts flagOptions, exit int, done bool) {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		if arg == "--" {
-			positional = append(positional, args[i+1:]...)
-			break
-		}
-		if strings.HasPrefix(arg, "-") && arg != "-" {
-			flags = append(flags, arg)
-		} else {
-			positional = append(positional, arg)
+		switch {
+		case arg == "--":
+			rest = append(rest, args[i+1:]...)
+			return rest, opts, ExitOK, false
+		case arg == "-h" || arg == "--help" || arg == "-help":
+			fmt.Fprint(a.env.Stdout, commandHelp(mustCommand(cmd)))
+			return nil, opts, ExitOK, true
+		case arg == "--json" || arg == "-json":
+			opts.JSON = true
+		case strings.HasPrefix(arg, "--json=") || strings.HasPrefix(arg, "-json="):
+			value := arg[strings.IndexByte(arg, '=')+1:]
+			parsed, err := strconv.ParseBool(value)
+			if err != nil {
+				return nil, opts, a.usageFailure(cmd, "invalid value %q for --json", value), true
+			}
+			opts.JSON = parsed
+		case arg == "-I" || arg == "--import-path":
+			if i+1 >= len(args) {
+				return nil, opts, a.usageFailure(cmd, "%s requires a directory", arg), true
+			}
+			dir := args[i+1]
+			if dir == "" {
+				return nil, opts, a.usageFailure(cmd, "%s requires a non-empty directory", arg), true
+			}
+			if strings.HasPrefix(dir, "-") {
+				return nil, opts, a.usageFailure(cmd, "%s requires a directory, got %q", arg, dir), true
+			}
+			i++
+			opts.SearchPaths = append(opts.SearchPaths, dir)
+		case strings.HasPrefix(arg, "-I=") || strings.HasPrefix(arg, "--import-path="):
+			name, dir, _ := strings.Cut(arg, "=")
+			if dir == "" {
+				return nil, opts, a.usageFailure(cmd, "%s requires a non-empty directory", name), true
+			}
+			opts.SearchPaths = append(opts.SearchPaths, dir)
+		case allowBuildFlags && (arg == "-o" || arg == "--output"):
+			if i+1 >= len(args) {
+				return nil, opts, a.usageFailure(cmd, "%s requires a path", arg), true
+			}
+			i++
+			opts.Output = args[i]
+		case allowBuildFlags && strings.HasPrefix(arg, "-o="):
+			opts.Output = strings.TrimPrefix(arg, "-o=")
+		case allowBuildFlags && strings.HasPrefix(arg, "--output="):
+			opts.Output = strings.TrimPrefix(arg, "--output=")
+		case allowBuildFlags && arg == "--target":
+			if i+1 >= len(args) {
+				return nil, opts, a.usageFailure(cmd, "%s requires a target", arg), true
+			}
+			i++
+			opts.TargetSet = true
+			opts.Target = args[i]
+		case allowBuildFlags && strings.HasPrefix(arg, "--target="):
+			opts.TargetSet = true
+			opts.Target = strings.TrimPrefix(arg, "--target=")
+		case arg == "-":
+			rest = append(rest, arg)
+		case strings.HasPrefix(arg, "-"):
+			return nil, opts, a.usageFailure(cmd, "unknown flag %s", arg), true
+		default:
+			rest = append(rest, arg)
 		}
 	}
-	return append(flags, positional...)
+	return rest, opts, ExitOK, false
+}
+
+// usageFailure reports a command-line usage error with the command's usage
+// line and returns the usage exit code.
+func (a *App) usageFailure(cmd, format string, args ...any) int {
+	fmt.Fprintf(a.env.Stderr, "scute: %s: ", cmd)
+	fmt.Fprintf(a.env.Stderr, format, args...)
+	fmt.Fprintln(a.env.Stderr)
+	fmt.Fprintf(a.env.Stderr, "usage: %s\n", commandUsage(cmd))
+	return ExitUsage
 }
 
 func commandUsage(name string) string {
@@ -294,7 +384,7 @@ func mustCommand(name string) command {
 
 // loadSingle resolves the single FILE argument of cmd and reads it.
 func (a *App) loadSingle(cmd string, args []string) (*source.File, flagOptions, int, bool) {
-	rest, opts, exit, done := a.parseFlags(cmd, args)
+	rest, opts, exit, done := a.parseFlags(cmd, args, false)
 	if done {
 		return nil, opts, exit, false
 	}
