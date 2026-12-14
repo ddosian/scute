@@ -7,11 +7,13 @@ machine with the commands shown, and they will move as the native backend and
 runtime grow.
 
 The optimiser is semantics-preserving and reads only verified IR; it does not
-depend on a backend API. Its integer folding policy is currently limited to the
-native runtime's 61-bit range. It is enabled by default in `compiler.Driver`;
+depend on a backend API. It folds arbitrary-precision integers up to the
+runtime's 65536-bit bound, complete string literals and exact float/mixed
+operations. It is enabled by default in `compiler.Driver`;
 `compiler.Options.DisableOptimization` exists so the same program can be
-compiled unoptimised for differential testing. The IR contract it preserves is
-documented in [IR.md](IR.md).
+compiled unoptimised for differential testing, and
+`compiler.Options.OptimizerTrace` records deterministic per-pass dumps. The IR
+contract it preserves is documented in [IR.md](IR.md).
 
 ---
 
@@ -19,53 +21,62 @@ documented in [IR.md](IR.md).
 
 | Item | Value |
 |------|-------|
-| Date | 2026-12-13 |
-| Commit | `eae5e61` plus the Phase 8 optimiser and concurrent Phase 7 native work in the working tree |
+| Date | 2026-12-14 |
+| Commit | `38f96ec` (Phase 8 wave 1: equivalence, folding, analysis reuse, local elimination) |
 | Host | macOS 27.0.1 (26A434), Apple M4, arm64 |
 | Go | go1.27.4 darwin/arm64 |
 | clang | Apple clang 21.0.0 (clang-2100.4.1.1), target arm64-apple-darwin27.0.0 |
 | Native target | `darwin_arm64` assembly runtime |
-| Programs | `examples/hello.py`, `tests/fixtures/semantics/native_basics.py`, `internal/optimizer/testdata/native_fold.py`, `internal/optimizer/testdata/native_bench.py` |
+| Programs | `examples/hello.py`, `tests/fixtures/semantics/native_basics.py`, `internal/optimizer/testdata/native_fold.py`, `internal/optimizer/testdata/native_fold_extended.py`, `internal/optimizer/testdata/native_bench.py` |
 
-The programs are in the native bootstrap subset: integers, booleans, strings,
-`None`, `print`, comparisons, `if`/`while`, functions and recursion. Numbers for
-other targets will differ; no cross-target comparison is claimed.
+The programs exercise the native subset: integers, booleans, strings, `None`,
+`print`, comparisons, `if`/`while`, functions and recursion. Numbers for other
+targets will differ; no cross-target comparison is claimed.
 
 ---
 
 ## 2. What the optimiser does
 
 The default pipeline is deterministic and is run to a fixed point, with
-`ir.Verify` after every pass:
+`ir.Verify` after every pass. One analysis cache per optimisation run is shared
+across passes and invalidated explicitly after mutations:
 
-1. **constant folding** — pure built-in operations over known constants;
+1. **constant folding** — pure built-in operations over known constants,
+   including big integers within the runtime cap, complete string literals and
+   exact float/mixed arithmetic;
 2. **local constant propagation** — `LOAD_LOCAL` becomes `CONST` when a forward
    must-analysis proves the slot holds one constant on every normal path;
 3. **constant folding again** — folds expressions enabled by propagation;
-4. **control-flow simplification** — constant branches become jumps, jumps are
+4. **local elimination** — liveness-based removal of dead local stores with
+   non-raising right-hand sides and forwarding/removal of redundant local loads;
+5. **control-flow simplification** — constant branches become jumps, jumps are
    threaded through empty trampolines, and trivial single-predecessor blocks are
    merged when exception regions match;
-5. **dead-code elimination** — unreachable blocks and unused `CONST`/`NOP`
+6. **dead-code elimination** — unreachable blocks and unused `CONST`/`NOP`
    instructions are removed.
 
-For `internal/optimizer/testdata/native_fold.py`, which exercises folding,
-propagation, constant branches and unreachable statements, the IR shrinks from
-134 instructions in 12 blocks to 73 instructions in 5 blocks. The smaller
-`native_basics.py` fixture shrinks from 70 instructions in 6 blocks to 68
-instructions in 5 blocks; most of that program's work is genuinely dynamic.
+Measured IR instruction/block counts:
+
+| Program | Unoptimised | Optimised |
+|---------|------------:|----------:|
+| `native_fold.py` | 134 instr / 12 blocks | 61 instr / 5 blocks |
+| `native_fold_extended.py` | 297 instr / 1 block | 156 instr / 1 block |
+| `native_basics.py` | 70 instr / 6 blocks | 68 instr / 5 blocks |
+| `hello.py` | 5 instr / 1 block | 4 instr / 1 block |
 
 The optimiser deliberately does **not** fold or remove instructions that can
 raise or observe Python behaviour:
 
-- arithmetic that can raise (`/`, `%`, `//`, `**` with a negative exponent,
-  shifts with negative counts, division by zero) is left to the runtime;
-- integer constants are only materialised inside the 61-bit range the native
-  runtime represents, so folding cannot turn a runtime overflow into a
-  code-generation error;
+- raising operations (zero divisors, negative shifts, overflowing conversions,
+  unsupported non-integral float exponents, subnormal float floor/mod, power
+  overflow and results beyond the 65536-bit cap) are left to the runtime;
+- big integers and shifts are folded only within the runtime's exact bounds;
 - local loads are only replaced when the slot is provably bound, because an
   unbound load raises `UnboundLocalError`;
-- unused loads and calls are retained because they can raise or have effects;
-- exception handlers start with no known constants.
+- cells/free variables, globals, attributes, items, deletions and stores whose
+  RHS may raise are retained;
+- exception handlers start with no known constants and handler edges are
+  included in liveness.
 
 ---
 
@@ -81,26 +92,25 @@ go test ./internal/optimizer -run '^$' -bench '^BenchmarkCompile$' \
     -benchmem -benchtime=200x -count=5
 ```
 
-Median of five runs (200 iterations each) on the recorded host:
+Median of three runs (200 iterations each) on the recorded host:
 
 | Program | Unoptimised | Optimised | Optimiser overhead |
 |---------|------------:|----------:|-------------------:|
-| `hello.py` | 3.71 µs/op | 10.33 µs/op | +6.62 µs/op (2.78×) |
-| `native_basics.py` | 44.42 µs/op | 178.15 µs/op | +133.73 µs/op (4.01×) |
-| `native_fold.py` | 91.67 µs/op | 477.47 µs/op | +385.80 µs/op (5.21×) |
+| `hello.py` | 4.28 µs/op | 12.35 µs/op | +8.07 µs/op (2.88×) |
+| `native_basics.py` | 44.85 µs/op | 199.07 µs/op | +154.22 µs/op (4.44×) |
+| `native_fold.py` | 85.51 µs/op | 436.83 µs/op | +351.32 µs/op (5.11×) |
 
-Allocations (median run): `hello` 88 → 135 allocs/op; `native_basics` 664 → 1705
-allocs/op; `native_fold` 1196 → 4368 allocs/op.
+Allocations (median run): `hello` 105 → 180 allocs/op; `native_basics` 681 →
+1960 allocs/op; `native_fold` 1213 → 4331 allocs/op.
 
 The host was shared with other builds during measurement; repeated runs vary by
-roughly ±10%. The medians above are from one complete five-run set.
-
-The overhead is absolute tens to hundreds of microseconds per file and is
-dominated by repeated analysis-map construction and fixed-point rounds, not by
-clang. It is small compared with a native build, but it is large relative to
-frontend-only work on tiny programs. This is an honest cost of a
-verifier-checked optimiser and a target for future work (analysis reuse and
-pass-local invalidation), not a hidden claim of "free" optimisation.
+roughly ±10%. The overhead is absolute hundreds of microseconds per file and is
+dominated by fixed-point rounds and IR verification, not by clang. Analysis
+reuse removed repeated map construction across passes, but the verifier
+`ir.Verify` after every pass remains the main cost. This is an honest cost of a
+verifier-checked optimiser and a target for future work (skipping redundant
+verification after no-change passes), not a hidden claim of "free"
+optimisation.
 
 A full native build adds clang assembly and linking:
 
@@ -132,13 +142,13 @@ startup, which dominates the tiny `hello` program.
 
 ```sh
 go test ./internal/optimizer -run '^$' -bench '^BenchmarkNativeRun$' \
-    -benchtime=1000x -count=3
+    -benchtime=100x -count=3
 ```
 
 | Program | Median wall time per run |
 |---------|-------------------------:|
-| `hello.py` | 1.76 ms |
-| `native_basics.py` | 1.71 ms |
+| `hello.py` | 2.00 ms |
+| `native_basics.py` | 2.03 ms |
 
 The near-identical values show that bootstrap startup is dominated by process
 creation, not by program logic. There is no interpreter start-up cost because the
@@ -153,19 +163,19 @@ constant 14.
 
 ```sh
 go test ./internal/optimizer -run '^$' -bench '^BenchmarkNativeRunFoldLoop$' \
-    -benchtime=200x -count=3
+    -benchtime=100x -count=3
 ```
 
 | Variant | Median wall time per run |
 |---------|-------------------------:|
-| Optimised | 5.25 ms |
-| Unoptimised | 7.48 ms |
+| Optimised | 21.95 ms |
+| Unoptimised | 33.45 ms |
 
-That is 2.23 ms less per run (29.8%). Subtracting the measured ~1.7 ms process
-startup leaves roughly 3.54 ms versus 5.77 ms of actual execution, about 38.6%
-less execution time. The improvement comes from removing runtime calls in the
-loop body; there is no claim that folding helps programs whose expressions are
-already dynamic.
+That is 11.5 ms less per run (34.4%). Subtracting the measured ~2.0 ms process
+startup leaves roughly 19.95 ms versus 31.45 ms of actual execution, about 36.6%
+less execution time. The improvement comes from removing runtime calls and the
+dead local stores that kept the constant live in the loop body; there is no
+claim that folding helps programs whose expressions are already dynamic.
 
 The `hello` and `native_basics` fixtures do not change measurably: their work is
 I/O and dynamic control flow, and the optimiser's effect on them is structural
@@ -181,24 +191,19 @@ and Apple clang installed. Benchmark output includes the Go version, `GOOS`,
 
 Not measured or not implemented yet:
 
-- **Loop rotation, local/temporary elimination, inlining and inline caches**:
-  deferred. Attribute and subscript lookup need a runtime object model that
-  Phase 7 has not landed.
-- **Arbitrary-precision integer folding**: the IR can carry a `big.Int`, but the
-  native runtime cannot represent values outside the 61-bit payload range, so
-  the pass stays inside that range. This will broaden with Phase 7 numeric
-  semantics.
-- **Full string literal decoding**: folding handles already-decoded strings and
-  plain quoted literals without escapes or prefixes; escaped, raw, bytes, triple
-  quoted and adjacent literals await the dedicated literal-decoding pass.
-- **Float division/modulo/power and mixed int/float folding**: these need exact
-  Python exception and rounding rules and are left to the runtime.
+- **Loop rotation, inlining and inline caches**: deferred to the next Phase 8
+  wave. Attribute and subscript inline caches need a runtime object-model
+  invalidation contract.
+- **Selective inlining and corpus-wide optimiser fuzzing**: not started.
+- **String multiply/modulo/membership and non-finite float folding**: retained
+  at the runtime; only exact non-raising cases are folded.
 - **CI thresholds**: the measurements are informational. No performance number
   is asserted as a CI gate yet.
 
 Correctness evidence for the optimiser is in `internal/optimizer`:
 per-pass unit tests (including must-not-fire cases), fixed-point and determinism
-tests, `ir.Verify` after every pass, and
+tests, `ir.Verify` after every pass, trace tests, and
 `TestOptimizedAndUnoptimizedNativeAgree`, which runs optimised and unoptimised
-native builds of the supported fixtures and compares stdout, stderr and exit
-status.
+native builds of all 77 differential fixtures plus the folding probes and the
+hello example. The real-world corpus is covered by
+`TestCorpusOptimizedAndUnoptimizedAgree` in `tests/corpus`.

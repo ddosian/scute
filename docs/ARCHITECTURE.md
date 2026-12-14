@@ -72,7 +72,8 @@ is no VM fallback.
                            |
                            v
                  +------------------+
-                 | internal/optimizer|  deterministic IR pass pipeline (planned)
+                 | internal/optimizer|  deterministic IR pass pipeline
+                 |   + literal       |  shared string-literal decoder
                  +---------+--------+
                            |
                            v

@@ -1320,7 +1320,9 @@ requires the large differential corpus and the close-out report from P7.34.
 
 ## Phase 8 — Optimisation
 
-**Status:** In progress (core IR optimiser landed; coverage blocked by Phase 7)
+**Status:** In progress (folding, analysis reuse, local elimination and
+corpus-wide equivalence landed; loop rotation, inline caches, selective inlining
+and optimiser fuzzing remain)
 
 **Objectives:** make compiled programs faster without changing observable
 behaviour.
@@ -1331,35 +1333,36 @@ behaviour.
       programs; baseline recorded in `docs/PERFORMANCE.md`
 - [x] Deterministic pass pipeline with `ir.Verify` after every pass, to a
       fixed point
-- [ ] Analysis reuse/invalidation and debug dumps for pass inspection
+- [x] Analysis reuse/invalidation and debug dumps for pass inspection
 - [x] Constant folding and propagation for safe literals (integers inside the
       native 61-bit range, floats, plain strings, booleans, `None`) with
       Python evaluation and exception rules
-- [ ] Big-integer folding and complete string-literal decoding (blocked by
-      Phase 7 numeric/literal semantics)
-- [ ] Folding for float division, modulo, power and mixed int/float arithmetic
-      (needs exact runtime exception and rounding semantics)
+- [x] Big-integer folding and complete string-literal decoding (now unblocked
+      and shared through `internal/literal`)
+- [x] Folding for float division, modulo, power and mixed int/float arithmetic
+      where exact runtime exception and rounding semantics hold
 - [x] Dead code elimination: unreachable blocks, unused `CONST`/`NOP`, and
       removal of regions whose handler became unreachable
 - [x] Control-flow simplification: constant branches, jump threading through
       empty trampolines, trivial single-predecessor block merging (exception
       regions must match)
 - [ ] Loop rotation
-- [ ] Local variable and temporary elimination (dead stores, redundant locals)
+- [x] Local variable and temporary elimination (dead stores, redundant locals)
 - [ ] Inline caches for attribute/subscript/global lookup with correct
       invalidation under monkey patching
 - [ ] Selective inlining of small functions where semantics allow
 - [x] Equivalence testing: optimised vs unoptimised native execution for the
       native-supported fixture subset (`internal/optimizer`)
-- [ ] Corpus-wide optimised vs unoptimised equivalence (blocked by Phase 7
-      execution coverage)
+- [x] Corpus-wide optimised vs unoptimised equivalence (all 77 differential
+      fixtures and all 20 corpus programs)
 - [x] Published before/after benchmarks in `docs/PERFORMANCE.md`
 
 ### Acceptance criteria
 
-- [ ] Optimised and unoptimised builds agree on all differential tests.
-      Evidence currently covers only the native-supported fixture subset; the
-      remaining fixtures do not execute natively yet.
+- [x] Optimised and unoptimised builds agree on all differential tests and the
+      real-world corpus. Evidence: `TestOptimizedAndUnoptimizedNativeAgree`
+      (all 77 fixtures plus folding probes and hello) and
+      `TestCorpusOptimizedAndUnoptimizedAgree` (20 corpus programs).
 - [x] Each pass has unit tests, including cases where the pass must *not* fire.
 - [x] Benchmarks show a documented, reproducible improvement: folding removes
       runtime arithmetic calls in a constant-heavy loop (about 39% less
@@ -1372,18 +1375,15 @@ behaviour.
 
 ### Notes
 
-The phase stays **In progress**, not Complete. The optimiser is integrated and
-enabled by default, but meaningful coverage is blocked by Phase 7: runtime
-numeric and object-model coverage is still landing (big integers cover core
-arithmetic, but bitwise/power/division and conversions are absent, while
-descriptors, inheritance and a standard-library surface are still missing), so
-inline caches, inlining, loop rotation and corpus-wide equivalence cannot be
-implemented honestly yet. String folding
-handles already-decoded literals and plain quoted literals without escapes; a
-dedicated literal decoder is still future work. Dead stores are deliberately
-retained because Phase 8 has no local/temporary elimination pass yet. Fuzzing of
-the optimiser is deferred until the IR grows a textual or programmatic
-generator; pass unit tests and the verifier currently provide the safety net.
+The phase stays **In progress**. Phase 8 wave 1 landed folding completion
+(big integers within the runtime cap, complete string literals via the shared
+`internal/literal` decoder, exact float/mixed operations), per-run analysis
+reuse with explicit invalidation, deterministic opt-in pass tracing, liveness
+based local/temporary elimination, and corpus-wide optimised/unoptimised
+equivalence. Wave 2 remains: loop rotation, inline caches with invalidation
+under monkey patching, selective inlining, and an optimiser fuzz campaign.
+Fuzzing is still deferred until the IR grows a textual or programmatic
+generator; pass unit tests and the verifier remain the safety net.
 
 ### Dependencies
 

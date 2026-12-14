@@ -119,7 +119,7 @@ Python source
   -> internal/parser      AST                       (internal/ast)
   -> internal/semantic    symbols, scopes, bindings
   -> internal/ir          target-independent IR, verified
-  -> internal/optimizer   IR passes
+  -> internal/optimizer   IR passes                   (internal/literal decoder)
   -> internal/native      textual LLVM IR              (internal/native/runtime)
   -> clang                native executable
 ```
@@ -139,8 +139,9 @@ internal/lexer    -> internal/source, pkg/diagnostics
 internal/ir       -> internal/source
 internal/ast      -> internal/source (byte ranges only)
 internal/source   -> pkg/diagnostics
-internal/optimizer-> internal/ir
-internal/native   -> internal/ir
+internal/optimizer-> internal/ir, internal/literal
+internal/native   -> internal/ir, internal/literal
+internal/literal  -> standard library only
 internal/native/runtime -> assembly only (no Go packages)
 pkg/diagnostics   -> standard library only
 ```

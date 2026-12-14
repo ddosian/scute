@@ -11,6 +11,14 @@ All notable changes to Scute are recorded here. The format follows
 
 ### Added
 
+- Phase 8 optimiser wave 1: full string-literal folding and native decoding
+  through the shared `internal/literal` package; big-integer folding within the
+  runtime cap; exact float/mixed folding for division, modulo, floor-division,
+  power and comparisons where runtime semantics hold; per-run analysis reuse
+  with explicit invalidation; deterministic opt-in pass tracing via
+  `OptimizeWithTrace`/`Compiler.Options.OptimizerTrace`; liveness-based local
+  and temporary elimination; and corpus-wide optimised-vs-unoptimised
+  equivalence over all 77 fixtures and 20 corpus programs.
 - Descriptor-correct class decorators (P7.04b): decorators may replace methods
   with descriptors, add properties/slots or return a subclass/proxy. Write-only
   descriptors return the descriptor itself, descriptor/property `AttributeError`
