@@ -6,47 +6,82 @@ import (
 	"github.com/ddosian/scute/internal/source"
 )
 
+type withEnteredItem struct {
+	manager *ir.Value
+	exit    *ir.Value
+}
+
+// lowerWith emits a with statement. Every context manager is entered
+// left-to-right. The block that enters item i is protected by a handler that
+// calls the exits of items 0..i-1, so a failing expression, hook lookup or
+// __enter__ still runs the exits of the managers that were already entered.
+// The target binding and the body run under the handler for the last item,
+// which calls every exit in reverse order and suppresses the pending exception
+// when one of them returns a truthy value.
+//
+// Handlers use a current-exception slot: an exit that suppresses replaces the
+// slot with None, so outer exits receive (None, None, None), matching CPython's
+// ordering for multiple managers. The transfer sites for return/break/continue
+// emit the same exits through the cleanup stack.
 func (l *lowerer) lowerWith(ctx *lowerContext, n *ast.With) {
-	type enteredItem struct {
-		manager *ir.Value
-		exit    *ir.Value
-	}
-	var entered []enteredItem
+	base := append([]*ir.ExceptionRegion(nil), ctx.regions...)
+	after := l.newBlock(ctx, "with.after", n.Span())
+	after.ExceptionRegions = append([]*ir.ExceptionRegion(nil), base...)
+
+	var entered []withEnteredItem
+	var bodyRegion *ir.ExceptionRegion
 	for _, item := range n.Items {
 		contextValue := l.lowerExpr(ctx, item.Context)
 		values := l.emitResults(ctx, ir.OpWithEnter, item.Span(), ir.DynType, ir.DynType, ir.DynType)
 		instr := values[0].Def
 		instr.Args = []*ir.Value{contextValue}
 		instr.Async = n.Async
-		entered = append(entered, enteredItem{manager: values[0], exit: values[1]})
+		entered = append(entered, withEnteredItem{manager: values[0], exit: values[1]})
+
+		handler := l.newBlock(ctx, "with.handler", n.Span())
+		handler.ExceptionRegions = append([]*ir.ExceptionRegion(nil), base...)
+		region := &ir.ExceptionRegion{ID: l.nextRegion, Handler: handler, Span: n.Span()}
+		l.nextRegion++
+		ctx.fn.Regions = append(ctx.fn.Regions, region)
+		bodyRegion = region
+
+		l.emitWithHandler(ctx, base, handler, entered, n, after)
+
+		entryEnd := ctx.block
+		if entryEnd == nil {
+			l.bug("with entry terminated before its body")
+		}
+		next := l.newBlock(ctx, "with.entered", n.Span())
+		next.ExceptionRegions = append(append([]*ir.ExceptionRegion(nil), base...), region)
+		ctx.block = entryEnd
+		l.terminateJump(ctx, next, item.Span())
+		ctx.block = next
+		ctx.regions = next.ExceptionRegions
 		if item.OptionalVars != nil {
 			l.lowerTarget(ctx, item.OptionalVars, values[2], false)
 		}
 	}
 
-	handler := l.newBlock(ctx, "with.handler", n.Span())
-	region := &ir.ExceptionRegion{ID: l.nextRegion, Handler: handler, Span: n.Span()}
-	l.nextRegion++
-	ctx.fn.Regions = append(ctx.fn.Regions, region)
-
-	savedRegions := ctx.regions
-	ctx.regions = append(append([]*ir.ExceptionRegion(nil), ctx.regions...), region)
-	bodyBlock := l.newBlock(ctx, "with.body", n.Span())
-	entryBlock := ctx.block
-	ctx.block = entryBlock
-	l.terminateJump(ctx, bodyBlock, n.Span())
-	ctx.block = bodyBlock
 	for _, item := range entered {
-		ctx.cleanups = append(ctx.cleanups, cleanup{kind: cleanupWith, manager: item.manager, exit: item.exit, span: n.Span()})
+		ctx.cleanups = append(ctx.cleanups, cleanup{
+			kind:    cleanupWith,
+			manager: item.manager,
+			exit:    item.exit,
+			span:    n.Span(),
+			regions: []*ir.ExceptionRegion{bodyRegion},
+		})
 	}
 	l.lowerStmts(ctx, n.Body)
 	ctx.cleanups = ctx.cleanups[:len(ctx.cleanups)-len(entered)]
-	ctx.regions = savedRegions
+	ctx.regions = base
 	bodyEnd := ctx.block
 
-	after := l.newBlock(ctx, "with.after", n.Span())
 	if bodyEnd != nil {
+		exitBlock := l.newBlock(ctx, "with.exit", n.Span())
+		exitBlock.ExceptionRegions = append([]*ir.ExceptionRegion(nil), base...)
 		ctx.block = bodyEnd
+		l.terminateJump(ctx, exitBlock, n.Span())
+		ctx.block = exitBlock
 		none := l.none(ctx, n.Span())
 		for i := len(entered) - 1; i >= 0; i-- {
 			exit := l.emit(ctx, ir.OpWithExit, n.Span())
@@ -57,26 +92,45 @@ func (l *lowerer) lowerWith(ctx *lowerContext, n *ast.With) {
 		l.terminateJump(ctx, after, n.Span())
 	}
 
+	ctx.regions = base
+	ctx.block = after
+}
+
+// emitWithHandler fills a with handler. It catches the pending exception, calls
+// the active exits from innermost to outermost, clears the exception as soon as
+// one suppresses it, and finally either resumes after the statement or
+// re-raises the remaining exception.
+func (l *lowerer) emitWithHandler(ctx *lowerContext, base []*ir.ExceptionRegion, handler *ir.Block, entered []withEnteredItem, n *ast.With, after *ir.Block) {
+	savedBlock := ctx.block
+	savedRegions := ctx.regions
 	ctx.block = handler
+	ctx.regions = base
+
 	caught := l.emitResult(ctx, ir.OpCatch, n.Span(), ir.DynType)
-	suppression := l.tempSlot(ctx.fn, ".with.suppress", ir.BoolType, n.Span())
-	l.storeLocal(ctx, suppression, l.boolConst(ctx, false, n.Span()), n.Span())
+	excSlot := l.tempSlot(ctx.fn, ".with.exc", ir.DynType, n.Span())
+	l.storeLocal(ctx, excSlot, caught, n.Span())
 	for i := len(entered) - 1; i >= 0; i-- {
+		exc := l.emitResult(ctx, ir.OpLoadLocal, n.Span(), ir.DynType)
+		exc.Def.Slot = excSlot
 		exit := l.emit(ctx, ir.OpWithExit, n.Span())
-		exit.Args = []*ir.Value{entered[i].manager, entered[i].exit, caught}
+		exit.Args = []*ir.Value{entered[i].manager, entered[i].exit, exc}
 		exit.Async = n.Async
 		result := l.resultFor(exit, ir.BoolType)
 		setBlock := l.newBlock(ctx, "with.suppressed", n.Span())
 		nextBlock := l.newBlock(ctx, "with.exit.next", n.Span())
 		l.terminateBranch(ctx, result, setBlock, nextBlock, n.Span())
 		ctx.block = setBlock
-		l.storeLocal(ctx, suppression, l.boolConst(ctx, true, n.Span()), n.Span())
+		l.storeLocal(ctx, excSlot, l.none(ctx, n.Span()), n.Span())
 		l.terminateJump(ctx, nextBlock, n.Span())
 		ctx.block = nextBlock
 	}
-	suppressInstr := l.emit(ctx, ir.OpLoadLocal, n.Span())
-	suppressInstr.Slot = suppression
-	suppress := l.resultFor(suppressInstr, suppression.Type)
+	exc := l.emitResult(ctx, ir.OpLoadLocal, n.Span(), ir.DynType)
+	exc.Def.Slot = excSlot
+	none := l.none(ctx, n.Span())
+	cmp := l.emit(ctx, ir.OpCompare, n.Span())
+	cmp.Args = []*ir.Value{exc, none}
+	cmp.Int = int(ir.CompareIs)
+	suppress := l.resultFor(cmp, ir.BoolType)
 	suppressBlock := l.newBlock(ctx, "with.suppress", n.Span())
 	reraiseBlock := l.newBlock(ctx, "with.reraise", n.Span())
 	l.terminateBranch(ctx, suppress, suppressBlock, reraiseBlock, n.Span())
@@ -85,7 +139,8 @@ func (l *lowerer) lowerWith(ctx *lowerContext, n *ast.With) {
 	ctx.block = reraiseBlock
 	l.terminateRaise(ctx, nil, nil, n.Span(), true)
 
-	ctx.block = after
+	ctx.block = savedBlock
+	ctx.regions = savedRegions
 }
 
 func (l *lowerer) lowerTry(ctx *lowerContext, n *ast.Try) {
@@ -115,7 +170,12 @@ func (l *lowerer) lowerTry(ctx *lowerContext, n *ast.Try) {
 	l.terminateJump(ctx, bodyBlock, n.Span())
 	ctx.block = bodyBlock
 	if finallyBlock != nil {
-		ctx.cleanups = append(ctx.cleanups, cleanup{kind: cleanupFinally, body: n.Finally, span: n.Span()})
+		ctx.cleanups = append(ctx.cleanups, cleanup{
+			kind:    cleanupFinally,
+			body:    n.Finally,
+			span:    n.Span(),
+			regions: []*ir.ExceptionRegion{region, finallyRegion},
+		})
 	}
 	l.lowerStmts(ctx, n.Body)
 	ctx.regions = savedRegions
@@ -301,11 +361,37 @@ func (l *lowerer) transferWithCleanup(ctx *lowerContext, target *ir.Block, clean
 // emitCleanups emits active finally/with cleanup actions from innermost to
 // outermost, stopping before cleanupLen. It returns false when a cleanup
 // terminated the current block.
+//
+// Each action runs in a fresh block whose exception regions exclude the
+// regions belonging to already-running cleanups. A with exit therefore cannot
+// re-enter its own body handler, a nested exit cannot re-enter the inner one,
+// and a finally suite running for a transfer cannot be caught by its try's
+// except clauses.
 func (l *lowerer) emitCleanups(ctx *lowerContext, cleanupLen int) bool {
+	excluded := make(map[*ir.ExceptionRegion]bool)
+	original := ctx.regions
 	for i := len(ctx.cleanups) - 1; i >= cleanupLen; i-- {
 		action := ctx.cleanups[i]
 		saved := ctx.cleanups
 		ctx.cleanups = ctx.cleanups[:i]
+		for _, region := range action.regions {
+			if region != nil {
+				excluded[region] = true
+			}
+		}
+		if len(excluded) > 0 {
+			if ctx.block == nil {
+				ctx.cleanups = saved
+				return false
+			}
+			block := l.newBlock(ctx, "cleanup", action.span)
+			block.ExceptionRegions = filterRegions(ctx.regions, excluded)
+			previous := ctx.block
+			ctx.block = previous
+			l.terminateJump(ctx, block, action.span)
+			ctx.block = block
+			ctx.regions = block.ExceptionRegions
+		}
 		switch action.kind {
 		case cleanupWith:
 			none := l.none(ctx, action.span)
@@ -315,10 +401,23 @@ func (l *lowerer) emitCleanups(ctx *lowerContext, cleanupLen int) bool {
 		case cleanupFinally:
 			l.lowerStmts(ctx, action.body)
 		}
+		ctx.regions = original
 		ctx.cleanups = saved
 		if ctx.block == nil {
 			return false
 		}
 	}
 	return true
+}
+
+// filterRegions returns regions without the excluded handlers, preserving the
+// innermost-last order.
+func filterRegions(regions []*ir.ExceptionRegion, excluded map[*ir.ExceptionRegion]bool) []*ir.ExceptionRegion {
+	var kept []*ir.ExceptionRegion
+	for _, region := range regions {
+		if !excluded[region] {
+			kept = append(kept, region)
+		}
+	}
+	return kept
 }

@@ -82,6 +82,11 @@ type cleanup struct {
 	exit    *ir.Value
 	body    []ast.Stmt
 	span    source.Range
+	// regions are the exception regions that must not protect the cleanup
+	// itself. A with exit must not be caught by its own body handler, and a
+	// finally suite running for a return must not be caught by the try's
+	// except clauses.
+	regions []*ir.ExceptionRegion
 }
 
 func (l *lowerer) bug(format string, args ...any) {

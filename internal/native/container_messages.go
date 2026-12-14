@@ -123,6 +123,8 @@ type containerMessages struct {
 	typeRepr          string
 	instanceRepr      string
 	exceptionKeyword  string
+	withExitProtocol  string
+	withEnterProtocol string
 
 	stopIteration string
 	genAttr       string
@@ -265,6 +267,8 @@ func (e *emitter) containerMessages() containerMessages {
 		typeRepr:          e.str("TypeError: repr of a class object is not supported yet"),
 		instanceRepr:      e.str("TypeError: repr of an instance is not supported yet"),
 		exceptionKeyword:  e.str("TypeError: exception constructor keywords are not supported yet"),
+		withExitProtocol:  e.str("TypeError: object does not support the context manager protocol (missed __exit__ method)"),
+		withEnterProtocol: e.str("TypeError: object does not support the context manager protocol (missed __enter__ method)"),
 
 		stopIteration: e.str("StopIteration"),
 		genAttr:       e.str("TypeError: generator send/throw/close are not supported yet (P7.21)"),

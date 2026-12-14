@@ -405,7 +405,8 @@ func checksPending(instr *ir.Instruction) bool {
 	switch instr.Op {
 	case ir.OpCall,
 		ir.OpLoadItem, ir.OpStoreItem, ir.OpDeleteItem,
-		ir.OpLoadAttr, ir.OpStoreAttr, ir.OpDeleteAttr:
+		ir.OpLoadAttr, ir.OpStoreAttr, ir.OpDeleteAttr,
+		ir.OpWithEnter, ir.OpWithExit:
 		return true
 	}
 	return false
@@ -557,6 +558,10 @@ func (e *emitter) instruction(fn *ir.Function, block *ir.Block, instr *ir.Instru
 		return e.catch(instr)
 	case ir.OpMatchException:
 		return e.matchException(instr)
+	case ir.OpWithEnter:
+		return e.withEnter(instr)
+	case ir.OpWithExit:
+		return e.withExit(instr)
 	case ir.OpMakeFunction:
 		if instr.Func == nil {
 			return fmt.Errorf("native: MAKE_FUNCTION has no function")

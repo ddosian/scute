@@ -1,0 +1,31 @@
+enter single
+body SINGLE
+exit single clean True
+enter outer
+enter inner
+body INNER
+exit inner clean True
+exit outer clean True
+enter quiet
+exit quiet ValueError ignored
+after suppression
+enter outer
+enter inner
+exit inner ValueError nested
+exit outer clean True
+after multiple suppression
+enter passing
+exit passing KeyError 'k'
+caught k
+enter returning
+exit returning clean True
+result
+enter loop
+exit loop clean True
+enter loop
+exit loop clean True
+loop done
+enter first
+enter failing
+exit first RuntimeError boom
+caught boom

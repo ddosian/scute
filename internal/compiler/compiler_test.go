@@ -264,7 +264,7 @@ func TestRunRejectsUnsupportedNativeFeature(t *testing.T) {
 	d := compiler.New()
 	opts := compiler.Options{
 		Filename: "boom.py",
-		Source:   []byte("with 1:\n    pass\n"),
+		Source:   []byte("async def f(lock):\n    async with lock:\n        pass\n"),
 	}
 
 	var stdout, stderr strings.Builder
