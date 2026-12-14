@@ -212,6 +212,33 @@ finish:
   ret void
 }
 
+; scute_dict_key_at and scute_dict_value_at expose one entry by insertion index.
+; They are used by BUILD_CLASS helpers (__set_name__ discovery) and resolve a
+; superseded dictionary alias first, like every other dict helper.
+define internal i64 @scute_dict_key_at(i64 %%dict, i64 %%index) {
+entry:
+  %%resolved = call i64 @scute_resolve_boxed(i64 %%dict)
+  %%addr = and i64 %%resolved, -8
+  %%ptr = inttoptr i64 %%addr to ptr
+  %%pair = mul i64 %%index, 2
+  %%off = add i64 %%pair, 3
+  %%p = getelementptr i64, ptr %%ptr, i64 %%off
+  %%key = load i64, ptr %%p
+  ret i64 %%key
+}
+
+define internal i64 @scute_dict_value_at(i64 %%dict, i64 %%index) {
+entry:
+  %%resolved = call i64 @scute_resolve_boxed(i64 %%dict)
+  %%addr = and i64 %%resolved, -8
+  %%ptr = inttoptr i64 %%addr to ptr
+  %%pair = mul i64 %%index, 2
+  %%off = add i64 %%pair, 4
+  %%p = getelementptr i64, ptr %%ptr, i64 %%off
+  %%value = load i64, ptr %%p
+  ret i64 %%value
+}
+
 define internal i64 @scute_dict_contains(i64 %%dict, i64 %%needle) {
 entry:
   call void @scute_check_hashable(i64 %%needle)

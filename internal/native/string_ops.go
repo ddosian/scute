@@ -29,7 +29,8 @@ func nativeBuiltin(name string) bool {
 	case "print", "len", "range", "dict", "set",
 		"str", "repr", "bool", "int", "float", "type",
 		"list", "tuple", "sorted", "sum", "min", "max",
-		"enumerate", "zip", "reversed", "abs", "all", "any", "next":
+		"enumerate", "zip", "reversed", "abs", "all", "any", "next",
+		"property":
 		return true
 	default:
 		return false

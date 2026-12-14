@@ -1,0 +1,29 @@
+6
+12
+5 15
+0 0
+from-descriptor
+shadow
+plain plain
+instance-plain
+shadow-method
+amount 3
+['name:Example.amount', 'get:amount', 'get:amount', 'set:amount', 'get:amount', 'del:amount', 'get:amount', 'nondata', 'get:amount', 'get:amount']
+10 20 40
+25 50 100
+-100
+True
+True
+1 1
+7 7
+0
+x documentation
+True True
+known
+fallback:missing
+['set:alpha=1', 'set:beta=two', 'del:gone', 'get:missing']
+2 3 5
+13
+17
+True
+fallback:missing

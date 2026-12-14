@@ -126,11 +126,15 @@ func emit(program *ir.Program) (string, error) {
 
 func (e *emitter) scan() {
 	e.scanUses()
+	getattrHook := false
 	for _, fn := range e.program.Functions {
 		for _, block := range fn.Blocks {
 			for _, instr := range block.Instructions {
 				if fn.Kind == ir.ClassBodyUnit && instr.Op == ir.OpStoreName && instr.Name != "" {
 					e.classAttrs[instr.Name] = true
+					if instr.Name == "__getattr__" {
+						getattrHook = true
+					}
 				}
 				if instr.Op == ir.OpMakeFunction && instr.Func != nil {
 					e.recordDefaults(instr)
@@ -150,6 +154,15 @@ func (e *emitter) scan() {
 					e.scanStarShadow(fn, instr)
 				}
 			}
+		}
+	}
+	// A class that defines __getattr__ can supply any missing attribute,
+	// including names that are also built-in container methods. Route those
+	// reads through the run-time object protocol so the hook is reachable; a
+	// built-in receiver still keeps its helper path.
+	if getattrHook {
+		for _, spec := range methodSpecList {
+			e.classAttrs[spec.name] = true
 		}
 	}
 	type globalStore struct {
@@ -667,6 +680,8 @@ func (e *emitter) call(instr *ir.Instruction) error {
 			return e.emitFloatBuiltin(instr)
 		case "type":
 			return e.emitTypeBuiltin(instr)
+		case "property":
+			return e.emitPropertyBuiltin(instr)
 		case "list":
 			return e.emitListBuiltin(instr)
 		case "tuple":

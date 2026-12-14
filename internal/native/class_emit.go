@@ -209,6 +209,13 @@ func (e *emitter) buildClass(fn *ir.Function, instr *ir.Instruction) error {
 			return fmt.Errorf("native: the implicit __class__ cell is not supported yet (P7.08)")
 		}
 	}
+	for _, block := range instr.Func.Blocks {
+		for _, body := range block.Instructions {
+			if body.Op == ir.OpStoreName && body.Name == "__getattribute__" {
+				return fmt.Errorf("native: __getattribute__ is not supported yet (P7.11)")
+			}
+		}
+	}
 
 	name := e.taggedString(instr.Name)
 	namespace := e.temp()
@@ -265,6 +272,10 @@ func (e *emitter) buildClass(fn *ir.Function, instr *ir.Instruction) error {
 
 	bases := e.temp()
 	e.line("  %s = call i64 @scute_list_new(i64 0)", bases)
-	e.assign(instr, fmt.Sprintf("call i64 @scute_type_new(i64 %s, i64 %s, i64 %s)", name, bases, namespace))
+	created := e.temp()
+	e.line("  %s = call i64 @scute_type_new(i64 %s, i64 %s, i64 %s)", created, name, bases, namespace)
+	e.line("  call i64 @scute_type_apply_slots(i64 %s)", created)
+	e.line("  call void @scute_type_set_names(i64 %s)", created)
+	e.assign(instr, fmt.Sprintf("add i64 0, %s", created))
 	return nil
 }

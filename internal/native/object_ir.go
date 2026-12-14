@@ -10,8 +10,8 @@ import (
 //
 // Type and instance values are boxed objects (tag 0). The layouts are:
 //
-//	type:     [kind = 15][name][bases][dict]
-//	instance: [kind = 16][type][dict]
+//	type:     [kind = 15][name][bases][dict][slot count or -1]
+//	instance: [kind = 16][type][dict or 0][slot0]...[slotN]
 //
 // `name` is a tagged string; `bases` is a tagged list (empty in P7.05 because
 // inheritance is P7.08); `dict` is a tagged dictionary holding the class or
@@ -19,21 +19,35 @@ import (
 // the old address, so every helper resolves the pointer before use and the
 // stable tagged alias may be kept anywhere.
 //
-// P7.06 adds method binding on top of the type/instance core: reading a
-// function-valued class attribute through an instance returns a bound method
-// (kind 17, see bound_method_ir.go), while reading it through the class returns
-// the raw function. Function values in an instance dictionary are ordinary
-// values and are never bound. The descriptor protocol beyond plain functions is
-// P7.07, so any other class attribute is returned unchanged.
+// P7.06 added method binding: reading a function-valued class attribute through
+// an instance returns a bound method (kind 17, see bound_method_ir.go), while
+// reading it through the class returns the raw function.
+//
+// P7.07 adds the descriptor protocol (see descriptor_ir.go). Instance lookup
+// consults a data descriptor in the class dictionary before the instance
+// dictionary, then the instance dictionary, then non-data descriptors and plain
+// class values, and finally the __getattr__ hook. Assignment and deletion call
+// __setattr__/__delattr__ when the class defines them, then a data descriptor
+// __set__/__delete__, then the instance dictionary. Classes with __slots__ have
+// a slot count in the type object; their instances carry fixed slot words and
+// no general dictionary. Inherited lookup is P7.08, so only the class's own
+// dictionary participates.
 
 func (e *emitter) emitObjectSupport(m containerMessages) {
 	e.emitTypeSupport(m)
+	e.emitDescriptorSupport(m)
 }
 
 func (e *emitter) emitTypeSupport(m containerMessages) {
-	initKey := e.str("__init__")
-	typeName := e.str("type")
+	e.emitTypeConstructors(m)
+	e.emitAttrGet(m)
+	e.emitAttrSet(m)
+	e.emitAttrDelete(m)
+	e.emitClassCall(m)
+	e.emitTypeOf(m)
+}
 
+func (e *emitter) emitTypeConstructors(m containerMessages) {
 	fmt.Fprintf(&e.out, `; scute_module_new builds a module object: [kind][name][dict].
 define internal i64 @scute_module_new(i64 %%name, i64 %%dict) {
 entry:
@@ -109,9 +123,11 @@ bad:
   unreachable
 }
 
+; scute_type_new allocates a type with an empty MRO slot count (-1). A class
+; body's __slots__ later replaces the count through scute_type_apply_slots.
 define internal i64 @scute_type_new(i64 %%name, i64 %%bases, i64 %%dict) {
 entry:
-  %%ptr = call ptr @scute_alloc_words(i64 4)
+  %%ptr = call ptr @scute_alloc_words(i64 5)
   store i64 %d, ptr %%ptr
   %%namep = getelementptr i64, ptr %%ptr, i64 1
   store i64 %%name, ptr %%namep
@@ -119,19 +135,48 @@ entry:
   store i64 %%bases, ptr %%basesp
   %%dictp = getelementptr i64, ptr %%ptr, i64 3
   store i64 %%dict, ptr %%dictp
+  %%slotsp = getelementptr i64, ptr %%ptr, i64 4
+  store i64 -1, ptr %%slotsp
   %%addr = ptrtoint ptr %%ptr to i64
   ret i64 %%addr
 }
 
+; scute_instance_new allocates an instance. A class with __slots__ has a
+; non-negative slot count in the fifth type word; its instances then carry that
+; many slot words and no general dictionary. An unset slot is the -1 sentinel.
 define internal i64 @scute_instance_new(i64 %%type) {
 entry:
-  %%ptr = call ptr @scute_alloc_words(i64 3)
+  %%taddr = and i64 %%type, -8
+  %%tptr = inttoptr i64 %%taddr to ptr
+  %%slotsp = getelementptr i64, ptr %%tptr, i64 4
+  %%slots = load i64, ptr %%slotsp
+  %%hasslots = icmp sge i64 %%slots, 0
+  %%zero = select i1 %%hasslots, i64 %%slots, i64 0
+  %%words = add i64 %%zero, 3
+  %%ptr = call ptr @scute_alloc_words(i64 %%words)
   store i64 %d, ptr %%ptr
   %%typep = getelementptr i64, ptr %%ptr, i64 1
   store i64 %%type, ptr %%typep
-  %%dict = call i64 @scute_dict_new(i64 0)
   %%dictp = getelementptr i64, ptr %%ptr, i64 2
+  br i1 %%hasslots, label %%init_slots, label %%make_dict
+make_dict:
+  %%dict = call i64 @scute_dict_new(i64 0)
   store i64 %%dict, ptr %%dictp
+  br label %%built
+init_slots:
+  store i64 0, ptr %%dictp
+  br label %%slot_loop
+slot_loop:
+  %%i = phi i64 [ 0, %%init_slots ], [ %%next, %%slot_body ]
+  %%done = icmp sge i64 %%i, %%zero
+  br i1 %%done, label %%built, label %%slot_body
+slot_body:
+  %%off = add i64 %%i, 3
+  %%vp = getelementptr i64, ptr %%ptr, i64 %%off
+  store i64 -1, ptr %%vp
+  %%next = add i64 %%i, 1
+  br label %%slot_loop
+built:
   %%addr = ptrtoint ptr %%ptr to i64
   ret i64 %%addr
 }
@@ -170,8 +215,17 @@ bad:
   call void @scute_rt_error(ptr %s)
   unreachable
 }
+`,
+		containerKindModule,
+		containerKindModule, e.str("TypeError: module attribute target is not a module"),
+		containerKindModule, tagNone, m.attrMissing,
+		containerKindType,
+		containerKindInstance,
+		containerKindType, tagNone, m.notAType)
+}
 
-define internal i64 @scute_attr_get(i64 %%obj, i64 %%key) {
+func (e *emitter) emitAttrGet(m containerMessages) {
+	fmt.Fprintf(&e.out, `define internal i64 @scute_attr_get(i64 %%obj, i64 %%key) {
 entry:
   %%tag = and i64 %%obj, 7
   %%isobj = icmp eq i64 %%tag, 0
@@ -193,7 +247,7 @@ checkexc:
   br i1 %%isexc, label %%exception_attr, label %%checkmodule
 checkmodule:
   %%ismodule = icmp eq i64 %%kind, %d
-  br i1 %%ismodule, label %%module_lookup, label %%bad
+  br i1 %%ismodule, label %%module_lookup, label %%checkproperty
 module_lookup:
   %%mdp = getelementptr i64, ptr %%ptr, i64 2
   %%mdict = load i64, ptr %%mdp
@@ -218,46 +272,69 @@ exc_args_ok:
   %%excargsp = getelementptr i64, ptr %%ptr, i64 3
   %%excargs = load i64, ptr %%excargsp
   ret i64 %%excargs
+checkproperty:
+  %%isprop = icmp eq i64 %%kind, %d
+  br i1 %%isprop, label %%property_attr, label %%bad
+property_attr:
+  %%presult = call i64 @scute_prop_attr(i64 %%obj, i64 %%key)
+  ret i64 %%presult
 instance:
-  %%dp = getelementptr i64, ptr %%ptr, i64 2
-  %%dict = load i64, ptr %%dp
-  %%live = call i64 @scute_resolve_boxed(i64 %%dict)
-  %%idx = call i64 @scute_dict_find_index(i64 %%live, i64 %%key)
-  %%missing = icmp slt i64 %%idx, 0
-  br i1 %%missing, label %%instance_class, label %%instance_found
-instance_found:
-  %%value = call i64 @scute_dict_get(i64 %%live, i64 %%key)
-  ret i64 %%value
-instance_class:
   %%tp = getelementptr i64, ptr %%ptr, i64 1
   %%type = load i64, ptr %%tp
   %%pair = call { i64, i64 } @scute_type_lookup_optional(i64 %%type, i64 %%key)
   %%found = extractvalue { i64, i64 } %%pair, 0
   %%classval = extractvalue { i64, i64 } %%pair, 1
   %%has = icmp ne i64 %%found, 0
-  br i1 %%has, label %%class_found, label %%missing_attr
-class_found:
-  %%vtag = and i64 %%classval, 7
-  %%vobj = icmp eq i64 %%vtag, 0
-  br i1 %%vobj, label %%check_func, label %%class_value
-check_func:
-  %%vaddr = and i64 %%classval, -8
-  %%vptr = inttoptr i64 %%vaddr to ptr
-  %%vkind = load i64, ptr %%vptr
-  %%isfunc = icmp eq i64 %%vkind, %d
-  br i1 %%isfunc, label %%method, label %%class_value
-method:
-  %%bound = call i64 @scute_bound_method_new(i64 %%classval, i64 %%obj)
-  ret i64 %%bound
+  br i1 %%has, label %%check_data, label %%instance_dict
+check_data:
+  %%dk = call i64 @scute_descriptor_kind(i64 %%classval)
+  %%isdata = icmp eq i64 %%dk, 1
+  br i1 %%isdata, label %%data_get, label %%instance_dict
+data_get:
+  %%dvalue = call i64 @scute_descriptor_get(i64 %%classval, i64 %%obj, i64 %%type)
+  ret i64 %%dvalue
+instance_dict:
+  %%dp = getelementptr i64, ptr %%ptr, i64 2
+  %%dict = load i64, ptr %%dp
+  %%nodict = icmp eq i64 %%dict, 0
+  br i1 %%nodict, label %%class_value, label %%dict_lookup
+dict_lookup:
+  %%live = call i64 @scute_resolve_boxed(i64 %%dict)
+  %%idx = call i64 @scute_dict_find_index(i64 %%live, i64 %%key)
+  %%missing = icmp slt i64 %%idx, 0
+  br i1 %%missing, label %%class_value, label %%instance_found
+instance_found:
+  %%value = call i64 @scute_dict_get(i64 %%live, i64 %%key)
+  ret i64 %%value
 class_value:
+  %%has2 = icmp ne i64 %%found, 0
+  br i1 %%has2, label %%class_descriptor, label %%fallback
+class_descriptor:
+  %%dk2 = call i64 @scute_descriptor_kind(i64 %%classval)
+  %%isdesc = icmp ne i64 %%dk2, 0
+  br i1 %%isdesc, label %%nondata_get, label %%plain_class
+nondata_get:
+  %%nvalue = call i64 @scute_descriptor_get(i64 %%classval, i64 %%obj, i64 %%type)
+  ret i64 %%nvalue
+plain_class:
   ret i64 %%classval
+fallback:
+  %%hook = call i64 @scute_instance_getattr_hook(i64 %%obj, i64 %%type, i64 %%key)
+  ret i64 %%hook
 type_lookup:
   %%pair2 = call { i64, i64 } @scute_type_lookup_optional(i64 %%obj, i64 %%key)
   %%found2 = extractvalue { i64, i64 } %%pair2, 0
   %%value2 = extractvalue { i64, i64 } %%pair2, 1
-  %%has2 = icmp ne i64 %%found2, 0
-  br i1 %%has2, label %%type_value, label %%missing_attr
+  %%hastype = icmp ne i64 %%found2, 0
+  br i1 %%hastype, label %%type_value, label %%missing_attr
 type_value:
+  %%dk3 = call i64 @scute_descriptor_kind(i64 %%value2)
+  %%isdesc3 = icmp ne i64 %%dk3, 0
+  br i1 %%isdesc3, label %%type_descriptor, label %%type_plain
+type_descriptor:
+  %%tvalue = call i64 @scute_descriptor_get(i64 %%value2, i64 %d, i64 %%obj)
+  ret i64 %%tvalue
+type_plain:
   ret i64 %%value2
 missing_attr:
   call void @scute_rt_error(ptr %s)
@@ -269,9 +346,19 @@ bad:
   call void @scute_rt_error(ptr %s)
   unreachable
 }
+`,
+		containerKindInstance, containerKindType, containerKindGenerator,
+		containerKindException, containerKindModule,
+		e.str(exceptionArgsName), tagStr, containerKindProperty,
+		tagNone, m.attrMissing,
+		m.genAttr, m.attrMissing)
+}
 
-define internal void @scute_attr_set(i64 %%obj, i64 %%key, i64 %%value) {
+func (e *emitter) emitAttrSet(m containerMessages) {
+	fmt.Fprintf(&e.out, `define internal void @scute_attr_set(i64 %%obj, i64 %%key, i64 %%value) {
 entry:
+  %%sahookptr = ptrtoint ptr %s to i64
+  %%setattrkey = or i64 %%sahookptr, %d
   %%tag = and i64 %%obj, 7
   %%isobj = icmp eq i64 %%tag, 0
   br i1 %%isobj, label %%object, label %%bad
@@ -285,11 +372,41 @@ checktype:
   %%istype = icmp eq i64 %%kind, %d
   br i1 %%istype, label %%type_set, label %%bad
 instance:
+  %%tp = getelementptr i64, ptr %%ptr, i64 1
+  %%type = load i64, ptr %%tp
+  %%hookpair = call { i64, i64 } @scute_type_lookup_optional(i64 %%type, i64 %%setattrkey)
+  %%hookfound = extractvalue { i64, i64 } %%hookpair, 0
+  %%hashook = icmp ne i64 %%hookfound, 0
+  br i1 %%hashook, label %%hook, label %%check_descriptor
+hook:
+  %%hookval = extractvalue { i64, i64 } %%hookpair, 1
+  call void @scute_instance_setattr_hook(i64 %%obj, i64 %%hookval, i64 %%key, i64 %%value)
+  ret void
+check_descriptor:
+  %%pair = call { i64, i64 } @scute_type_lookup_optional(i64 %%type, i64 %%key)
+  %%found = extractvalue { i64, i64 } %%pair, 0
+  %%has = icmp ne i64 %%found, 0
+  br i1 %%has, label %%maybe_descriptor, label %%instance_store
+maybe_descriptor:
+  %%classval = extractvalue { i64, i64 } %%pair, 1
+  %%isdata = call i64 @scute_descriptor_data_set(i64 %%classval)
+  %%data = icmp ne i64 %%isdata, 0
+  br i1 %%data, label %%descriptor_set, label %%instance_store
+descriptor_set:
+  call void @scute_descriptor_set(i64 %%classval, i64 %%obj, i64 %%value)
+  ret void
+instance_store:
   %%dp = getelementptr i64, ptr %%ptr, i64 2
   %%dict = load i64, ptr %%dp
+  %%nodict = icmp eq i64 %%dict, 0
+  br i1 %%nodict, label %%no_dict, label %%store
+store:
   %%live = call i64 @scute_dict_put(i64 %%dict, i64 %%key, i64 %%value)
   store i64 %%live, ptr %%dp
   ret void
+no_dict:
+  call void @scute_rt_error(ptr %s)
+  unreachable
 type_set:
   %%tdp = getelementptr i64, ptr %%ptr, i64 3
   %%tdict = load i64, ptr %%tdp
@@ -300,9 +417,16 @@ bad:
   call void @scute_rt_error(ptr %s)
   unreachable
 }
+`,
+		e.str("__setattr__"), tagStr, containerKindInstance, containerKindType,
+		m.slotsNoDict, m.attrTarget)
+}
 
-define internal void @scute_attr_delete(i64 %%obj, i64 %%key) {
+func (e *emitter) emitAttrDelete(m containerMessages) {
+	fmt.Fprintf(&e.out, `define internal void @scute_attr_delete(i64 %%obj, i64 %%key) {
 entry:
+  %%dahookptr = ptrtoint ptr %s to i64
+  %%delattrkey = or i64 %%dahookptr, %d
   %%tag = and i64 %%obj, 7
   %%isobj = icmp eq i64 %%tag, 0
   br i1 %%isobj, label %%object, label %%bad
@@ -316,13 +440,41 @@ checktype:
   %%istype = icmp eq i64 %%kind, %d
   br i1 %%istype, label %%type_delete, label %%bad
 instance:
+  %%tp = getelementptr i64, ptr %%ptr, i64 1
+  %%type = load i64, ptr %%tp
+  %%hookpair = call { i64, i64 } @scute_type_lookup_optional(i64 %%type, i64 %%delattrkey)
+  %%hookfound = extractvalue { i64, i64 } %%hookpair, 0
+  %%hashook = icmp ne i64 %%hookfound, 0
+  br i1 %%hashook, label %%hook, label %%check_descriptor
+hook:
+  %%hookval = extractvalue { i64, i64 } %%hookpair, 1
+  call void @scute_instance_delattr_hook(i64 %%obj, i64 %%hookval, i64 %%key)
+  ret void
+check_descriptor:
+  %%pair = call { i64, i64 } @scute_type_lookup_optional(i64 %%type, i64 %%key)
+  %%found = extractvalue { i64, i64 } %%pair, 0
+  %%has = icmp ne i64 %%found, 0
+  br i1 %%has, label %%maybe_descriptor, label %%instance_delete
+maybe_descriptor:
+  %%classval = extractvalue { i64, i64 } %%pair, 1
+  %%isdata = call i64 @scute_descriptor_data_set(i64 %%classval)
+  %%data = icmp ne i64 %%isdata, 0
+  br i1 %%data, label %%descriptor_delete, label %%instance_delete
+descriptor_delete:
+  call void @scute_descriptor_delete(i64 %%classval, i64 %%obj)
+  ret void
+instance_delete:
   %%dp = getelementptr i64, ptr %%ptr, i64 2
   %%dict = load i64, ptr %%dp
-  %%idx = call i64 @scute_dict_find_index(i64 %%dict, i64 %%key)
-  %%missing = icmp slt i64 %%idx, 0
-  br i1 %%missing, label %%missing_delete, label %%do_instance_delete
+  %%nodict = icmp eq i64 %%dict, 0
+  br i1 %%nodict, label %%missing_delete, label %%do_instance_delete
 do_instance_delete:
-  call void @scute_dict_delete(i64 %%dict, i64 %%key)
+  %%live = call i64 @scute_resolve_boxed(i64 %%dict)
+  %%idx = call i64 @scute_dict_find_index(i64 %%live, i64 %%key)
+  %%missing = icmp slt i64 %%idx, 0
+  br i1 %%missing, label %%missing_delete, label %%delete
+delete:
+  call void @scute_dict_delete(i64 %%live, i64 %%key)
   ret void
 type_delete:
   %%tdp = getelementptr i64, ptr %%ptr, i64 3
@@ -340,8 +492,13 @@ bad:
   call void @scute_rt_error(ptr %s)
   unreachable
 }
+`,
+		e.str("__delattr__"), tagStr, containerKindInstance, containerKindType,
+		m.attrMissing, m.attrTarget)
+}
 
-; scute_class_call allocates an instance and runs __init__. The __init__ binder
+func (e *emitter) emitClassCall(m containerMessages) {
+	fmt.Fprintf(&e.out, `; scute_class_call allocates an instance and runs __init__. The __init__ binder
 ; receives the instance prepended to the caller's positional arguments, while
 ; the keyword dictionary is passed through unchanged.
 define internal i64 @scute_class_call(i64 %%type, i32 %%argc, ptr %%argv, i64 %%kwdict) {
@@ -402,8 +559,13 @@ too_many:
   call void @scute_rt_error(ptr %s)
   unreachable
 }
+`,
+		e.str("__init__"), tagStr, containerKindFunc, m.notCallable,
+		tagNone, m.classInitValue, m.classArgs)
+}
 
-; scute_type_of implements the one-argument type() builtin for user objects.
+func (e *emitter) emitTypeOf(m containerMessages) {
+	fmt.Fprintf(&e.out, `; scute_type_of implements the one-argument type() builtin for user objects.
 ; type(C) is the singleton "type" object; type(instance) is the instance's class.
 define internal i64 @scute_type_of(i64 %%value) {
 entry:
@@ -442,19 +604,62 @@ unsupported:
   call void @scute_rt_error(ptr %s)
   unreachable
 }
-`, containerKindModule,
-		containerKindModule, e.str("TypeError: module attribute target is not a module"),
-		containerKindModule, tagNone, m.attrMissing,
-		containerKindType, containerKindInstance,
-		containerKindType, tagNone, m.notAType,
-		containerKindInstance, containerKindType, containerKindGenerator, containerKindException, containerKindModule,
-		e.str(exceptionArgsName), tagStr, containerKindFunc, m.attrMissing, m.genAttr, m.attrMissing,
-		containerKindInstance, containerKindType, m.attrTarget,
-		containerKindInstance, containerKindType, m.attrMissing, m.attrTarget,
-		initKey, tagStr, containerKindFunc, m.notCallable, tagNone, m.classInitValue, m.classArgs,
-		containerKindInstance, containerKindType, typeName, tagStr, m.typeUnsupported)
+`,
+		containerKindInstance, containerKindType, e.str("type"), tagStr,
+		m.typeUnsupported)
 }
 
+// emitPropertyBuiltin lowers the callable `property(fget=None, fset=None,
+// fdel=None, doc=None)` builtin. Positional and keyword forms are supported;
+// star-expanded arguments are refused explicitly.
+func (e *emitter) emitPropertyBuiltin(instr *ir.Instruction) error {
+	names := []string{"fget", "fset", "fdel", "doc"}
+	values := map[string]string{
+		"fget": fmt.Sprintf("%d", tagNone),
+		"fset": fmt.Sprintf("%d", tagNone),
+		"fdel": fmt.Sprintf("%d", tagNone),
+		"doc":  fmt.Sprintf("%d", tagNone),
+	}
+	seen := make(map[string]bool)
+	positional := 0
+	for _, arg := range instr.Call {
+		if arg.Value == nil {
+			return fmt.Errorf("native: property() has an argument without a value")
+		}
+		var name string
+		switch arg.Kind {
+		case ir.PositionalArg:
+			if positional >= len(names) {
+				return fmt.Errorf("native: property() takes at most 4 arguments")
+			}
+			name = names[positional]
+			positional++
+		case ir.KeywordArg:
+			name = arg.Name
+			switch name {
+			case "fget", "fset", "fdel", "doc":
+			default:
+				return fmt.Errorf("native: property() got an unexpected keyword argument %q", name)
+			}
+		default:
+			return fmt.Errorf("native: property() does not support *args or **kwargs yet")
+		}
+		if seen[name] {
+			return fmt.Errorf("native: property() got multiple values for argument %q", name)
+		}
+		value, err := e.value(arg.Value)
+		if err != nil {
+			return err
+		}
+		values[name] = value
+		seen[name] = true
+	}
+	e.assign(instr, fmt.Sprintf("call i64 @scute_property_new(i64 %s, i64 %s, i64 %s, i64 %s)",
+		values["fget"], values["fset"], values["fdel"], values["doc"]))
+	return nil
+}
+
+// emitTypeBuiltin lowers the one-argument type() builtin for user objects.
 func (e *emitter) emitTypeBuiltin(instr *ir.Instruction) error {
 	if err := e.checkPositional("type", instr); err != nil {
 		return err
