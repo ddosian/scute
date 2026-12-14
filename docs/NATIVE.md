@@ -169,6 +169,10 @@ declare ptr  @scute_rt_map(i64)
   `raise ... from ...` chain) to stderr and exits 1. It is used by explicit
   `raise`; runtime helper errors still use `scute_rt_error` until the
   cooperative channel lands.
+- `scute_rt_time_us` returns wall-clock microseconds since the Unix epoch
+  through `gettimeofday` (macOS), `clock_gettime(CLOCK_REALTIME)` (Linux) or
+  `GetSystemTimeAsFileTime` (Windows). The `time` module converts it to float
+  seconds.
 - The runtime is implemented in assembly per target and uses raw syscalls:
   `write`, `exit`, and later `mmap`/`munmap`.
 - On Darwin, syscalls use the Darwin ARM64 convention (`x16` for the syscall
@@ -329,7 +333,8 @@ The bootstrap native backend supports, on macOS/arm64:
 - basic generators (`yield`, `next`, `for` and single-pass exhaustion);
 - exception values, `raise`/`raise ... from` and uncaught reporting;
 - local absolute module imports;
-- the pinned `sys`, `math`, `os` and `builtins` standard-library subset;
+- the pinned `sys`, `math`, `os`, `time` and `builtins` standard-library subset;
+- f-string `.[0-9]f` fixed-point format specs;
 - big-integer add/subtract/multiply, comparisons and exact printing.
 
 Everything else is unsupported. In particular, the backend rejects descriptors

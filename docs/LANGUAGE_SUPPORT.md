@@ -23,9 +23,10 @@ namespaces, `__init__`, attribute get/set/delete, one-argument `type()`,
 function/class decorator application and first-class bound methods work.
 Exception values with `raise`, `raise ... from` and uncaught reporting work,
 basic generators (`yield`, `next`, `for`, single-pass exhaustion) work, local
-absolute module imports execute once and cache, and a pinned standard-library
-subset exposes `sys`, `math`, `os` and an importable `builtins`. Container
-storage uses a general allocator that maps fresh chunks on demand. Descriptors,
+absolute module imports execute once and cache, a pinned standard-library
+subset exposes `sys`, `math`, `os`, `time` and an importable `builtins`, and
+f-strings support simple `.Nf` fixed-point specs. Container storage uses a
+general allocator that maps fresh chunks on demand. Descriptors,
 inheritance, `try`/`except`/`finally`, `yield from`/`send`/`throw`/`close`,
 generator expressions, packages, `match`, `with`, big-integer bitwise/power/
 division and conversions, tracebacks, the pure-Python stdlib batches and
@@ -50,12 +51,12 @@ the 3.12 feature set is measured.
 ## Native backend status
 
 This is the current execution matrix. It describes the implemented bootstrap
-native backend, not the retired VM. Thirty-eight differential fixtures pass
+native backend, not the retired VM. Forty differential fixtures pass
 against CPython 3.12 on macOS/arm64 (`native_basics`, `native_floats`, and the
 `native_*` container, dict, set, string, method, f-string, conversion, builtin,
 call-argument, decorator, class, generator, big-integer, standard-library,
-unpacking, slicing, scoping and ordering/union fixture set); the remaining
-fixtures are skipped because they use unsupported features. Linux and Windows runtimes are work in progress and are
+time, format-spec, unpacking, slicing, scoping and ordering/union fixture set);
+the remaining fixtures are skipped because they use unsupported features. Linux and Windows runtimes are work in progress and are
 not tested claims.
 
 | Feature | Status | Notes |
@@ -68,7 +69,7 @@ not tested claims.
 | `float` | Tested (limited) | Arithmetic, mixed int/float, comparisons, special values and repr; fixed 65,536-cell runtime pool |
 | `bool`, `None` | Tested | Tagged singleton values |
 | `str` | Tested (limited) | UTF-8 strings; code-point `len`, indexing, slicing and iteration; `+` concatenation and `*` repetition; comparison and substring membership; `upper`/`lower` (ASCII), `strip`, `split`, `join`, `startswith`, `endswith`, `replace`, `find`, `count`; no `%` formatting |
-| f-strings | Tested (limited) | Interpolation, expressions, PEP 701 nested quotes, `!s`/`!r`/`!a`; non-empty format specs are refused explicitly |
+| f-strings | Tested (limited) | Interpolation, expressions, PEP 701 nested quotes, `!s`/`!r`/`!a`; `.[0-9]f` fixed-point specs; other format specs are refused explicitly. See [STDLIB.md](STDLIB.md) for the last-digit rounding divergence |
 | `print` | Tested (limited) | One or more positional arguments separated by single spaces; no `sep`/`end`/`file`/`flush` or keyword arguments |
 | Assignment | Tested | Name assignment, chained and unpacking assignment, list item assignment, dict item assignment and deletion |
 | `if` / `while` | Tested | Branching and loop control |
@@ -84,6 +85,7 @@ not tested claims.
 | Generators | Tested (limited) | Lazy single-pass generators with `yield`, `next`, `for` iteration, multiple yields in loops/conditionals, and preserved locals/parameters/closures; no `yield from`, `send`/`throw`/`close`, generator expressions or `StopIteration.value` |
 | Imports | Tested (limited) | Local absolute modules compile into the artifact, execute once, cache, and support `import m`, `from m import x` and star imports; explicit missing-module/circular-import diagnostics. No packages, relative imports or `sys.path`/`sys.modules` objects |
 | `sys`/`math`/`os` modules | Tested (limited) | `sys` exposes version/version_info/platform/maxsize/byteorder/float_repr_style; `math` exposes pi/e/tau/inf/nan and sqrt/fabs/floor/ceil/trunc/isnan/isinf/copysign as first-class functions; `os` exposes name/sep/linesep/pathsep/curdir/pardir. The subset and policy are in [STDLIB.md](STDLIB.md) |
+| `time` module | Tested (limited) | `time`, `perf_counter` and `monotonic` return wall-clock seconds through the platform clock primitive; they are first-class functions. `perf_counter`/`monotonic` alias the wall clock and are not guaranteed monotonic. No `sleep`, `time_ns`, formatting/timezone helpers |
 | `builtins` module | Tested (limited) | `import builtins` and direct calls such as `builtins.len(...)`; `from builtins import len` is an explicit error until builtins are first-class values |
 | Unpacking | Tested | Exact and starred unpacking of list, tuple, `range` and `str`, nested targets and `for a, b in ...` |
 | `range` | Tested | 1–3 positional arguments, negative steps, `len`, membership, iteration, repr and slicing; slicing returns a `range` |
@@ -103,8 +105,9 @@ traceback frames, implicit exception context and exception groups, `yield from`,
 and relative imports, standard-library modules and attributes outside the
 documented subset, `sys.path`/`sys.modules` objects, `os.path`, built-in method
 values that escape a call, unsupported built-in methods and argument forms, tuple/string
-item deletion, non-empty f-string format specs, `%` string formatting, `with`,
-`match`, descriptor-correct class decorators, async, star-expanded call
+item deletion, f-string format specs other than `.[0-9]f`, `%` string
+formatting, `with`, `match`, descriptor-correct class decorators, async,
+star-expanded call
 arguments, indirect calls with complex signatures, big-integer
 bitwise/shift/power/floor-div/mod, big-integer conversions/formatting, mixed
 bigint/float exactness and threads.

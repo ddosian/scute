@@ -55,8 +55,9 @@ decorators, a class/instance core, bound method values, basic generators
 (`yield`, `next`, `for` iteration and single-pass exhaustion), explicit
 `raise` / `raise ... from` with uncaught reporting, local absolute module
 imports that execute once and cache, arbitrary-precision integers for exact
-literals, add/subtract/multiply, comparisons and printing, and a pinned
-`sys`/`math`/`os`/`builtins` standard-library subset.
+literals, add/subtract/multiply, comparisons and printing, a pinned
+`sys`/`math`/`os`/`time`/`builtins` standard-library subset, and simple
+`.[0-9]f` f-string format specs.
 
 Not yet supported, and rejected with explicit errors: `try`/`except`/`finally`,
 descriptors and properties, inheritance and metaclasses, packages and relative

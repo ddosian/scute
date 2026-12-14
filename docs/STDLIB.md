@@ -19,10 +19,10 @@ module objects and lower calls.
 2. **Pure Python first.** A module that can be expressed in the supported
    language subset should be vendored from CPython sources and compiled into
    the artifact, not reimplemented in the emitter.
-3. **Native only for primitives.** `sys`, `math` and `os` expose host/platform
-   facts and numeric primitives that cannot be written in pure Python without a
-   host runtime. They are native built-in modules with a deliberately small
-   surface.
+3. **Native only for primitives.** `sys`, `math`, `os` and `time` expose host/
+   platform facts, clocks and numeric primitives that cannot be written in pure
+   Python without a host runtime. They are native built-in modules with a
+   deliberately small surface.
 4. **No silent fallback.** A module outside the list is not found, even if the
    machine running the compiler has it installed. Missing modules, missing
    names and unsupported attributes are diagnostics.
@@ -98,7 +98,29 @@ Not available: `os.path`, `getcwd`, `environ`, file and directory operations,
 process control and `os.name`-specific APIs. `os.path` is a submodule and
 therefore waits for P7.29 packages/submodule imports and the pure-Python batch.
 
-## 5. `builtins`
+## 5. `time`
+
+| Name | Value |
+|------|-------|
+| `time()` | Wall-clock seconds since the Unix epoch as a float |
+| `perf_counter()` | Wall-clock seconds (best-effort monotonic; see below) |
+| `monotonic()` | Wall-clock seconds (best-effort monotonic; see below) |
+
+The runtime reads the clock through the platform primitive
+`scute_rt_time_us`: `gettimeofday` on macOS, `clock_gettime(CLOCK_REALTIME)` on
+Linux and `GetSystemTimeAsFileTime` on Windows. All three functions are
+first-class function values and can be aliased or imported with
+`from time import time`.
+
+**Divergence:** `perf_counter` and `monotonic` currently return the same
+wall-clock reading as `time`. They are not guaranteed monotonic if the system
+clock is adjusted. A dedicated monotonic clock is a follow-up; use them for
+short measurements only.
+
+Not available: `sleep`, `time_ns`, `perf_counter_ns`, `monotonic_ns`,
+`process_time`, `strftime`/`strptime`, timezone helpers and `struct_time`.
+
+## 6. `builtins`
 
 `import builtins` returns a module object. Its documented surface is
 `__name__`, `__doc__` and direct calls such as `builtins.len(values)` and
@@ -109,7 +131,22 @@ global builtin.
 first-class values (P7.11 introspection). Use `import builtins` and call
 `builtins.len(...)` directly.
 
-## 6. Import interaction
+## 7. F-string format specs
+
+Only `.[0-9]f` is supported, for numeric values. The formatter scales the
+double by 10^N, rounds with round-half-to-even, splits whole and fractional
+parts, and zero-pads to N digits. Examples: `f"{1.23456:.4f}"` -> `1.2346`,
+`f"{12:.3f}"` -> `12.000`, `f"{-0.0:.2f}"` -> `-0.00`.
+
+**Divergence:** rounding is applied to the scaled binary double, not to the
+exact decimal expansion of the binary value. A value exactly on a decimal tie
+can therefore differ from CPython in the last digit (for example `0.00005:.4f`
+is `0.0000` here and `0.0001` in CPython). Values whose scaled magnitude does
+not fit a tagged integer raise `OverflowError`. Other format specs, alignment,
+width, grouping, conversions combined with a spec, and dynamic specs remain
+explicit errors.
+
+## 8. Import interaction
 
 - Local absolute modules (`import helper`, `from helper import name`) and the
   built-in modules above share one resolver. The entry directory and
@@ -121,11 +158,14 @@ first-class values (P7.11 introspection). Use `import builtins` and call
 - A module outside the subset is an `IMP001` diagnostic naming the search path
   and the documented subset; it never falls back to the host interpreter.
 
-## 7. Testing
+## 9. Testing
 
-- Differential fixture: `tests/fixtures/semantics/native_stdlib.py` compares
-  the documented `sys`/`math`/`os`/`builtins` surface with CPython on stdout.
+- Differential fixtures: `native_stdlib.py` compares the documented
+  `sys`/`math`/`os`/`builtins` surface with CPython; `native_time.py` checks the
+  time relations; `native_format_specs.py` covers `.Nf` formatting.
 - Native tests: `internal/native/stdlib_runtime_test.go` covers real results,
   first-class math functions, wrong arity/type errors, missing modules, missing
   imports, star-import rejection and unknown attributes.
-- The fixture is part of the per-area conformance report in P7.33.
+  `internal/native/time_format_runtime_test.go` covers clocks, aliases and
+  fixed-format specs.
+- The fixtures are part of the per-area conformance report in P7.33.

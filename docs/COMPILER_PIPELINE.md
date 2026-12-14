@@ -404,8 +404,9 @@ The bootstrap native backend supports, on macOS/arm64:
   one-argument `type()`;
 - basic generators (`yield`, `next`, `for` and single-pass exhaustion);
 - exception values with `raise`/`raise ... from` and uncaught reporting;
-- local absolute module imports and the pinned `sys`/`math`/`os`/`builtins`
-  standard-library subset.
+- local absolute module imports and the pinned `sys`/`math`/`os`/`time`/
+  `builtins` standard-library subset;
+- f-string `.[0-9]f` fixed-point format specs.
 
 Everything else — descriptors and properties, inheritance and metaclasses,
 `try`/`except`/`finally` and traceback frames, `yield from`,

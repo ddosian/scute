@@ -988,8 +988,12 @@ design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       native for the host/platform facts and libm-free math primitives;
       pure-Python batches remain P7.31/P7.32. Missing modules and names,
       star-imports from built-in modules and unknown module attributes are
-      explicit diagnostics. `sys.modules`/`sys.path`, `os.path` and file/process
-      APIs are not in this package.
+      explicit diagnostics. A follow-up slice added the `time` module
+      (`time`/`perf_counter`/`monotonic`) and `.[0-9]f` f-string fixed-point
+      specs so counting/timing examples run; `native_time.py` and
+      `native_format_specs.py` cover them. `sys.modules`/`sys.path`, `os.path`,
+      file/process APIs, other time helpers and broader format specs are not in
+      this package.
 
 - [ ] **P7.31 — Standard-library batch 1**
       Owner: Codegen.
