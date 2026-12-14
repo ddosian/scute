@@ -55,7 +55,7 @@ explicit operational error, not a silent fallback.
   - macOS: `-nostdlib -Wl,-e,_start ... -lSystem`;
   - Linux: `-nostdlib -Wl,-e,_start`;
   - Windows: `-nostdlib -Wl,/entry:scute_start /subsystem:console ...
-    kernel32.lib`.
+    -Wl,kernel32.lib`.
 - The entry point is `_start` on macOS/Linux and `scute_start` on Windows. There
   is no C `main` and no CRT startup.
 - `scute check` does not invoke any of this and needs no toolchain.

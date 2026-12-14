@@ -343,7 +343,7 @@ Platform link flags:
 
 - macOS: `-Wl,-e,_start -lSystem`;
 - Linux: `-Wl,-e,_start`;
-- Windows: `-Wl,/entry:scute_start -Wl,/subsystem:console kernel32.lib`.
+- Windows: `-Wl,/entry:scute_start -Wl,/subsystem:console -Wl,kernel32.lib`.
 
 On macOS, `libSystem` is linked only for the dynamic loader; generated code and
 the runtime do not call libc. The resulting executable is made mode `0755`.

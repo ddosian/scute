@@ -101,17 +101,10 @@ func Compile(ctx context.Context, program *ir.Program, opts Options) (Artifact, 
 	if clang == "" {
 		clang = "clang"
 	}
-	args := []string{"-nostdlib", "-w", "-o", output, irPath, filepath.Join(dir, "runtime.s")}
-	switch runtime.GOOS {
-	case "darwin":
-		args = append(args, "-Wl,-e,_start", "-lSystem")
-	case "linux":
-		args = append(args, "-Wl,-e,_start")
-	case "windows":
-		args = append(args, "-Wl,/entry:scute_start", "-Wl,/subsystem:console", "kernel32.lib")
-	default:
+	args, err := clangArgs(runtime.GOOS, output, irPath, filepath.Join(dir, "runtime.s"))
+	if err != nil {
 		os.RemoveAll(dir)
-		return Artifact{}, fmt.Errorf("native: linking is not supported on %s", runtime.GOOS)
+		return Artifact{}, err
 	}
 	cmd := exec.CommandContext(ctx, clang, args...)
 	var diagnostics bytes.Buffer
@@ -130,4 +123,22 @@ func Compile(ctx context.Context, program *ir.Program, opts Options) (Artifact, 
 		return Artifact{Path: output, TempDir: dir}, nil
 	}
 	return Artifact{Path: output}, nil
+}
+
+func clangArgs(goos, output, irPath, runtimePath string) ([]string, error) {
+	args := []string{"-nostdlib", "-w", "-o", output, irPath, runtimePath}
+	switch goos {
+	case "darwin":
+		args = append(args, "-Wl,-e,_start", "-lSystem")
+	case "linux":
+		args = append(args, "-Wl,-e,_start")
+	case "windows":
+		// Pass kernel32.lib through to the linker. A bare .lib argument is
+		// treated as an input file by clang and checked in the current
+		// directory instead of the toolchain's library search paths.
+		args = append(args, "-Wl,/entry:scute_start", "-Wl,/subsystem:console", "-Wl,kernel32.lib")
+	default:
+		return nil, fmt.Errorf("native: linking is not supported on %s", goos)
+	}
+	return args, nil
 }
