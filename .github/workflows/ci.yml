@@ -20,7 +20,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, macos-13, windows-latest]
+        # macos-15-intel is the surviving x86_64 macOS image; it exercises the
+        # darwin/amd64 runtime natively until Intel macOS runners retire (~2027).
+        os: [ubuntu-latest, macos-latest, macos-15-intel, windows-latest]
     steps:
       - uses: actions/checkout@v4
 

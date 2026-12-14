@@ -130,7 +130,7 @@ jobs:
           | Artifact | Status |
           |----------|--------|
           | `darwin_arm64` | Validated target (local and CI) |
-          | `darwin_amd64` | Executed under Rosetta; CI runner is `macos-13` |
+          | `darwin_amd64` | Executed under Rosetta; CI runner is `macos-15-intel` |
           | `linux_amd64` | Runtime executed; CI test job runs on `ubuntu-latest` |
           | `linux_arm64` | Runtime executed in a Linux container; not in CI |
           | `windows_amd64` | Build only: PE linking and execution are **not** validated |

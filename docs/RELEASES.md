@@ -35,7 +35,7 @@ requirement does not apply to `scute check`.
 | GOOS / GOARCH | Artifact | Validation status |
 |---------------|----------|-------------------|
 | `darwin/arm64` | `scute_<version>_darwin_arm64` | Validated target: linked and executed locally and on the macOS CI runner |
-| `darwin/amd64` | `scute_<version>_darwin_amd64` | Linked and executed under Rosetta locally; exercised by the `macos-13` CI runner |
+| `darwin/amd64` | `scute_<version>_darwin_amd64` | Linked and executed under Rosetta locally; exercised by the `macos-15-intel` CI runner |
 | `linux/amd64` | `scute_<version>_linux_amd64` | Runtime executed in a Linux container; exercised by the `ubuntu-latest` CI test job |
 | `linux/arm64` | `scute_<version>_linux_arm64` | Runtime executed in a Linux container; no CI runner |
 | `windows/amd64` | `scute_<version>_windows_amd64.exe` | **Build only**; PE linking/execution is not validated |
