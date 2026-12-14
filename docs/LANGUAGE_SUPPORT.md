@@ -43,9 +43,9 @@ splitting/merging and `add_note` work. Single-shot coroutines and `await`
 chaining work under a documented driver. Generator delegation (`yield from`),
 `send`/`throw`/`close`, `StopIteration.value` and pinned pure-Python
 `json`/`re`/`pathlib`/`dataclasses` subsets work, as do lazy generator
-expressions. Async generators/`async for`/`async with`/event loops, `%`
-formatting and unlisted standard-library modules are unsupported and produce
-explicit errors.
+expressions. Async generators, `async for`/`async with` and async
+comprehensions work under a synchronous driver; `%` formatting and unlisted
+standard-library modules are unsupported and produce explicit errors.
 
 The target matrix is macOS/arm64, Linux/arm64, Linux/amd64, Windows/amd64 and
 Windows/arm64; only macOS/arm64 is currently validated. Linux and Windows
@@ -100,7 +100,7 @@ not tested claims.
 | Introspection and dynamic attributes | Tested (limited) | Built-in type objects, `type()` identity, `isinstance`/`issubclass` over the MRO, `getattr`/`setattr`/`delattr`, `vars`, sorted `dir`, instance/class/module `__dict__`, monkey patching and `__getattribute__`; `property`/`member_descriptor` type objects. `inspect`, bound-method/generator/module type() and class `__dict__` assignment remain explicit gaps |
 | Descriptors, properties and slots | Tested (limited) | Data/non-data precedence over the MRO, user `__get__`/`__set__`/`__delete__`, write-only descriptors, property getters/setters/deleters (including decorator forms), descriptor/property AttributeError falling through to `__getattr__`, `__set_name__`, `__getattr__`/`__setattr__`/`__delattr__` with a recursion guard, `__slots__` with slot descriptors and no instance dict. Descriptor `repr` is limited |
 | Operator overloading | Tested (limited) | Rich comparisons, all binary operators with reflected forms, `NotImplemented`, in-place dunders through `OpInPlaceBinary`, `__int__`/`__float__`/`__bool__`/`__len__`/`__hash__`/`__contains__`/`__eq__`; subclass priority now applies through the MRO. Unary dunders and nested ordering/`sorted` of instances remain explicit errors; comparison hooks are coerced to bool |
-| `with` / context managers | Tested | `WITH_ENTER`/`WITH_EXIT`, multiple/nested managers, suppression, cleanup on return/break/continue and failed-entry cleanup; `context_managers.py` matches CPython. `async with` is P7.24 |
+| `with` / context managers | Tested | `WITH_ENTER`/`WITH_EXIT`, multiple/nested managers, suppression, cleanup on return/break/continue and failed-entry cleanup; `context_managers.py` matches CPython. `async with` is tested through the synchronous driver in P7.24 |
 | Decorators | Tested (limited) | Function decorators (single, stacked, parameterised, stateful, closure-returning), class decorators that mutate or replace the class value, and descriptor-correct class decorators that add/rewrite methods, properties or slots. Proxy classes work via `__getattr__`; proxies needing `object.__getattribute__` and callable proxy instances remain explicit gaps |
 | Exceptions | Tested (limited) | Built-in exception classes are type objects in the MRO model, so user subclasses, multiple exception bases, `__init__` overrides, `super().__init__`, `args`, `raise`, bare re-raise, `raise ... from`, `from None`/`__suppress_context__`, `str`/`repr`, `except` with MRO/tuple matching and `else` work; lookup/call, arithmetic/comparison, unpack and iteration errors are catchable. Implicit `__context__`, `ExceptionGroup`/`BaseExceptionGroup`, `except*` splitting/merging and `add_note` work; `exceptions/groups.py` passes. Uncaught exceptions print CPython-shaped file/line/function frames and exit 1. `exceptions/custom.py` and `exceptions/finally.py` match CPython. Gaps: an uncaught group prints one summary line rather than CPython's nested tree; `__traceback__` objects and source-line echo are not implemented; `__str__`/`__repr__` and `__slots__` overrides on exception subclasses are ignored |
 | Generators | Tested (limited) | Lazy single-pass generators with `yield`, `next`, `for` iteration, multiple yields in loops/conditionals, preserved locals/parameters/closures, `yield from` delegation (forwarding `send`/`throw`, closing on `GeneratorExit`), `send`, `throw`, `close`, `StopIteration.value`, lazy generator expressions, `gi_suspended`/`gi_running` and generator frames in uncaught tracebacks. `gi_frame`/`gi_code`/`gi_yieldfrom` and traceback objects remain gaps |
@@ -124,8 +124,7 @@ not tested claims.
 
 Unsupported in the native backend: `__traceback__` objects and source-line
 echo, class/instance/bound-method/module `repr` and `str` beyond the supported
-user `__repr__`/`__str__` hooks, async generators/
-`async for`/`async with`/event loops, `%` string formatting, metaclass
+user `__repr__`/`__str__` hooks, `%` string formatting, metaclass
 `__call__`/`__getattribute__`, class-header
 `**kwargs`, callable proxy instances, standard-library modules and attributes
 outside the documented subset, `sys.path`/`sys.modules` objects, `os.path`,
@@ -230,7 +229,7 @@ not current claims. The native matrix above is authoritative for execution.
 | `global` / `nonlocal` | Yes | Yes | Yes | In progress | `nonlocal` is covered by the scoping fixture; `global` has unit-level lowering coverage only. |
 | `assert` | Yes | Yes | Yes | In progress | Raises `AssertionError` with the message in executor tests; the optimization flag is not implemented. |
 | `async def` / `await` | Yes | Yes | Yes | Tested (limited) | Calling an `async def` returns a coroutine object; `await` drives nested coroutines, propagates results/exceptions and works through methods/loops/try-finally. Single-shot without external suspension; custom `__await__` is an explicit error. |
-| `async for` / `async with` | Yes | No | Yes | Frontend only | Parsed; async iteration/context managers and the event loop are P7.24. |
+| `async for` / `async with` | Yes | Yes | Yes | Tested (limited) | `async for` over async generators (including `else`/`break`/`continue`), `async with` ordering/nesting/suppression/cleanup, async comprehensions and awaited `__aenter__`/`__aexit__` work under the synchronous `send(None)` driver. No scheduler/event loop. |
 | Decorators | Yes | Yes | Yes | Tested | Function and class decorators, including descriptor-correct class decorators; covered by the decorator fixtures. |
 | `type` alias statement (PEP 695) | Yes | No | Yes | Frontend only | Parsed; runtime and evaluation pending. |
 | Type parameter lists (PEP 695) | Yes | No | Yes | Frontend only | Parsed; runtime and evaluation pending. |
@@ -320,8 +319,8 @@ not current claims. The native matrix above is authoritative for execution.
 | `yield from` delegation | Yes | Yes | Yes | Tested | Including the delegated generator's return value. |
 | Generator expressions | Yes | Yes | Yes | Tested | Lazy iteration through the generator machinery. |
 | Async functions and `await` | Yes | Yes | Yes | Tested (limited) | Kind-29 coroutine objects, lazy body start, nested awaits and exception propagation; single-shot driver, custom `__await__` unsupported. |
-| Async generators and `async for` | Yes | No | Yes | Frontend only | Parsed; runtime and evaluation pending. |
-| Event loop / `asyncio` | No | No | No | Not started | Scope to be decided and documented |
+| Async generators and `async for` | Yes | Yes | Yes | Tested (limited) | Kind-30 async generators share the generator resume machine; `__aiter__`/`__anext__`/`asend(None)`/`aclose`/limited `athrow`, `async for`, async comprehensions and awaited async context managers work. No scheduler; async generator expressions and exception handling inside async generators remain explicit limits. |
+| Event loop / `asyncio` | No | No | No | Not started | Documented synchronous driver only; a scheduler needs an external suspension source |
 
 ---
 

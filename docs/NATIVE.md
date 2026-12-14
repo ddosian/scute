@@ -158,6 +158,11 @@ iterate in insertion order, a deliberate divergence from CPython's hash order.
   The body starts only when awaited or driven with `send(None)`; `await` drives
   nested coroutines and propagates values and pending exceptions. The current
   slice is single-shot because nothing can suspend externally yet.
+- Async generators are kind 30 and share the generator resume machine. They
+  expose `__aiter__`/`__anext__`/`asend(None)`/`aclose`/limited `athrow`;
+  `async for` drives them through the same inline await, and `async with`
+  awaits `__aenter__`/`__aexit__` with synchronous-with suppression and cleanup
+  semantics. There is no scheduler or external suspension source.
 - Local modules are compiled into the artifact as additional top-level units
   with namespaced globals. The first import initialises the module; later
   imports return the cached module object (kind 21). Missing modules and cycles
@@ -403,10 +408,12 @@ The bootstrap native backend supports, on macOS/arm64:
   the conversion/truth/len/hash hooks;
 - generators, `yield from` delegation, `send`/`throw`/`close`,
   `StopIteration.value`, lazy generator expressions and generator frames in
-  uncaught tracebacks (async comprehensions are P7.24; `gi_frame`/`gi_code`/
+  uncaught tracebacks (`gi_frame`/`gi_code`/
   `gi_yieldfrom` are explicit gaps);
 - single-shot coroutines (`async def`/`await`, nested await chaining, result and
   exception propagation under a documented `send(None)` driver);
+- async generators, `async for`, async comprehensions and `async with` under
+  the same synchronous driver (no scheduler);
 - built-in exception classes in the MRO model, user exception subclasses,
   `raise`/`raise ... from`, bare re-raise, full `try`/`except`/`else`/`finally`,
   implicit `__context__`, explicit-cause suppression, `ExceptionGroup`/
@@ -429,9 +436,9 @@ The bootstrap native backend supports, on macOS/arm64:
   division.
 
 Everything else is unsupported. In particular, the backend rejects
-`__traceback__` objects, async generator expressions/comprehensions, custom
-`__await__`/generator-based coroutines, async generators/`async for`/`async
-with`/event loops, the standard library outside the documented
+`__traceback__` objects, async generator expressions, custom
+`__await__`/generator-based coroutines, schedulers/`asyncio`/timers/threads,
+the standard library outside the documented
 subset, metaclass `__call__`/`__getattribute__`, class-header `**kwargs`,
 callable proxy instances, `int(s, base)`/`hex`/`oct`/`bin`, unary operator
 dunders, some float-power/repr ulp edges, subnormal floor/mod, tuple/string item

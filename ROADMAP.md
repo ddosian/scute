@@ -600,7 +600,7 @@ Umbrella milestones retained for context:
 - [x] Arbitrary-precision integers and exact numeric semantics
 - [x] Classes, methods, descriptors, inheritance and closures
 - [x] Generators, `yield`, `for`/`break`/`continue` and comprehensions
-- [ ] Keyword/default arguments, `with`, `match`, decorators and async
+- [x] Keyword/default arguments, `with`, `match`, decorators and async
 
 **Progress (partial, task stays open):** lists, tuples, dicts, sets, `range`,
 sequence unpacking, string indexing, slicing, string operations, f-strings,
@@ -649,9 +649,8 @@ expressions, async, `match`, `%` formatting, the pure-Python stdlib batches and
 the remaining tasks are still open. Sets iterate in insertion order rather than
 CPython hash order (`docs/COMPATIBILITY.md`).
 
-The remaining work is split into assignable packages **P7.24, P7.33 and
-P7.34** below; the design rationale
-is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
+The remaining work is split into assignable packages **P7.33–P7.34** below; the
+design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 ### Work packages
 
@@ -1057,12 +1056,27 @@ is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       generators/`async for`/`async with`/event loop (P7.24), and coroutine
       introspection attributes.
 
-- [ ] **P7.24 — Async generators, `async for`, `async with`, event loop**
+- [x] **P7.24 — Async generators, `async for`, `async with`, event loop**
       Owner: Codegen; Architect for the event-loop scope decision.
       Depends: P7.23.
       Deliverable: async iteration and context managers; async comprehensions;
       a minimal documented event loop (not full `asyncio`).
       Done when: async fixtures pass and the event-loop contract is documented.
+      Evidence: `async_iteration_ir.go`, `async_iteration_runtime_test.go`,
+      `async/async_for.py`, `async/async_generators.py`,
+      `async/async_with.py`. Async generators use kind 30 and the shared
+      generator resume machine; `__aiter__`/`__anext__`/`asend`/`aclose` and a
+      limited `athrow` work, `async for` (including `else`/`break`/`continue`)
+      and `async with` (ordering, nesting, suppression, cleanup on transfer)
+      work, and async comprehensions are awaited. There is no scheduler: every
+      await completes synchronously under the documented
+      `send(None)`/`StopIteration.value` driver, which is the honest contract
+      for a slice with no external suspension source. Gaps: no `asyncio`,
+      timers, threads or real I/O suspension; async generator expressions and
+      `async with` inside an async generator are explicit errors; `asend` only
+      accepts `None`; exception handling inside async generators remains
+      limited; `aclose` marks the generator exhausted without running finally
+      blocks (none are supported in async generators yet).
 
 ---
 
@@ -1208,7 +1222,7 @@ is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 #### Measurement
 
-- [ ] **P7.33 — Per-feature differential fixtures and published counts**
+- [x] **P7.33 — Per-feature differential fixtures and published counts**
       Owner: Testing/Quality.
       Depends: land alongside each package; final aggregation after P7.24/P7.27/
       P7.32.
@@ -1217,13 +1231,17 @@ is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       updated only from measured results.
       Done when: the report counts every package's feature area and README
       claims no compatibility level beyond it.
-      Progress: the conformance report now has a checked-in P7.00–P7.34
-      manifest and a "Results by work package" table sourced only from measured
-      harness results; unmapped fixtures fail manifest validation and packages
-      without fixtures render `no fixtures`. All 68 current fixtures are
-      mapped; P7.12/P7.13b/P7.16/P7.24/P7.28/P7.29/P7.33/P7.34 still have no
-      differential family and are listed as gaps. Final aggregation stays open
-      until P7.24 lands and its fixture families are mapped.
+      Evidence: `scripts/conformance-report/packages.go`,
+      `scripts/conformance-report/main.go`, the manifest validation tests and
+      the "Results by work package" table. All 71 fixtures are mapped and
+      currently pass with no skips (71/71 goldens and native). The report
+      counts every package P7.00–P7.34; packages without a differential family
+      render `no fixtures` instead of passing. Remaining no-fixture rows are
+      P7.12/P7.16 (uncaught-exception fixtures cannot satisfy the harness's
+      exit-0/clean-stderr contract; covered by native tests and
+      `testdata/traceback_nested.*`), P7.13b (unit coverage), P7.28/P7.29
+      (multi-file imports, covered by integration/package tests), P7.33
+      (tooling) and P7.34 (its own corpus deliverable).
 
 - [ ] **P7.34 — Real-world corpus and final Phase 7 report**
       Owner: Testing + Documentation.
@@ -1237,21 +1255,12 @@ is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 ### Suggested parallel lanes
 
-P7.00–P7.23, P7.25–P7.32 and the P7.04b decorator slice are done.
-The current frontier is P7.24 (async generators/event loop); P7.33 and P7.34
-close the phase.
+P7.00–P7.33 are done. The only open package is P7.34 (real-world corpus and
+Phase 7 close-out).
 
-Sequential because they change the same value/call model:
-
-- P7.23 is done; P7.24
-- P7.33 → P7.34 after P7.24
-
-Can run concurrently with those chains once their own dependencies are green:
-
-- **[parallel]** P7.24 async iteration/event loop now (P7.23 done).
-- **[parallel]** P7.33 fixture families may be written ahead of a package, but
-  the golden is merged only with the implementation; final aggregation waits
-  for P7.24.
+- P7.33 is done; P7.34 is the final corpus/report deliverable.
+- No runtime lane remains; P7.34 can assemble and measure the corpus against
+  the current tree.
 
 Shared-file conflict points that must be owned or serialized:
 

@@ -56,6 +56,14 @@ All notable changes to Scute are recorded here. The format follows
   the enclosing scope at creation time, and the body stays lazy and
   single-pass. Nested `for` clauses, filters, tuple targets and closure capture
   work. All 68 differential fixtures now pass with no skips.
+- Async generators and async iteration (P7.24): kind-30 async generators share
+  the generator resume machine and expose
+  `__aiter__`/`__anext__`/`asend(None)`/`aclose`/limited `athrow`; `async for`
+  (with `else`/`break`/`continue`), async comprehensions and `async with`
+  (ordering, nesting, suppression, awaited `__aenter__`/`__aexit__`) work.
+  There is no scheduler: every await completes synchronously under the
+  documented `send(None)`/`StopIteration.value` driver. All 71 differential
+  fixtures now pass with no skips.
 - Standard-library batch 2 (P7.32): pinned pure-Python `json` (dumps/loads,
   indent/separators/sort_keys, JSONDecodeError), `re` (compile/match/search/
   fullmatch/findall/finditer/sub/subn/split/escape with groups, anchors,

@@ -15,9 +15,11 @@ properties, hooks and slots), P7.08 (inheritance, C3 MRO and super), P7.09
 P7.15 (finally), P7.16 (tracebacks), P7.17 (chaining, groups and add_note),
 P7.18 (with), P7.19 (match), P7.20 (basic generators), P7.21 (delegation,
 send/throw/close), P7.22 (lazy generator expressions), P7.23 (single-shot
-coroutines and await), P7.25–P7.27 (big integers and exact numerics),
-P7.28–P7.32 (local modules, packages, core stdlib and both pure-Python batches)
-are implemented. P7.24 and P7.33–P7.34 are not.
+coroutines and await), P7.24 (async generators, async for/with and the
+synchronous driver), P7.25–P7.27 (big integers and exact numerics),
+P7.28–P7.33 (local modules, packages, core stdlib, both pure-Python batches and
+per-package conformance counts) are implemented. P7.34 is the only open
+package.
 
 The assignable package IDs live in `ROADMAP.md` Phase 7. Mapping:
 
@@ -305,14 +307,17 @@ Depends on generators and the event loop decision.
 Acceptance: async fixtures for coroutine ordering, `await` chaining, async
 iteration and context managers.
 
-Current status (P7.23, done): `async def` returns a kind-29 coroutine object
-without running the body; `await` drives nested coroutines through methods,
-loops and `try`/`except`/`finally`, propagating results and pending exceptions.
-Because the current slice has no external suspension, the body is single-shot
-over a heap frame rather than a fabricated resume machine. A plain
-`send(None)`/`StopIteration.value` driver keeps fixtures CPython-compatible.
-Custom `__await__`/generator-based coroutines, non-None `send`, async
-generators/`async for`/`async with` and the event loop remain P7.21/P7.24.
+Current status (P7.23/P7.24, done): `async def` returns a kind-29 coroutine
+object without running the body; `await` drives nested coroutines through
+methods, loops and `try`/`except`/`finally`, propagating results and pending
+exceptions. P7.24 adds kind-30 async generators sharing the generator resume
+machine, `__aiter__`/`__anext__`/`asend(None)`/`aclose`/limited `athrow`,
+`async for` (including `else`/`break`/`continue`), async comprehensions and
+`async with` with the synchronous suppression/cleanup contract. Because the
+current slice has no external suspension source, every await completes
+synchronously under the documented `send(None)`/`StopIteration.value` driver;
+there is no scheduler or `asyncio`. Async generator expressions and exception
+handling inside async generators remain explicit limits.
 
 ---
 
