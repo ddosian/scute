@@ -300,7 +300,7 @@ func (e *emitter) unpack(instr *ir.Instruction) error {
 		if result == nil {
 			return fmt.Errorf("native: UNPACK result %d is nil", i)
 		}
-		e.line("  %%v%d = extractvalue %s %s, %d", result.ID, structType, packed, i)
+		e.defineResult(result.ID, fmt.Sprintf("extractvalue %s %s, %d", structType, packed, i))
 	}
 	return nil
 }
@@ -362,12 +362,12 @@ func (e *emitter) iterNext(instr *ir.Instruction) error {
 	}
 	pair := e.temp()
 	e.line("  %s = call { i64, i64 } @scute_iter_next(i64 %s)", pair, iterator)
-	e.line("  %%v%d = extractvalue { i64, i64 } %s, 0", instr.Results[0].ID, pair)
+	e.defineResult(instr.Results[0].ID, fmt.Sprintf("extractvalue { i64, i64 } %s, 0", pair))
 	done := e.temp()
 	e.line("  %s = extractvalue { i64, i64 } %s, 1", done, pair)
 	shifted := e.temp()
 	e.line("  %s = shl i64 %s, 3", shifted, done)
-	e.line("  %%v%d = or i64 %s, %d", instr.Results[1].ID, shifted, tagBool)
+	e.defineResult(instr.Results[1].ID, fmt.Sprintf("or i64 %s, %d", shifted, tagBool))
 	return nil
 }
 

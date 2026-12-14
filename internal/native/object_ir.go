@@ -109,7 +109,10 @@ object:
   br i1 %%isinst, label %%instance, label %%checktype
 checktype:
   %%istype = icmp eq i64 %%kind, %d
-  br i1 %%istype, label %%type_lookup, label %%bad
+  br i1 %%istype, label %%type_lookup, label %%checkgen
+checkgen:
+  %%isgen = icmp eq i64 %%kind, %d
+  br i1 %%isgen, label %%gen_attr, label %%bad
 instance:
   %%dp = getelementptr i64, ptr %%ptr, i64 2
   %%dict = load i64, ptr %%dp
@@ -152,6 +155,9 @@ type_lookup:
 type_value:
   ret i64 %%value2
 missing_attr:
+  call void @scute_rt_error(ptr %s)
+  unreachable
+gen_attr:
   call void @scute_rt_error(ptr %s)
   unreachable
 bad:
@@ -333,7 +339,7 @@ unsupported:
 }
 `, containerKindType, containerKindInstance,
 		containerKindType, tagNone, m.notAType,
-		containerKindInstance, containerKindType, containerKindFunc, m.boundMethod, m.attrMissing, m.attrMissing,
+		containerKindInstance, containerKindType, containerKindGenerator, containerKindFunc, m.boundMethod, m.attrMissing, m.genAttr, m.attrMissing,
 		containerKindInstance, containerKindType, m.attrTarget,
 		containerKindInstance, containerKindType, m.attrMissing, m.attrTarget,
 		initKey, tagStr, containerKindFunc, m.notCallable, tagNone, m.classInitValue, m.classArgs,

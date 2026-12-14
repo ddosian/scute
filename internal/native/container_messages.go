@@ -109,6 +109,9 @@ type containerMessages struct {
 	classArgs       string
 	typeRepr        string
 	instanceRepr    string
+
+	stopIteration string
+	genAttr       string
 }
 
 func (e *emitter) containerMessages() containerMessages {
@@ -213,5 +216,8 @@ func (e *emitter) containerMessages() containerMessages {
 		classArgs:       e.str("TypeError: class takes no arguments"),
 		typeRepr:        e.str("TypeError: repr of a class object is not supported yet"),
 		instanceRepr:    e.str("TypeError: repr of an instance is not supported yet"),
+
+		stopIteration: e.str("StopIteration"),
+		genAttr:       e.str("TypeError: generator send/throw/close are not supported yet (P7.21)"),
 	}
 }

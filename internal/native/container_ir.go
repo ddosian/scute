@@ -121,6 +121,7 @@ func (e *emitter) containerHelpers(m containerMessages) {
 	e.emitMethodSupport()
 	e.emitFunctionSupport(m)
 	e.emitObjectSupport(m)
+	e.emitGeneratorSupport(m)
 	e.emitPrintSupport()
 }
 

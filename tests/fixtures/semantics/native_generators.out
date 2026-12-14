@@ -1,0 +1,28 @@
+before definition
+before creation
+created
+0
+1
+2
+3
+lazy created
+body start
+a
+between
+b
+body end
+stopped
+stopped
+start
+('middle', 10)
+('middle', 15)
+[('even', 0), ('odd', 1), ('even', 2), ('odd', 3), ('even', 4)]
+[3, 2, 5]
+[30, 40, 70]
+100 100
+101 110
+102 120
+[0, 1, 2]
+[]
+[0, 1, 4, 9]
+[1, 2]

@@ -46,6 +46,11 @@ type emitter struct {
 	methods     map[int]methodBinding
 	uses        map[int]*valueUse
 	msgs        containerMessages
+
+	// genFrame and genSpill switch value storage to the generator heap frame
+	// while a generator resume body is being emitted.
+	genFrame *generatorFrame
+	genSpill bool
 }
 
 func emit(program *ir.Program) (string, error) {
@@ -171,6 +176,10 @@ func (e *emitter) global(name string) string {
 }
 
 func (e *emitter) function(index int, fn *ir.Function, m containerMessages) error {
+	if fn.IsGenerator {
+		return e.generatorFunction(index, fn)
+	}
+	e.beginPlainFunction()
 	e.line("define i64 @scute_fn_%d(i32 %%argc, ptr %%argv, i64 %%closure) {", index)
 	e.line("entry:")
 	for i, slot := range fn.Slots {
@@ -527,6 +536,8 @@ func (e *emitter) call(instr *ir.Instruction) error {
 			return e.emitAllAnyBuiltin(instr, "all", 1)
 		case "any":
 			return e.emitAllAnyBuiltin(instr, "any", 0)
+		case "next":
+			return e.emitNextBuiltin(instr)
 		}
 	}
 	return e.indirectCall(instr)
@@ -571,11 +582,27 @@ func (e *emitter) assign(instr *ir.Instruction, expression string) {
 		e.line("  %s = add i64 0, 0", e.temp())
 		return
 	}
+	e.defineResult(instr.Results[0].ID, expression)
+}
+
+// defineResult defines an SSA result and, inside a generator resume body,
+// spills it to the generator's heap frame so a later resume can reload it.
+func (e *emitter) defineResult(id int, expression string) {
 	if strings.HasPrefix(expression, "i64 ") {
-		e.line("  %%v%d = add i64 0, %s", instr.Results[0].ID, strings.TrimPrefix(expression, "i64 "))
+		e.line("  %%v%d = add i64 0, %s", id, strings.TrimPrefix(expression, "i64 "))
+	} else {
+		e.line("  %%v%d = %s", id, expression)
+	}
+	if !e.genSpill || e.genFrame == nil {
 		return
 	}
-	e.line("  %%v%d = %s", instr.Results[0].ID, expression)
+	offset, ok := e.genFrame.values[id]
+	if !ok {
+		return
+	}
+	target := e.temp()
+	e.line("  %s = getelementptr i64, ptr %s, i64 %d", target, e.genFrame.frameReg, offset)
+	e.line("  store i64 %%v%d, ptr %s", id, target)
 }
 
 func (e *emitter) arg(instr *ir.Instruction, index int) (string, error) {
@@ -593,6 +620,15 @@ func (e *emitter) value(value *ir.Value) (string, error) {
 		name := e.temp()
 		e.line("  %s = load i64, ptr %s", name, cell)
 		return name, nil
+	}
+	if e.genSpill && e.genFrame != nil {
+		if offset, ok := e.genFrame.values[value.ID]; ok {
+			target := e.temp()
+			e.line("  %s = getelementptr i64, ptr %s, i64 %d", target, e.genFrame.frameReg, offset)
+			name := e.temp()
+			e.line("  %s = load i64, ptr %s", name, target)
+			return name, nil
+		}
 	}
 	return fmt.Sprintf("%%v%d", value.ID), nil
 }

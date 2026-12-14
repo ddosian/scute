@@ -548,9 +548,12 @@ object:
   br i1 %%is_iter, label %%identity, label %%check_range
 check_range:
   %%is_range = icmp eq i64 %%kind, 9
+  %%is_gen = icmp eq i64 %%kind, %d
   %%is_dict = icmp eq i64 %%kind, %d
   %%is_set = icmp eq i64 %%kind, %d
   %%is_mapping = or i1 %%is_dict, %%is_set
+  br i1 %%is_gen, label %%identity, label %%check_range2
+check_range2:
   br i1 %%is_range, label %%make, label %%check_mapping
 check_mapping:
   br i1 %%is_mapping, label %%make, label %%bad
@@ -583,7 +586,16 @@ check_kind:
   %%ptr = inttoptr i64 %%ptraddr to ptr
   %%kind = load i64, ptr %%ptr
   %%is_iter = icmp eq i64 %%kind, 8
-  br i1 %%is_iter, label %%cont, label %%bad
+  br i1 %%is_iter, label %%cont, label %%check_generator
+check_generator:
+  %%is_gen = icmp eq i64 %%kind, %d
+  br i1 %%is_gen, label %%gen_resume, label %%bad
+gen_resume:
+  %%gen_codep = getelementptr i64, ptr %%ptr, i64 3
+  %%gen_code = load i64, ptr %%gen_codep
+  %%gen_fn = inttoptr i64 %%gen_code to ptr
+  %%gen_result = call { i64, i64 } %%gen_fn(i64 %%iterator)
+  ret { i64, i64 } %%gen_result
 cont:
   %%indexp = getelementptr i64, ptr %%ptr, i64 1
   %%index = load i64, ptr %%indexp
@@ -720,6 +732,6 @@ bad:
 
 `, containerKindDict, containerKindSet, containerKindDict, containerKindSet,
 		m.dictChanged, m.setChanged,
-		containerKindDict, containerKindSet, m.notIterable,
-		containerKindDict, containerKindSet, m.notIterator)
+		containerKindGenerator, containerKindDict, containerKindSet, m.notIterable,
+		containerKindGenerator, containerKindDict, containerKindSet, m.notIterator)
 }

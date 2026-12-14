@@ -335,3 +335,31 @@ func (e *emitter) emitReversedBuiltin(instr *ir.Instruction) error {
 	e.assign(instr, fmt.Sprintf("call i64 @scute_reversed_value(i64 %s)", value))
 	return nil
 }
+
+// emitNextBuiltin lowers next(iterator) and next(iterator, default). An
+// exhausted iterator without a default raises StopIteration; with a default it
+// returns the default, matching CPython's non-exception interface.
+func (e *emitter) emitNextBuiltin(instr *ir.Instruction) error {
+	if err := e.checkPositional("next", instr); err != nil {
+		return err
+	}
+	if len(instr.Call) < 1 || len(instr.Call) > 2 {
+		return fmt.Errorf("native: next() with %d arguments is not supported yet", len(instr.Call))
+	}
+	value, err := e.value(instr.Call[0].Value)
+	if err != nil {
+		return err
+	}
+	defaultValue := "0"
+	hasDefault := "0"
+	if len(instr.Call) == 2 {
+		defaultValue, err = e.value(instr.Call[1].Value)
+		if err != nil {
+			return err
+		}
+		hasDefault = "1"
+	}
+	e.assign(instr, fmt.Sprintf("call i64 @scute_next_value(i64 %s, i64 %s, i64 %s)",
+		value, defaultValue, hasDefault))
+	return nil
+}
