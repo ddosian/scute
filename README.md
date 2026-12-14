@@ -105,10 +105,9 @@ yet exist or are not yet complete and are tracked in [ROADMAP.md](ROADMAP.md):
   modules outside the documented subset.
 - Cross-platform validation across the full target matrix, including Windows PE
   linking and execution.
-- A larger published conformance programme with CI reports linked from the
-  README.
-- Reproducible tagged releases, prebuilt binaries, verified checksums and
-  historical performance tracking.
+- A larger published conformance programme and expanded real-world corpus
+  beyond the current 77-fixture / 20-program seed.
+- Reproducible tagged releases, prebuilt binaries and verified checksums.
 
 ---
 
@@ -251,12 +250,13 @@ Generated reports are produced on demand and by CI from the commit under test;
 stale generated snapshots are not committed as if they were current
 measurements.
 
-- **Conformance report** — the `conformance report (informational)` job on the
+- **Conformance and corpus reports** — the `conformance report (informational)`
+  job on the
   [CI workflow](https://github.com/ddosian/scute/actions/workflows/ci.yml) runs
-  `scripts/conformance-report.sh`, writes the report to the job summary and
-  uploads the `conformance-report` artifact (30-day retention). See
-  [docs/CONFORMANCE.md](docs/CONFORMANCE.md) for what it measures and the
-  measured Phase 7 fixture and corpus results in
+  `scripts/publish-reports.sh`, writes both reports to the job summary and
+  uploads the `conformance-report` and `corpus-report` artifacts (30-day
+  retention). See [docs/CONFORMANCE.md](docs/CONFORMANCE.md) for what they
+  measure and the measured Phase 7 fixture and corpus results in
   [docs/PHASE7_REPORT.md](docs/PHASE7_REPORT.md).
 - **Local reports** — `SCUTE_PYTHON=python3.12 scripts/publish-reports.sh -out reports`
   writes `reports/conformance-report.md` and `reports/corpus-report.md` (the
@@ -314,6 +314,7 @@ docs/                 architecture, pipeline, ADRs, language support
 - [docs/PHASE7_REPORT.md](docs/PHASE7_REPORT.md) — Phase 7 measured conformance close-out
 - [docs/MIGRATION.md](docs/MIGRATION.md) — moving CPython scripts to Scute: supported subset, diagnostics, divergences and checklist
 - [docs/STABILITY.md](docs/STABILITY.md) — what users can rely on across versions vs what is internal
+- [docs/SECURITY.md](docs/SECURITY.md) — fuzzing scope, security review findings and residual risks
 - [docs/RELEASES.md](docs/RELEASES.md) — versioning, platform matrix, release procedure and checksum verification
 - [docs/PERFORMANCE_TRACKING.md](docs/PERFORMANCE_TRACKING.md) — benchmark snapshots, comparison workflow and measurement policy
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — local setup, testing, CI

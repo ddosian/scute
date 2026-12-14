@@ -112,25 +112,36 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Generate conformance report
+      - name: Generate conformance and corpus reports
         env:
           SCUTE_PYTHON: python3
-        run: scripts/conformance-report.sh -out "$RUNNER_TEMP/conformance-report.md"
+        run: scripts/publish-reports.sh -out "$RUNNER_TEMP/reports"
 
-      - name: Publish report to the job summary
+      - name: Publish reports to the job summary
         if: always()
         run: |
-          if [ -f "$RUNNER_TEMP/conformance-report.md" ]; then
-            cat "$RUNNER_TEMP/conformance-report.md" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "No conformance report was produced; see the job log." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          for report in conformance-report corpus-report; do
+            if [ -f "$RUNNER_TEMP/reports/$report.md" ]; then
+              cat "$RUNNER_TEMP/reports/$report.md" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "No $report was produced; see the job log." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
 
       - name: Upload conformance report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: conformance-report
-          path: ${{ runner.temp }}/conformance-report.md
+          path: ${{ runner.temp }}/reports/conformance-report.md
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload corpus report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-report
+          path: ${{ runner.temp }}/reports/corpus-report.md
           if-no-files-found: warn
           retention-days: 30

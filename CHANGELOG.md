@@ -15,6 +15,12 @@ All notable changes to Scute are recorded here. The format follows
   with a user-facing summary in `docs/STABILITY.md` and a CPython-to-Scute
   migration guide in `docs/MIGRATION.md`; README documentation links now cover
   migration, stability, compatibility, standard library and the Phase 7 report.
+- Phase 9 local production-readiness work: `--json` machine-readable
+  diagnostics, secondary notes and deterministic "did you mean" suggestions;
+  full-pipeline/import/verifier/diagnostics fuzzing plus a security review
+  (`docs/SECURITY.md`); deterministic benchmark snapshots with compare and
+  threshold tooling (`benchmarks/snapshots/baseline.json`); and a corpus report
+  publisher wired into CI with both reports linked from the README.
 - Phase 8 optimiser wave 2: loop rotation for safe single-block-condition
   natural loops; selective inlining of bounded non-raising direct functions;
   deterministic programmatic IR fuzzing (`FuzzOptimizer`, `FuzzOptimizerPasses`)

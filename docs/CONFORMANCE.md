@@ -19,11 +19,10 @@ The execution conformance harness lives in `tests/conformance/`:
 | `TestScuteMatchesCPython` | Compiles and runs each fixture with Scute and compares stdout, stderr and exit status with CPython |
 
 Both run against `tests/fixtures/**.py`. The fixtures are small programs grouped
-by area (`exceptions/`, `iterators/`, `semantics/`). At the time of writing the
-native backend executes `semantics/native_basics.py`; the remaining fixtures are
-skipped with an explicit `native: ... not supported yet` diagnostic. The report
-is the authoritative record of exactly which fixtures ran, skipped or failed for
-a given commit.
+by area (`async/`, `exceptions/`, `iterators/`, `semantics/`). At Phase 7 close
+all 77 fixtures execute natively and match CPython with no skips; the report is
+the authoritative record of exactly which fixtures ran, skipped or failed for a
+given commit.
 
 The following suites are **outside** the conformance report's scope because they
 are not execution fixtures:
@@ -154,50 +153,37 @@ committed; regenerate them on demand for the commit under test. The README's
 
 The `conformance report (informational)` job in
 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) pins CPython 3.12 and a
-current `clang`, runs the script, writes the report to the job summary, and
-uploads it as the `conformance-report` artifact (30-day retention). The job is
-still informational while the native backend skips most fixtures; making it a
-blocking gate is a roadmap decision that requires broader coverage, not a
-workflow tweak.
+current `clang`, runs `scripts/publish-reports.sh` to generate both the
+conformance and corpus reports, writes both to the job summary, and uploads
+`conformance-report` and `corpus-report` artifacts (30-day retention). The job
+remains informational while the reported counts have no enforced regression
+threshold; promotion to a blocking gate is a policy decision.
 
-Download the artifact from the Actions run for the commit you care about. No
+Download the artifacts from the Actions run for the commit you care about. No
 generated report is committed to the repository, because a static report in the
-tree would go stale and would be mistaken for a current measurement.
-
-CI follow-up (workflow owned by the lead): the corpus report is currently local
-only. Once the corpus is broader, the conformance job can call
-`scripts/publish-reports.sh`, write both reports to the job summary and upload
-the corpus report as a second artifact alongside `conformance-report`.
+tree would go stale and would be mistaken for a current measurement. Use
+`scripts/publish-reports.sh` to generate both reports locally.
 
 ---
 
 ## 4. Current status and honest limitations
 
-- The fixture corpus is a **bootstrap subset**, not a real-world corpus. It
-  exercises the minimal native subset and records explicit refusals for the
-  rest. Phase 7 and Phase 9 extend it.
-- The native backend currently supports the constructs in
-  `semantics/native_basics.py`, `semantics/native_floats.py` and the
-  `semantics/native_*` container fixtures: integers, floats, booleans, `None`,
-  strings, lists, tuples, dicts, sets, `range`, `for` loops, unpacking, slicing,
-  slice assignment, sequence ordering, dict union, comprehensions, f-strings,
-  string operations, conversion builtins,
-  `list`/`tuple`/`sorted`/`sum`/`min`/`max`/`enumerate`/`zip`/`reversed`/`abs`/
-  `all`/`any`, `len`, membership, multiple-argument `print`, direct built-in
-  methods, keyword/default/`*args`/`**kwargs` binding for direct calls,
-  arithmetic and comparisons, assignment, `if`/`while`, and functions with
-  `return`. As of the last run, 31 fixtures pass and 11 are skipped.
-- Classes, exceptions, generators, imports, `match`, `with`, descriptors,
-  non-empty f-string format specs, `%` formatting, star-expanded call arguments,
-  indirect calls with complex signatures and big integers are unsupported and
-  fail explicitly.
-  The report lists the diagnostic for each skipped fixture. Sets iterate in
-  insertion order rather than CPython hash order; fixtures avoid order-sensitive
-  set output.
+- The fixture corpus measures the documented native subset: 77 fixtures across
+  containers, functions/closures, the object model, exceptions, generators and
+  async, imports and the stdlib batches. The 20-program real-world corpus adds
+  composition coverage (16 exact matches, 4 documented boundaries, 0 defects).
+  Both are curated seed corpora, not a claim of Python-wide coverage.
+- Unsupported features are listed in
+  [LANGUAGE_SUPPORT.md](LANGUAGE_SUPPORT.md) and
+  [COMPATIBILITY.md](COMPATIBILITY.md). They produce explicit diagnostics;
+  `%` formatting and `open()` currently fail as explicit unsupported-feature
+  errors, and the corpus pins those boundaries.
+  Sets iterate in insertion order rather than CPython hash order; fixtures avoid
+  order-sensitive set output.
 - A fixture is skipped only when stderr carries an explicit `native:` backend
   diagnostic. A Python runtime error that happens to contain the word
   "unsupported" is a failure, not a skip.
-- Platform coverage is uneven: macOS/arm64 is the validated target,
+- Platform coverage is uneven: macOS/arm64 is the primary validated target,
   macOS/amd64 runs under Rosetta, Linux runtimes are executed in containers, and
   Windows PE execution is **not** validated. A conformance report from one
   platform does not prove another.

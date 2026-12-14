@@ -1404,23 +1404,24 @@ Pass unit tests, equivalence suites, benchmark regression thresholds in CI
 
 ## Phase 9 — Production Readiness
 
-**Status:** In progress (Phase 7 and Phase 8 complete; scaffolding exists,
-platform validation, diagnostics, fuzzing campaign, publishing and releases
-remain)
+**Status:** In progress (local readiness tasks landed: published reports,
+diagnostics quality, fuzzing/security review, stability policy, user/migration
+docs and benchmark tracking; Windows PE validation, tagged releases/checksums,
+corpus scale and an automated support-claim audit remain)
 
 **Objectives:** make Scute dependable for real use: conformance, diagnostics,
 platforms, performance transparency and releases.
 
 ### Tasks
 
-- [ ] CPython conformance programme with published, reproducible reports
+- [x] CPython conformance programme with published, reproducible reports
 
-  *Scaffolding landed:* `scripts/conformance-report.sh` runs the differential
-  fixture harness with a pinned `SCUTE_PYTHON`, writes a deterministic
-  per-fixture/per-package report, CI uploads it as the `conformance-report`
-  artifact, and Phase 7 closed with 77/77 fixtures plus a 20-program corpus.
-  The CI job remains informational and the corpus is a curated seed, not a
-  large published programme, so this task is not complete.
+  `scripts/conformance-report.sh` renders the deterministic per-package fixture
+  report; `scripts/corpus-report.sh` renders the real-world corpus report;
+  `scripts/publish-reports.sh` generates both locally. CI writes both to the job
+  summary and uploads `conformance-report` and `corpus-report` artifacts, and
+  the README links them. Corpus scale remains tracked by the acceptance
+  criterion below.
 
 - [ ] Cross-platform builds and tests (Linux, macOS, Windows; amd64/arm64)
 
@@ -1429,15 +1430,19 @@ platforms, performance transparency and releases.
   under Rosetta, Linux runtimes are executed in containers, and Windows PE
   linking/execution is **not** validated.
 
-- [ ] Error diagnostics quality: recovery, secondary notes, "did you mean"
+- [x] Error diagnostics quality: recovery, secondary notes, "did you mean"
       suggestions, machine-readable output (`--json`)
-- [ ] Performance benchmarks with historical tracking
 
-  *Scaffolding landed:* `scripts/bench-report.sh` renders existing Go benchmark
-  output without inventing measurements, `docs/PERFORMANCE_TRACKING.md`
-  records the policy, and Phase 8 published the baseline and optimiser
-  measurements in `docs/PERFORMANCE.md`. Historical tracking across revisions
-  is still missing.
+  `pkg/diagnostics` renders a versioned `scute.diagnostics` JSON envelope;
+  duplicate-parameter/keyword notes point at the earlier definition; unresolved
+  `nonlocal` and `from module import name` errors attach deterministic
+  Levenshtein suggestions as notes. Human output keeps existing codes/messages.
+- [x] Performance benchmarks with historical tracking
+
+  `scripts/bench-snapshot.sh` records versioned snapshots and compares them
+  against a baseline with informational thresholds; the baseline is checked in
+  at `benchmarks/snapshots/baseline.json` and documented in
+  `docs/PERFORMANCE_TRACKING.md`.
 
 - [ ] Reproducible release builds, versioning policy, changelog
 
@@ -1452,9 +1457,22 @@ platforms, performance transparency and releases.
   tag is pushed; no release has been published, checksums are not signed, and
   `go install` does not embed release metadata.
 
-- [ ] Fuzzing campaign and security review of the parser/native backend/runtime
-- [ ] Complete user documentation and migration notes for divergences
-- [ ] Stability policy for the native runtime ABI and internal APIs
+- [x] Fuzzing campaign and security review of the parser/native backend/runtime
+
+  Fuzz targets cover lexer, parser, semantic, optimizer, full pipeline/LLVM
+  emission, import resolution, IR verification, diagnostics rendering and
+  optimizer passes; bounded 10s runs passed after fixing a verifier nil-operand
+  panic and hardening import components. `docs/SECURITY.md` records scope,
+  results, fixed items and residual risks.
+- [x] Complete user documentation and migration notes for divergences
+
+  `docs/MIGRATION.md` is the CPython-to-Scute migration guide; `README.md`,
+  `docs/STABILITY.md`, `docs/COMPATIBILITY.md`, `docs/LANGUAGE_SUPPORT.md` and
+  `docs/STDLIB.md` are cross-linked.
+- [x] Stability policy for the native runtime ABI and internal APIs
+
+  ADR-0013 (`docs/decisions/0013-stability-policy.md`) and
+  `docs/STABILITY.md` define the user-facing contract versus internal surface.
 - [x] Governance: issue templates, review checklist, release process
 
   Landed: bug report and feature request forms, a pull request template with
@@ -1470,12 +1488,12 @@ platforms, performance transparency and releases.
   boundaries, 0 defects. It is a seed corpus rather than a substantial
   published programme, so this criterion remains open.
 
-- [ ] Conformance reports are generated by CI and linked from the README.
+- [x] Conformance reports are generated by CI and linked from the README.
 
-  Reports are generated by the CI conformance job and uploaded as artifacts;
-  the README and `docs/CONFORMANCE.md` explain how to obtain them. They are not
-  yet published for a real-world corpus, so the acceptance criterion (and the
-  Phase 7 report requirement) remains open.
+  The CI conformance job runs `scripts/publish-reports.sh` and uploads both
+  `conformance-report` and `corpus-report` artifacts with job-summary output;
+  README links the workflow and the local publishing script. The reports are
+  deterministic for a commit and toolchain.
 
 - [ ] Release artifacts are reproducible and verified on every supported
       platform.

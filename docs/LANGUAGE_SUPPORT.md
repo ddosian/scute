@@ -47,9 +47,10 @@ expressions. Async generators, `async for`/`async with` and async
 comprehensions work under a synchronous driver; `%` formatting and unlisted
 standard-library modules are unsupported and produce explicit errors.
 
-The target matrix is macOS/arm64, Linux/arm64, Linux/amd64, Windows/amd64 and
-Windows/arm64; only macOS/arm64 is currently validated. Linux and Windows
-runtimes are behavior shim-tested; Windows PE execution is pending CI.
+The target matrix is macOS/arm64, macOS/amd64, Linux/arm64, Linux/amd64 and
+Windows/amd64/arm64. macOS/arm64, macOS/amd64 (Rosetta) and Linux arm64/amd64
+are executed targets; Windows runtimes are shim-tested and PE execution is
+pending CI. Only macOS/arm64 is validated as the primary target.
 
 The former bytecode VM, `.scbc` artifacts, IR reference executor, Go runtime and
 C prototype are not part of the design. The bytecode packages and Go runtime
@@ -65,20 +66,19 @@ the 3.12 feature set is measured.
 
 ## Native backend status
 
-This is the current execution matrix. It describes the implemented bootstrap
-native backend, not the retired VM. Fifty-one differential fixtures pass
-against CPython 3.12 on macOS/arm64 (`native_basics`, `native_floats`, and the
-`native_*` container, dict, set, string, method, f-string, conversion, builtin,
-call-argument, decorator, class, inheritance, descriptor, operator,
-introspection, with, generator, big-integer, exact-numeric, standard-library,
-time, format-spec, unpacking, slicing, scoping and ordering/union fixture set);
-the remaining fixtures are skipped because they use unsupported features. Linux and Windows runtimes are work in progress and are
-not tested claims.
+This is the current execution matrix. It describes the implemented native
+backend, not the retired VM. All 77 differential fixtures pass against CPython
+3.12 on macOS/arm64 with no skips; the 20-program real-world corpus matches
+CPython exactly on 16 programs with 4 documented boundary failures and no
+defects. See [PHASE7_REPORT.md](PHASE7_REPORT.md) for the measured corpus and
+the current limitations. macOS/arm64, macOS/amd64 and Linux arm64/amd64 are
+executed; Windows PE execution is not yet validated.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
 | macOS/arm64 target | Tested | `darwin_arm64.s`, `-lSystem` only for dyld |
-| Linux/arm64, Linux/amd64, Windows/amd64, Windows/arm64 | In progress | Runtime files being added; not validated until CI |
+| macOS/amd64, Linux/arm64, Linux/amd64 | Tested | Executed in CI/containers; macOS/amd64 runs under Rosetta |
+| Windows/amd64, Windows/arm64 | In progress | Runtime files implemented and shim-tested; PE execution pending CI |
 | Module-level code | Tested | Generated as the native module entry |
 | `int` | Tested (limited) | 61-bit tagged fast path with promotion to boxed big integers; add/sub/mul, bitwise/`~`, shifts, power, floor-div/mod and comparisons are wired through the exact integer layer |
 | Big integers | Tested (limited) | Exact decimal/hex/octal/binary literals, sign+magnitude base-2^32 limbs, add/sub/mul, all comparisons, bitwise/`~`, shifts, positive/negative integer power, floor-div/mod with Python sign rules, promotion/demotion, canonical zero, truthiness, `abs`, `sum`/`min`/`max`/`sorted`, exact printing, `int(str)` base 10, `int(bigint)`, correctly rounded `float(bigint)`, range-argument checks, list elements and dict/set keys. `int(s, base)`, `hex`/`oct`/`bin`, format specs and some one-ulp float-power/repr edges remain open |
@@ -382,7 +382,7 @@ not current claims. The native matrix above is authoritative for execution.
 | `scute run` | Tested (subset) | Builds a temporary executable and runs it; streams and exit status pass through |
 | Native LLVM IR emission | Tested | Deterministic text generation for supported IR |
 | Toolchain link step | Tested (macOS/arm64) | `clang -nostdlib -Wl,-e,_start ... -lSystem`; `SCUTE_CLANG` and captured diagnostics |
-| Linux/Windows runtimes | In progress | `linux_arm64.s`, `linux_amd64.s`, `windows_amd64.s`, `windows_arm64.s`; not validated |
+| Linux/Windows runtimes | Tested (Linux); Windows pending | `linux_arm64.s` and `linux_amd64.s` executed; `windows_amd64.s`/`windows_arm64.s` shim-tested, PE execution not validated |
 | Token dump for fixtures/debugging | Tested | Deterministic `lexer.Dump` format used by golden tests and differential failures |
 | AST dump for fixtures/debugging | Tested | Deterministic `ast.Sprintf` output with optional byte ranges, used by parser goldens |
 | Symbol-table dump for fixtures/debugging | Tested | Deterministic `semantic.Dump` output for scope/binding review and goldens |
@@ -404,16 +404,14 @@ observable impact, is [COMPATIBILITY.md](COMPATIBILITY.md).
 
 | Divergence | Effect | Rationale |
 |------------|--------|-----------|
-| 64-bit signed integers | Values outside the int64 range overflow or error; arbitrary precision is not implemented | Bootstrap value model; big integers are a follow-up |
-| UTF-8 byte strings | `len`, indexing and comparison are byte-oriented until Unicode semantics land | Runtime stores bytes; codepoint semantics are a follow-up |
-| No memory reclamation | The assembly runtime allocates and does not free; long-running programs grow | `mmap`-based allocation is a follow-up |
-| No exception objects or tracebacks | Runtime errors write a short message and exit non-zero; `try`/`except` and `finally` are unsupported | Bootstrap error path |
+| UTF-8 byte strings | `len`, indexing and slicing use code points; comparison is byte-oriented | Runtime stores bytes; full Unicode collation is not implemented |
+| No memory reclamation | The assembly runtime allocates and does not free; long-running programs grow | `mmap`-based allocation without a collector |
+| Traceback text scope | Uncaught reports carry file/line/function frames, chains and notes; no source-line echo, column markers, `__traceback__` objects or nested group tree | P7.16/P7.17 scope |
 | No C runtime or libc | Program output uses raw `write` syscalls; `printf`, `malloc` and `errno` are unavailable | Keep the produced program minimal and under project control |
 | Platform coverage | macOS/arm64, macOS/amd64 and Linux/arm64/amd64 are executed; Windows PE execution is pending CI | Platform runtimes are hand-written assembly; Windows behavior is shim-tested |
 | No GIL or threads | Concurrency is unsupported | No concurrency model designed |
 | No C-extension ABI | Packages with native extensions cannot run | Out of scope; no CPython ABI |
 | No bytecode artifact | There is no `.scbc` format or VM | Native-only product direction |
-| Traceback text | Frames and file/line/function names for compiled functions and modules; no source echo, column markers or `__traceback__` | P7.16 scope; generator frames follow P7.21 |
 
 ---
 

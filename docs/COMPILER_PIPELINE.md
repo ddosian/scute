@@ -484,14 +484,27 @@ toolchain-failure tests.
 
 ```
 stage -> diagnostics.Bag -> Result.Diagnostics -> CLI renderer -> stderr
+                                             \-> RenderJSON (--json) -> stderr
 ```
 
 - Each package owns a code prefix and documents its codes beside the constants.
 - Spans are byte ranges until rendering; the renderer needs the same
   `source.File` the stage used.
 - Rendering is stable: header (`error[CODE]: message`), location line
-  (` --> file:line:col`), source excerpt with carets, notes.
+  (` --> file:line:col`), source excerpt with carets, attached notes
+  (`= note: ...`).
 - Ordering is by start offset, then severity, then message. Deterministic.
+- Notes are attached as `SeverityNote` diagnostics or `Diagnostic.Notes`;
+  duplicate parameters/keywords point at the earlier definition, and unresolved
+  `nonlocal` / missing module-export errors attach deterministic edit-distance
+  "did you mean" suggestions. Suggestions never change codes, messages or exit
+  status and are omitted when no candidate is close enough.
+- `--json` on `check`/`build`/`compile`/`run` writes a deterministic
+  `scute.diagnostics` version-1 envelope to stderr: `schema`, `version` and a
+  sorted `diagnostics` array with file, severity, code, message, byte/line/column
+  range (`null` if no valid span) and a `notes` array. Successful commands still
+  emit an envelope with an empty `diagnostics` array; stdout stays reserved for
+  program output and compiled artifacts.
 - The collector caps diagnostics; the cap itself produces a note.
 - Warnings never stop compilation. Errors do, after the producing stage finishes
   its recovery attempt.
@@ -512,11 +525,15 @@ stage -> diagnostics.Bag -> Result.Diagnostics -> CLI renderer -> stderr
 Implemented commands for the native backend:
 
 ```
-scute check FILE              frontend diagnostics only; no toolchain needed
-scute build FILE [-o PATH]    full pipeline; writes a native executable
-scute compile FILE [-o PATH]  alias for build
-scute run FILE                build a temporary executable and run it
+scute check FILE [--json]              frontend diagnostics only; no toolchain needed
+scute build FILE [-o PATH] [--json]    full pipeline; writes a native executable
+scute compile FILE [-o PATH] [--json]  alias for build
+scute run FILE [--json]                build a temporary executable and run it
 ```
+
+- `--json` may appear before or after `FILE`; `build`/`compile` also accept
+  `--json=true|false`. JSON diagnostics go to stderr so `run` program output on
+  stdout is unchanged.
 
 - `build` compiles the entry module, links the assembly runtime and writes the
   executable. The default output is `FILE` without the `.py` suffix, or

@@ -59,8 +59,9 @@ explicit operational error, not a silent fallback.
 - The entry point is `_start` on macOS/Linux and `scute_start` on Windows. There
   is no C `main` and no CRT startup.
 - `scute check` does not invoke any of this and needs no toolchain.
-- Only macOS/arm64 is currently validated. Linux and Windows are cross-platform
-  implemented and behavior-tested where noted; Windows PE execution remains pending CI.
+- macOS/arm64 is the primary validated target; macOS/amd64 (Rosetta) and
+  Linux/arm64/amd64 are executed targets. Windows runtimes are implemented and
+  shim-tested; PE execution remains pending CI.
 
 A missing or failing `clang` is an operational error with captured output, not a
 Python diagnostic.
@@ -169,8 +170,9 @@ iterate in insertion order, a deliberate divergence from CPython's hash order.
   are compile-time diagnostics.
 - Recursion uses the native stack. There is no Python recursion-limit check yet.
 
-There is no Python frame object, no traceback and no source-line metadata in
-runtime errors yet.
+Runtime errors carry file/line/function frame metadata and render CPython-shaped
+uncaught tracebacks; there is no Python frame or traceback object and no
+source-line echo (see §9).
 
 ---
 
@@ -201,11 +203,12 @@ declare ptr  @scute_rt_map(i64)
   newline; the emitted container helpers use it for repr output.
 - `scute_rt_map` requests a fresh anonymous read/write mapping for the general
   container allocator (`mmap` on macOS/Linux, `VirtualAlloc` on Windows).
-- `scute_rt_error` writes a runtime error message to stderr and exits non-zero.
-- `scute_rt_uncaught` writes an uncaught-exception report (including a
-  `raise ... from ...` chain) to stderr and exits 1. It is used by explicit
-  `raise`; runtime helper errors still use `scute_rt_error` until the
-  cooperative channel lands.
+- `scute_rt_error` writes an internal runtime error message to stderr and exits
+  non-zero. Converted Python error families flow through the cooperative
+  channel (`scute_raise`) instead; `scute_rt_error` remains for internal
+  invariants and unconverted helpers.
+- `scute_rt_uncaught` writes an uncaught-exception report (including implicit/
+  explicit cause chains and notes) to stderr and exits 1.
 - `scute_rt_time_us` returns wall-clock microseconds since the Unix epoch
   through `gettimeofday` (macOS), `clock_gettime(CLOCK_REALTIME)` (Linux) or
   `GetSystemTimeAsFileTime` (Windows). The `time` module converts it to float
@@ -231,18 +234,18 @@ supported.
 
 - Integer arithmetic uses a 61-bit tagged fast path and promotes add/subtract/
   multiply results to boxed big integers (kind 20) instead of wrapping or
-  overflowing. Bitwise/shift/power/floor-div/mod and division by zero still
-  take the explicit error path until P7.26/P7.27.
+  overflowing. Bitwise/shift/power/floor-div/mod, exact mixed int/float
+  semantics and conversions are implemented (P7.25–P7.27).
 - Comparisons return boolean tagged values.
 - String operations work on UTF-8 byte strings. `len()`, indexing, slicing and
   iteration use Unicode code points; `+` concatenates, `*` repeats, and
   `==`/`<`/... and substring `in` are supported. f-strings support interpolation,
-  expressions, nesting and `!s`/`!r`/`!a`; non-empty format specs are refused
-  explicitly. String methods and `%` formatting are not implemented.
+  expressions, nesting, `!s`/`!r`/`!a` and `.Nf` fixed-point specs; other format
+  specs and `%` formatting fail explicitly. String methods are implemented.
 - Conversion builtins `str`, `repr`, `bool`, `int` and `float` operate on the
-  supported scalar and container values. `int(str)` is ASCII decimal with a
-  61-bit magnitude; `float(str)` accepts at most 15 significant digits and
-  exponents in [-22, 22].
+  supported scalar and container values. `int(str)` is ASCII decimal and
+  promotes to big integers; `float(str)` accepts at most 15 significant digits
+  and exponents in [-22, 22].
 - Lists and tuples support literals, repr, truthiness, indexing with negative
   indices, slicing, membership, equality, lexicographic ordering, unpacking,
   iteration and `len`. Lists additionally support item assignment, deletion,
@@ -372,8 +375,8 @@ The bootstrap native backend supports, on macOS/arm64:
 - integer, float, boolean, string, `None`, list, tuple, dict, set and `range`
   values;
 - `print` with one or more positional arguments;
-- f-strings with interpolation, expressions, nesting and `!s`/`!r`/`!a`;
-  non-empty format specs are refused;
+- f-strings with interpolation, expressions, nesting, `!s`/`!r`/`!a` and
+  `.[0-9]f` fixed-point format specs; other specs fail explicitly;
 - string concatenation, repetition, comparison and substring membership;
 - `str`/`repr`/`bool`/`int`/`float` conversions for supported values;
 - `list`/`tuple`/`sorted`/`sum`/`min`/`max`/`enumerate`/`zip`/`reversed`/

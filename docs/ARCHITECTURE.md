@@ -103,16 +103,18 @@ invokes the toolchain. The CLI contract is:
 | `scute run FILE` | build + execute | program stdout/stderr, exit status |
 
 The native backend emits textual LLVM IR and links a per-target assembly runtime.
-It implements the Phase 7 native subset: module code, integers, floats, booleans,
-`None`, strings, lists, tuples, dicts, sets, `range`, `for` loops, unpacking,
-slicing, comprehensions, f-strings, string operations, conversion builtins,
-core builtins (`sorted`, `sum`, `min`, `max`, `enumerate`, `zip`, ...),
-built-in list/dict/set/string methods, keyword/default arguments, `len`,
-membership, multiple-argument `print`, arithmetic/comparisons, assignment,
-`if`/`while`, positional functions with `return`, and recursion. macOS/arm64,
-macOS/amd64 (Rosetta) and Linux/arm64/amd64 are executed targets; Windows PE
-execution is pending CI. `docs/NATIVE.md` documents the contract. Unsupported
-constructs fail explicitly and language breadth remains Phase 7 work.
+It implements the Phase 7 native subset and the Phase 8 optimiser/inline-cache
+pipeline: module code, containers and slicing, comprehensions and lazy generator
+expressions, f-strings, string operations, core builtins and container methods,
+functions and closures, decorators, classes/instances/metaclasses, descriptors,
+C3 MRO/`super()`, introspection, operator overloading, exceptions with chaining/
+groups/tracebacks, `with`, `match`, generators and async iteration, local
+modules/packages, big integers/exact numerics and the pinned native and
+pure-Python standard-library subsets. macOS/arm64, macOS/amd64 (Rosetta) and
+Linux/arm64/amd64 are executed targets; Windows PE execution is pending CI.
+`docs/NATIVE.md` documents the contract; `docs/PHASE7_REPORT.md` and
+`docs/PERFORMANCE.md` record the measured surface and performance. Unsupported
+constructs fail explicitly.
 
 `scute check` runs the implemented frontend (source, lexer, parser, semantic
 analysis) and succeeds on valid programs. A missing toolchain is only an error
@@ -284,18 +286,9 @@ options.
   without LLVM bindings or cgo.
 - Verifier failures and invalid generated LLVM IR are compiler bugs, not user
   errors. `clang` failures are operational errors carrying captured output.
-- The implemented subset is intentionally small: module code, integers, floats,
-  booleans, `None`, strings, lists, tuples, dicts, sets, `range`, `for` loops,
-  unpacking, slicing, comprehensions, f-strings, string operations, conversion
-  builtins, `len`, membership, multiple-argument `print`,
-  arithmetic/comparisons, assignment, `if`/`while`, positional functions with
-  keyword/default arguments, `return`, and recursion. Classes, exceptions,
-  generators, imports, `match`, `with`, descriptors and big integers are
-  unsupported and fail explicitly.
-
-The backend is a concrete package (`internal/native`) so future backends
-(WebAssembly, another native target) can consume the same verified IR without
-changing the frontend. Bytecode is not a backend target.
+- The implemented subset is the Phase 7 native surface documented in
+  `docs/LANGUAGE_SUPPORT.md`; Phase 8 adds deterministic IR optimisation and
+  inline caches. Features outside the documented subset fail explicitly.
 
 The backend is a concrete package (`internal/native`) so future backends
 (WebAssembly, another native target) can consume the same verified IR without
@@ -322,21 +315,22 @@ provides the bootstrap value model.
   Windows), runs the generated module, and exits through the platform exit path.
   `print` accepts positional arguments and uses the platform's write syscall on
   stdout; error messages use the stderr equivalent.
-- Runtime errors (division by zero, overflow, unsupported type, missing global)
-  are not Python exceptions. The runtime calls `scute_rt_error`, which writes a
-  fixed traceback header plus message and exits with a non-zero status. There is
-  no `try`/`except`, Python frame or source-line information yet.
-- macOS/arm64 is the validated target. Linux/arm64, Linux/amd64, Windows/amd64
-  and Windows/arm64 runtimes are being added and are not supported claims.
-- The bootstrap runs module code, integers, floats, booleans, `None`, strings,
-  lists, tuples, dicts, sets, `range`, `for` loops, unpacking, slicing, slice
-  assignment, sequence ordering and dict union, comprehensions, f-strings, string
-  operations, conversion builtins, `len`, membership, multiple-argument `print`,
-  arithmetic/comparisons, assignment, `if`/`while`, functions with positional,
-  keyword, default, keyword-only, `*args` and `**kwargs` parameters, `return` and
-  recursion. Classes, exceptions, generators, closures, imports, `with`, `match`,
-  decorators, async, container methods and big integers are unsupported and
-  produce explicit errors.
+- Python errors use the cooperative channel (ADR-0012): converted helpers
+  publish a pending exception, generated code branches to the matching handler
+  or the function unwind edge, and built-in exception classes are type objects
+  in the C3 MRO model. Explicit `raise`, chaining, groups and uncaught reporting
+  work; uncaught reports carry file/line/function frames, cause chains and
+  notes. `__traceback__`/frame objects and source-line echo are not emitted;
+  `scute_rt_error` remains for internal diagnostics.
+- macOS/arm64 is the primary validated target; macOS/amd64 (Rosetta) and Linux
+  arm64/amd64 are executed targets. Windows runtimes are implemented and
+  shim-tested; PE execution is not validated.
+- The backend runs the documented Phase 7 subset in `LANGUAGE_SUPPORT.md`:
+  containers, functions, closures, decorators, classes/inheritance/metaclasses,
+  descriptors, operator overloading, introspection, exceptions/groups,
+  `with`, `match`, generators and async iteration, imports/packages, big
+  integers and the pinned native/pure-Python stdlib modules. Features outside
+  that matrix fail explicitly.
 - Container storage uses a general chunked bump allocator emitted as
   target-independent LLVM IR; it maps fresh chunks through the runtime as needed
   and never reclaims memory (ADR-0010). Float cells use a separate fixed pool.
@@ -354,13 +348,13 @@ explicitly. `docs/COMPATIBILITY.md` records every deliberate divergence.
 
 - The assembly runtime owns all memory reachable from native code. Go's garbage
   collector plays no part in a native executable.
-- Allocation and reclamation are not implemented yet. A strategy based on raw
-  `mmap`/`munmap` is a follow-up; until it lands, lifetime behaviour and
-  reclamation are not a compatibility claim.
+- Allocation uses a general chunked bump allocator (`mmap`/`VirtualAlloc`) that
+  never reclaims memory; a reclaiming memory-management strategy remains an open
+  follow-up. Lifetime behaviour and reclamation are not a compatibility claim.
 - Object identity is handle identity. Interning for `None`, `True`, `False`,
   small integers and strings is not yet a compatibility claim.
-- Strings are UTF-8 byte strings in the bootstrap. Unicode codepoint indexing
-  and non-UTF-8 `str` semantics are follow-ups.
+- Strings store UTF-8 bytes; indexing, slicing and `len` use code points while
+  comparison stays byte-oriented.
 - Memory limits, finalizer timing and `__del__` are documented divergences.
 
 
@@ -439,13 +433,13 @@ is recorded in `docs/COMPATIBILITY.md` and referenced from the affected row of
 [LANGUAGE_SUPPORT.md](LANGUAGE_SUPPORT.md). Planned divergences to be resolved
 during implementation:
 
-- the bootstrap supports a small subset; unsupported constructs fail with
-  explicit errors rather than falling back to another executor;
-- integers are 64-bit signed, not arbitrary precision;
-- strings are UTF-8 byte strings initially, not full codepoint sequences;
-- there is no memory reclamation yet;
-- runtime errors terminate the process; there are no exception objects or
-  tracebacks;
+- unsupported constructs fail with explicit errors rather than falling back to
+  another executor (see `LANGUAGE_SUPPORT.md`/`COMPATIBILITY.md`);
+- strings store UTF-8 bytes with codepoint indexing but byte-oriented
+  comparison;
+- there is no memory reclamation yet (bump allocator, no GC);
+- traceback text carries frames/chains/notes but no source-line echo,
+  `__traceback__` objects or nested uncaught group tree;
 - no GIL and no `threading` until a concurrency model is designed;
 - `id()` values are runtime handles, not CPython addresses;
 - no CPython C-extension ABI;
