@@ -68,6 +68,8 @@ func TestNoChangePassesReuseAnalysis(t *testing.T) {
 	}{
 		{"constant-fold", foldConstantsWith},
 		{"constant-propagation", propagateConstantsWith},
+		{"local-elimination", eliminateLocalsWith},
+		{"inline", inlineFunctionsWith},
 		{"control-flow-simplify", simplifyControlFlowWith},
 		{"dead-code-elimination", eliminateDeadCodeWith},
 	}

@@ -47,6 +47,7 @@ func defaultPipeline() []analysisPass {
 		{name: "constant-propagation", run: propagateConstantsWith},
 		{name: "constant-fold-again", run: foldConstantsWith},
 		{name: "local-elimination", run: eliminateLocalsWith},
+		{name: "inline", run: inlineFunctionsWith},
 		{name: "control-flow-simplify", run: simplifyControlFlowWith},
 		{name: "dead-code-elimination", run: eliminateDeadCodeWith},
 	}
@@ -58,8 +59,10 @@ func defaultPipeline() []analysisPass {
 // Constant propagation runs after folding and is followed by another folding
 // pass so constants discovered through local slots participate in folding.
 // Local elimination then removes dead ordinary-local stores and redundant
-// loads. Control-flow simplification exposes unreachable blocks, and dead code
-// elimination removes them together with unused constants.
+// loads, and exposes single-definition local function values as direct
+// callees. Selective inlining expands bounded, non-raising direct calls;
+// control-flow simplification cleans up the split blocks, and dead code
+// elimination removes unreachable blocks together with unused constants.
 func DefaultPasses() []Pass {
 	pipeline := defaultPipeline()
 	passes := make([]Pass, 0, len(pipeline))
@@ -153,8 +156,9 @@ func writeTrace(w io.Writer, format string, args ...any) error {
 // fixedPointLimit bounds pipeline rounds by the number of IR units a pass can
 // change. Every change either rewrites an instruction once (folding, load
 // propagation, branch simplification), removes an instruction, block or region
-// (dead code and local elimination), or shortens a jump chain; the quadratic
-// term covers worst-case jump threading.
+// (dead code and local elimination), consumes one call site through inlining
+// (inlining never creates new call instructions or calls inside a callee), or
+// shortens a jump chain; the quadratic term covers worst-case jump threading.
 func fixedPointLimit(p *ir.Program) int {
 	units := 1
 	blocks := 0

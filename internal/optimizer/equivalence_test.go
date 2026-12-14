@@ -140,6 +140,11 @@ func equivalenceFixtures(t *testing.T) []equivalenceFixture {
 				"True True True True\n",
 		},
 		equivalenceFixture{
+			name:     "native_inline.py",
+			path:     filepath.Join("testdata", "native_inline.py"),
+			expected: "42\ninline\n10\n7\nlocal\n5\nfirst\nsecond\nfirst second\n5\n",
+		},
+		equivalenceFixture{
 			name:     "hello.py",
 			path:     filepath.Join("..", "..", "examples", "hello.py"),
 			expected: "Hello, Scute!\n",
@@ -237,6 +242,57 @@ func TestExtendedFixtureFoldsNewConstants(t *testing.T) {
 			t.Errorf("optimised IR is missing %q:\n%s", want, optDump)
 		}
 	}
+}
+
+// TestInlineFixtureExercisesInlining proves the native_inline fixture changes
+// the IR: the optimiser must remove call instructions from the small
+// non-raising helpers while leaving its observable behaviour untouched (checked
+// by TestOptimizedAndUnoptimizedNativeAgree).
+func TestInlineFixtureExercisesInlining(t *testing.T) {
+	t.Parallel()
+	source, err := os.ReadFile(filepath.Join("testdata", "native_inline.py"))
+	if err != nil {
+		t.Fatalf("reading fixture: %v", err)
+	}
+	driver := compiler.New()
+	optimized, err := driver.Compile(context.Background(), compiler.Options{
+		Filename: "native_inline.py",
+		Source:   source,
+	})
+	if err != nil {
+		t.Fatalf("optimised Compile: %v", err)
+	}
+	unoptimized, err := driver.Compile(context.Background(), compiler.Options{
+		Filename:            "native_inline.py",
+		Source:              source,
+		DisableOptimization: true,
+	})
+	if err != nil {
+		t.Fatalf("unoptimised Compile: %v", err)
+	}
+	if err := ir.Verify(optimized.IR); err != nil {
+		t.Fatalf("optimised IR failed verification: %v", err)
+	}
+	optCalls := countIRCalls(optimized.IR)
+	plainCalls := countIRCalls(unoptimized.IR)
+	if optCalls >= plainCalls {
+		t.Fatalf("optimised CALL count = %d, want fewer than unoptimised %d:\n%s",
+			optCalls, plainCalls, ir.Sprint(optimized.IR))
+	}
+}
+
+func countIRCalls(p *ir.Program) int {
+	count := 0
+	for _, fn := range p.Functions {
+		for _, block := range fn.Blocks {
+			for _, instr := range block.Instructions {
+				if instr.Op == ir.OpCall {
+					count++
+				}
+			}
+		}
+	}
+	return count
 }
 
 func runNative(t *testing.T, name string, source []byte, disableOptimization bool) (string, string, int) {
