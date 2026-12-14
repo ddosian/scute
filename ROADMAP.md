@@ -959,24 +959,50 @@ design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 ### Suggested parallel lanes
 
+P7.00–P7.03 are done, so the current frontier is P7.05 (object model),
+P7.20 (generators), P7.25 (big integers), P7.28 (imports) and the small
+P7.04 function-decorator slice. Those five can start now in separate
+worktrees.
+
 Sequential because they change the same value/call model:
 
-- P7.02 → P7.03 → P7.04
 - P7.05 → P7.06 → P7.07 → P7.08 → P7.09
 - P7.12 → P7.13 → P7.14 → P7.15 → P7.16 → P7.17
+- P7.20 → P7.21 → P7.22 (P7.21 also needs P7.17)
+- P7.23 → P7.24 (P7.23 also needs P7.17)
+- P7.25 → P7.26 → P7.27
+- P7.28 → P7.29 / P7.30 → P7.31 / P7.32
 
-Can run in parallel once their dependencies are green (disjoint files or
-distinct fixtures):
+Can run concurrently with those chains once their own dependencies are green:
 
-- **[parallel]** P7.10 (operators) with P7.08/P7.09 once P7.06 is green.
-- **[parallel]** P7.11 (introspection) with P7.08/P7.09 once P7.07 is green.
+- **[parallel]** P7.04 function decorators now; class decorators after P7.06.
+- **[parallel]** P7.20 generators with P7.05–P7.11 (P7.02 is done).
+- **[parallel]** P7.25 big integers with the object model.
+- **[parallel]** P7.28 imports with the object model (P7.03 is done).
+- **[parallel]** P7.10 operators with P7.08/P7.09 once P7.06 is green.
+- **[parallel]** P7.11 introspection with P7.08/P7.09 once P7.07 is green.
 - **[parallel]** P7.18/P7.19 with P7.16 once P7.15 and P7.07 are green.
-- **[parallel]** P7.20 (generators) with P7.05–P7.11 once P7.02 is green.
-- **[parallel]** P7.25/P7.26 (big integers) with the object model; coordinate
-  `container_binary_ir.go`/`emit.go` edits with the object-model owner.
-- **[parallel]** P7.28/P7.29 (imports) with the object model once P7.03 is green.
+- **[parallel]** P7.12 built-in exception values/raise can start as a design
+  spike now; custom exception classes wait for P7.05, and the error channel
+  (P7.13) is the serialisation point for P7.14–P7.17.
 - **[parallel]** P7.33 fixtures may be written ahead of a package, but the
   golden is merged only with the implementation.
+
+Shared-file conflict points that must be owned or serialized:
+
+- `internal/native/emit.go` instruction dispatch, `container_ir.go` helper
+  order and `container_messages.go` are edited by nearly every lane. Keep
+  dispatch hooks to one-line additions or let one lane own the merged file.
+- The boxed-kind registry (`containerKind*`) and any new value tag are a single
+  resource. P7.05, P7.12 and P7.25 must reserve kinds/tags up front.
+- `internal/native/runtime/*.s` is only touched by big integers and any
+  exception/bigint primitive; do not run two assembly-editing lanes at once.
+- `internal/ir` shape changes (generator state machine, big-int types) affect
+  the verifier, dumper and goldens; serialize those.
+- `internal/compiler` lowering: P7.04/P7.19 touch statement/pattern lowering,
+  P7.20 touches function units; they are mostly disjoint but share
+  `lower.go`/`lower_stmt.go` helper seams.
+- `go.mod`, `Makefile`, `.github/`, `AGENTS.md`: lead-only edits.
 
 ### Acceptance criteria
 
