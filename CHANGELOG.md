@@ -11,6 +11,10 @@ All notable changes to Scute are recorded here. The format follows
 
 ### Added
 
+- Stability policy for the native runtime ABI and internal APIs (ADR-0013),
+  with a user-facing summary in `docs/STABILITY.md` and a CPython-to-Scute
+  migration guide in `docs/MIGRATION.md`; README documentation links now cover
+  migration, stability, compatibility, standard library and the Phase 7 report.
 - Phase 8 optimiser wave 2: loop rotation for safe single-block-condition
   natural loops; selective inlining of bounded non-raising direct functions;
   deterministic programmatic IR fuzzing (`FuzzOptimizer`, `FuzzOptimizerPasses`)

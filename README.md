@@ -279,7 +279,12 @@ docs/                 architecture, pipeline, ADRs, language support
 - [docs/IR.md](docs/IR.md) — typed CFG IR shape, opcodes, verifier and lowering
 - [docs/NATIVE.md](docs/NATIVE.md) — native LLVM IR/assembly-runtime ABI and target matrix
 - [docs/LANGUAGE_SUPPORT.md](docs/LANGUAGE_SUPPORT.md) — feature compatibility matrix
+- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) — deliberate divergences from CPython
+- [docs/STDLIB.md](docs/STDLIB.md) — pinned standard-library subset and policy
 - [docs/CONFORMANCE.md](docs/CONFORMANCE.md) — what the differential harness measures and how to reproduce a report
+- [docs/PHASE7_REPORT.md](docs/PHASE7_REPORT.md) — Phase 7 measured conformance close-out
+- [docs/MIGRATION.md](docs/MIGRATION.md) — moving CPython scripts to Scute: supported subset, diagnostics, divergences and checklist
+- [docs/STABILITY.md](docs/STABILITY.md) — what users can rely on across versions vs what is internal
 - [docs/RELEASES.md](docs/RELEASES.md) — versioning, platform matrix, release procedure and checksum verification
 - [docs/PERFORMANCE_TRACKING.md](docs/PERFORMANCE_TRACKING.md) — benchmark-report scaffolding and measurement policy
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — local setup, testing, CI
