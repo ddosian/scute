@@ -181,10 +181,13 @@ All notable changes to Scute are recorded here. The format follows
   probe needed by PE linking and stage `.exe` outputs explicitly, the Windows
   link passes `kernel32.lib` to the linker through `-Wl,kernel32.lib` so clang
   uses the toolchain library search paths instead of checking the working
-  directory, platform dependent fixtures use portable checks and
-  `PurePosixPath`, Windows tests skip POSIX-only mode-bit and shell-script
-  checks, and the CPython standard-library scans skip interpreter test
-  directories and lower single modules without resolving their import graphs.
+  directory, the x86-64 Darwin and Linux entry points align the stack before
+  calling generated code (Darwin enters `_start` with `rsp % 16 == 8`, which
+  faulted on aligned XMM spills on Intel), platform dependent fixtures use
+  portable checks and `PurePosixPath`, Windows tests skip POSIX-only mode-bit
+  and shell-script checks, and the CPython standard-library scans skip
+  interpreter test directories and lower single modules without resolving
+  their import graphs.
 - Triple-quoted and implicitly concatenated string literals now decode to their
   correct values; f-string literal chunks decode escapes and preserve embedded
   quote characters. Evidence: `string_literal_test.go`,

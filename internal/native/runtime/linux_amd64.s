@@ -23,6 +23,8 @@
 
 .globl _start
 _start:
+    # Ensure rsp is 16-byte aligned before calling generated LLVM code.
+    andq $-16, %rsp
     call main
     movl %eax, %edi
     call scute_rt_exit

@@ -22,6 +22,10 @@
 
 .globl _start
 _start:
+    # Darwin enters _start with rsp % 16 == 8. Align before calling generated
+    # LLVM code, which expects the SysV rule that rsp % 16 == 8 on function
+    # entry (after the call pushes the return address).
+    andq $-16, %rsp
     call _main
     movl %eax, %edi
     call _scute_rt_exit
