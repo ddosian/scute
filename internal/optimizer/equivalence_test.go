@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -11,33 +12,20 @@ import (
 	"github.com/ddosian/scute/internal/ir"
 )
 
-// TestOptimizedAndUnoptimizedNativeAgree compiles the native-supported fixture
-// set twice — once with optimisation enabled and once disabled — runs both
-// executables and compares observable behaviour. Optimisation is only accepted
-// when the native result is identical.
+// TestOptimizedAndUnoptimizedNativeAgree compiles each program twice — once
+// with optimisation enabled and once disabled — runs both executables and
+// compares observable behaviour. Optimisation is only accepted when the native
+// result is identical.
+//
+// Coverage: every differential fixture under tests/fixtures (77 at Phase 7
+// close, discovered dynamically so new fixtures join automatically), plus the
+// optimizer's folding probe and the hello example. Every fixture is also
+// checked against its checked-in CPython golden stdout. Corpus programs are
+// covered by TestCorpusOptimizedAndUnoptimizedAgree in tests/corpus.
 func TestOptimizedAndUnoptimizedNativeAgree(t *testing.T) {
 	t.Parallel()
 
-	fixtures := []struct {
-		name     string
-		path     string
-		expected string
-	}{
-		{
-			name:     "native_fold.py",
-			path:     filepath.Join("testdata", "native_fold.py"),
-			expected: "45\n120\n3\n-4\n1\nTrue\n2\nTrue\nTrue\nTrue\nx\nTrue\n",
-		},
-		{
-			name:     "hello.py",
-			path:     filepath.Join("..", "..", "examples", "hello.py"),
-			expected: "Hello, Scute!\n",
-		},
-		{
-			name: "native_basics.py",
-			path: filepath.Join("..", "..", "tests", "fixtures", "semantics", "native_basics.py"),
-		},
-	}
+	fixtures := equivalenceFixtures(t)
 
 	for _, fixture := range fixtures {
 		fixture := fixture
@@ -65,6 +53,68 @@ func TestOptimizedAndUnoptimizedNativeAgree(t *testing.T) {
 			}
 		})
 	}
+}
+
+type equivalenceFixture struct {
+	name     string
+	path     string
+	expected string
+}
+
+// equivalenceFixtures discovers every differential fixture with its CPython
+// golden, then adds the optimizer-specific and example programs. Fixtures are
+// sorted so subtest order and output are deterministic.
+func equivalenceFixtures(t *testing.T) []equivalenceFixture {
+	t.Helper()
+
+	var fixtures []equivalenceFixture
+
+	root := filepath.Join("..", "..", "tests", "fixtures")
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".py") {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		goldenPath := strings.TrimSuffix(path, ".py") + ".out"
+		golden, err := os.ReadFile(goldenPath)
+		if err != nil {
+			return err
+		}
+		fixtures = append(fixtures, equivalenceFixture{
+			name:     filepath.ToSlash(rel),
+			path:     path,
+			expected: string(golden),
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("discovering differential fixtures: %v", err)
+	}
+	if len(fixtures) == 0 {
+		t.Fatal("no differential fixtures found")
+	}
+
+	fixtures = append(fixtures,
+		equivalenceFixture{
+			name:     "native_fold.py",
+			path:     filepath.Join("testdata", "native_fold.py"),
+			expected: "45\n120\n3\n-4\n1\nTrue\n2\nTrue\nTrue\nTrue\nx\nTrue\n",
+		},
+		equivalenceFixture{
+			name:     "hello.py",
+			path:     filepath.Join("..", "..", "examples", "hello.py"),
+			expected: "Hello, Scute!\n",
+		},
+	)
+
+	sort.Slice(fixtures, func(i, j int) bool { return fixtures[i].name < fixtures[j].name })
+	return fixtures
 }
 
 // TestOptimizationChangesTheIR proves the equivalence test above is meaningful:
