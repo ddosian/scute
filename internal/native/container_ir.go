@@ -115,6 +115,7 @@ func (e *emitter) containerHelpers(m containerMessages) {
 	e.emitRepr(m)
 	e.emitHashSupport(m)
 	e.emitMapSupport(m)
+	e.emitInlineCacheSupport()
 	e.emitSetSupport(m)
 	e.emitContainerTruth()
 	e.emitLength(m)
@@ -182,6 +183,10 @@ func (e *emitter) emitContainerData() {
 	// in @.scute_except_stack (P7.17).
 	e.line("@.scute_pending_exception = internal global i64 0, align 8")
 	e.line("@.scute_current_exception = internal global i64 0, align 8")
+	// Lookup inline caches accept an entry only while its recorded generation
+	// matches this counter. Every mutation that can change attribute, method or
+	// dictionary-subscript resolution bumps it (see inline_cache_ir.go).
+	e.line("@.scute_inline_cache_epoch = internal global i64 1, align 8")
 	e.line("@.scute_repr_buf = internal global [%d x i8] zeroinitializer, align 8", containerReprBytes)
 	e.line(`@.scute_hex = private unnamed_addr constant [17 x i8] c"0123456789abcdef\00", align 1`)
 	e.line("")

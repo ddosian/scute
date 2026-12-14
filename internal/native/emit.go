@@ -58,6 +58,8 @@ type emitter struct {
 	moduleSlots   map[*ir.Slot]string
 	moduleGlobals map[string]string
 	moduleIndex   map[*ir.Function]int
+	icCount       int
+	icSlots       []string
 
 	// genFrame and genSpill switch value storage to the generator heap frame
 	// while a generator resume body is being emitted. genAsync selects the
@@ -1103,6 +1105,9 @@ func (e *emitter) finish() string {
 			initial = tagNone
 		}
 		out.WriteString(fmt.Sprintf("@.g%d = global i64 %d\n", i, initial))
+	}
+	for _, name := range e.icSlots {
+		out.WriteString(fmt.Sprintf("%s = internal global [6 x i64] zeroinitializer, align 8\n", name))
 	}
 	for i := range e.program.Modules {
 		out.WriteString(fmt.Sprintf("@.mstate%d = internal global i64 0\n", i))

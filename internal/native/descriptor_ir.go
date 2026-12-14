@@ -117,6 +117,9 @@ missing:
 
 define internal void @scute_slot_set(i64 %%slot, i64 %%inst, i64 %%value) {
 entry:
+  %%icssprev = load i64, ptr @.scute_inline_cache_epoch
+  %%icssnext = add i64 %%icssprev, 1
+  store i64 %%icssnext, ptr @.scute_inline_cache_epoch
   %%saddr = and i64 %%slot, -8
   %%sptr = inttoptr i64 %%saddr to ptr
   %%ip = getelementptr i64, ptr %%sptr, i64 2
@@ -131,6 +134,9 @@ entry:
 
 define internal void @scute_slot_del(i64 %%slot, i64 %%inst) {
 entry:
+  %%icsdprev = load i64, ptr @.scute_inline_cache_epoch
+  %%icsdnext = add i64 %%icsdprev, 1
+  store i64 %%icsdnext, ptr @.scute_inline_cache_epoch
   %%saddr = and i64 %%slot, -8
   %%sptr = inttoptr i64 %%saddr to ptr
   %%ip = getelementptr i64, ptr %%sptr, i64 2

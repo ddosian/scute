@@ -239,7 +239,11 @@ func (e *emitter) loadItem(instr *ir.Instruction) error {
 	if err != nil {
 		return err
 	}
-	e.assign(instr, fmt.Sprintf("call i64 @scute_item_get(i64 %s, i64 %s)", container, index))
+	if instr.Args[1].Def != nil && instr.Args[1].Def.Op == ir.OpBuildSlice {
+		e.assign(instr, fmt.Sprintf("call i64 @scute_item_get(i64 %s, i64 %s)", container, index))
+		return nil
+	}
+	e.emitCachedItemLoad(instr, container, index)
 	return nil
 }
 

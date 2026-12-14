@@ -233,6 +233,10 @@ func (e *emitter) loadObjectAttr(instr *ir.Instruction) error {
 		return err
 	}
 	key := e.taggedString(instr.Name)
+	if cacheableAttrName(instr.Name) && !e.superValues[instr.Args[0].ID] {
+		e.emitCachedAttrLoad(instr, receiver, key)
+		return nil
+	}
 	e.assign(instr, fmt.Sprintf("call i64 @scute_attr_get(i64 %s, i64 %s)", receiver, key))
 	return nil
 }
@@ -335,8 +339,7 @@ func (e *emitter) dispatchedGeneratorMethodCall(instr *ir.Instruction, binding m
 	e.line("  br i1 %s, label %%%s, label %%%s", isGenerator, generator, user)
 
 	e.line("%s:", user)
-	bound := e.temp()
-	e.line("  %s = call i64 @scute_attr_get(i64 %s, i64 %s)", bound, binding.receiver, key)
+	bound, userResultBlock := e.loadCachedAttrValue(binding.receiver, key)
 	userResult := e.temp()
 	e.line("  %s = call i64 @scute_call_value(i64 %s, i32 %s, ptr %s, i64 %s)",
 		userResult, bound, argc, argv, kwdict)
@@ -380,7 +383,7 @@ func (e *emitter) dispatchedGeneratorMethodCall(instr *ir.Instruction, binding m
 	}
 	e.line("  br label %%%s", done)
 	e.line("%s:", done)
-	e.assign(instr, fmt.Sprintf("phi i64 [ %s, %%%s ], [ %s, %%%s ]", userResult, user, builtinResult, arityOK))
+	e.assign(instr, fmt.Sprintf("phi i64 [ %s, %%%s ], [ %s, %%%s ]", userResult, userResultBlock, builtinResult, arityOK))
 	return nil
 }
 
@@ -435,8 +438,7 @@ func (e *emitter) dispatchedMethodCall(instr *ir.Instruction, binding methodBind
 	e.line("  br i1 %s, label %%%s, label %%%s", isUser, user, builtin)
 
 	e.line("%s:", user)
-	bound := e.temp()
-	e.line("  %s = call i64 @scute_attr_get(i64 %s, i64 %s)", bound, binding.receiver, key)
+	bound, userResultBlock := e.loadCachedAttrValue(binding.receiver, key)
 	var userResult string
 	if len(instr.Results) > 0 && instr.Results[0] != nil {
 		userResult = e.temp()
@@ -503,7 +505,7 @@ func (e *emitter) dispatchedMethodCall(instr *ir.Instruction, binding methodBind
 		e.assign(instr, fmt.Sprintf("add i64 0, %s", userResult))
 	default:
 		e.assign(instr, fmt.Sprintf("phi i64 [ %s, %%%s ], [ %s, %%%s ]",
-			userResult, user, builtinResult, builtinTail))
+			userResult, userResultBlock, builtinResult, builtinTail))
 	}
 	return nil
 }

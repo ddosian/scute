@@ -132,6 +132,9 @@ hit:
 
 define internal i64 @scute_m_dict_clear(i64 %%recv, i64 %%a0, i64 %%a1, i64 %%argc) {
 entry:
+  %%icclprev = load i64, ptr @.scute_inline_cache_epoch
+  %%icclnext = add i64 %%icclprev, 1
+  store i64 %%icclnext, ptr @.scute_inline_cache_epoch
   %%addr = and i64 %%recv, -8
   %%ptr = inttoptr i64 %%addr to ptr
   %%lenp = getelementptr i64, ptr %%ptr, i64 1

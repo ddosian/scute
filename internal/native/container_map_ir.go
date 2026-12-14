@@ -104,6 +104,9 @@ found:
 ; replacement, so callers may keep either pointer.
 define internal i64 @scute_dict_put(i64 %%dict, i64 %%key, i64 %%value) {
 entry:
+  %%iciprev = load i64, ptr @.scute_inline_cache_epoch
+  %%icinext = add i64 %%iciprev, 1
+  store i64 %%icinext, ptr @.scute_inline_cache_epoch
   call void @scute_check_hashable(i64 %%key)
   %%resolved = call i64 @scute_resolve_boxed(i64 %%dict)
   %%addr = and i64 %%resolved, -8
@@ -171,6 +174,9 @@ entry:
 
 define internal void @scute_dict_delete(i64 %%dict, i64 %%key) {
 entry:
+  %%icidprev = load i64, ptr @.scute_inline_cache_epoch
+  %%icidnext = add i64 %%icidprev, 1
+  store i64 %%icidnext, ptr @.scute_inline_cache_epoch
   call void @scute_check_hashable(i64 %%key)
   %%resolved = call i64 @scute_resolve_boxed(i64 %%dict)
   %%addr = and i64 %%resolved, -8

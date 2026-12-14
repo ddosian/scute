@@ -782,6 +782,9 @@ replace_kind:
   %%isdict = icmp eq i64 %%vkind, %d
   br i1 %%isdict, label %%replace_ok, label %%replace_bad
 replace_ok:
+  %%icrdprev = load i64, ptr @.scute_inline_cache_epoch
+  %%icrdnext = add i64 %%icrdprev, 1
+  store i64 %%icrdnext, ptr @.scute_inline_cache_epoch
   store i64 %%livedict, ptr %%dp
   ret void
 replace_bad:
@@ -898,6 +901,9 @@ exc_replace_kind:
   %%excisdict = icmp eq i64 %%excvkind, %d
   br i1 %%excisdict, label %%exc_replace_ok, label %%exc_replace_bad
 exc_replace_ok:
+  %%icreprev = load i64, ptr @.scute_inline_cache_epoch
+  %%icreneht = add i64 %%icreprev, 1
+  store i64 %%icreneht, ptr @.scute_inline_cache_epoch
   %%excnewdictp = getelementptr i64, ptr %%ptr, i64 6
   store i64 %%exclivedict, ptr %%excnewdictp
   ret void
