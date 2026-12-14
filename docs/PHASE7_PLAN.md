@@ -14,10 +14,10 @@ properties, hooks and slots), P7.08 (inheritance, C3 MRO and super), P7.09
 (cooperative channel), P7.14 (user exception classes and full try/except/else),
 P7.15 (finally), P7.16 (tracebacks), P7.17 (chaining, groups and add_note),
 P7.18 (with), P7.19 (match), P7.20 (basic generators), P7.21 (delegation,
-send/throw/close; acceptance fixture still needs P7.22), P7.23 (single-shot
+send/throw/close), P7.22 (lazy generator expressions), P7.23 (single-shot
 coroutines and await), P7.25–P7.27 (big integers and exact numerics),
 P7.28–P7.32 (local modules, packages, core stdlib and both pure-Python batches)
-are implemented. P7.22, P7.24 and P7.33–P7.34 are not.
+are implemented. P7.24 and P7.33–P7.34 are not.
 
 The assignable package IDs live in `ROADMAP.md` Phase 7. Mapping:
 
@@ -218,14 +218,17 @@ state machine: it keeps the ABI under project control and works on every target
 without a coroutine runtime. `yield from` delegates through the iterator
 protocol; `throw`/`close` inject exceptions once Stage 4 exists.
 
-Current status (P7.20/P7.21, done except the P7.22 fixture line): basic
-generators use an emitter-level resume state machine with a heap frame, lazy
-start, preserved slots/parameters/closures, `next`, `for` iteration and
-single-pass exhaustion. P7.21 adds delegation, sent values, return values,
-`send`/`throw`/`close`, `GeneratorExit`, `StopIteration.value` and generator
-frames in uncaught tracebacks. `iterators/throw.py` and
-`iterators/generator_delegation.py` match CPython; `iterators/generators.py`
-still skips at its generator expression, which is P7.22.
+Current status (P7.20/P7.21/P7.22, done): basic generators use an emitter-level
+resume state machine with a heap frame, lazy start, preserved
+slots/parameters/closures, `next`, `for` iteration and single-pass exhaustion.
+P7.21 adds delegation, sent values, return values, `send`/`throw`/`close`,
+`GeneratorExit`, `StopIteration.value` and generator frames in uncaught
+tracebacks. P7.22 lowers generator expressions to the same lazy comprehension
+unit, calls `iter()` on the outermost iterable at creation time, and supports
+nested clauses, filters, tuple targets and closure capture.
+`iterators/generators.py`, `iterators/throw.py`,
+`iterators/generator_delegation.py` and `iterators/generator_expressions.py`
+all match CPython. Async comprehensions remain P7.24.
 
 Acceptance: `iterators/generators.py`, `iterators/throw.py` pass; generator
 expressions are lazy and single-pass; `StopIteration.value` is preserved.

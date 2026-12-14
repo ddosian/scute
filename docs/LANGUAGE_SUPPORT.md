@@ -42,9 +42,10 @@ explicit-cause suppression, `ExceptionGroup`/`BaseExceptionGroup`, `except*`
 splitting/merging and `add_note` work. Single-shot coroutines and `await`
 chaining work under a documented driver. Generator delegation (`yield from`),
 `send`/`throw`/`close`, `StopIteration.value` and pinned pure-Python
-`json`/`re`/`pathlib`/`dataclasses` subsets work. Generator expressions, async
-generators/`async for`/`async with`/event loops, `%` formatting and unlisted
-standard-library modules are unsupported and produce explicit errors.
+`json`/`re`/`pathlib`/`dataclasses` subsets work, as do lazy generator
+expressions. Async generators/`async for`/`async with`/event loops, `%`
+formatting and unlisted standard-library modules are unsupported and produce
+explicit errors.
 
 The target matrix is macOS/arm64, Linux/arm64, Linux/amd64, Windows/amd64 and
 Windows/arm64; only macOS/arm64 is currently validated. Linux and Windows
@@ -102,7 +103,7 @@ not tested claims.
 | `with` / context managers | Tested | `WITH_ENTER`/`WITH_EXIT`, multiple/nested managers, suppression, cleanup on return/break/continue and failed-entry cleanup; `context_managers.py` matches CPython. `async with` is P7.24 |
 | Decorators | Tested (limited) | Function decorators (single, stacked, parameterised, stateful, closure-returning), class decorators that mutate or replace the class value, and descriptor-correct class decorators that add/rewrite methods, properties or slots. Proxy classes work via `__getattr__`; proxies needing `object.__getattribute__` and callable proxy instances remain explicit gaps |
 | Exceptions | Tested (limited) | Built-in exception classes are type objects in the MRO model, so user subclasses, multiple exception bases, `__init__` overrides, `super().__init__`, `args`, `raise`, bare re-raise, `raise ... from`, `from None`/`__suppress_context__`, `str`/`repr`, `except` with MRO/tuple matching and `else` work; lookup/call, arithmetic/comparison, unpack and iteration errors are catchable. Implicit `__context__`, `ExceptionGroup`/`BaseExceptionGroup`, `except*` splitting/merging and `add_note` work; `exceptions/groups.py` passes. Uncaught exceptions print CPython-shaped file/line/function frames and exit 1. `exceptions/custom.py` and `exceptions/finally.py` match CPython. Gaps: an uncaught group prints one summary line rather than CPython's nested tree; `__traceback__` objects and source-line echo are not implemented; `__str__`/`__repr__` and `__slots__` overrides on exception subclasses are ignored |
-| Generators | Tested (limited) | Lazy single-pass generators with `yield`, `next`, `for` iteration, multiple yields in loops/conditionals, preserved locals/parameters/closures, `yield from` delegation (forwarding `send`/`throw`, closing on `GeneratorExit`), `send`, `throw`, `close`, `StopIteration.value`, `gi_suspended`/`gi_running` and generator frames in uncaught tracebacks. Generator expressions are P7.22; `gi_frame`/`gi_code`/`gi_yieldfrom` and traceback objects remain gaps |
+| Generators | Tested (limited) | Lazy single-pass generators with `yield`, `next`, `for` iteration, multiple yields in loops/conditionals, preserved locals/parameters/closures, `yield from` delegation (forwarding `send`/`throw`, closing on `GeneratorExit`), `send`, `throw`, `close`, `StopIteration.value`, lazy generator expressions, `gi_suspended`/`gi_running` and generator frames in uncaught tracebacks. `gi_frame`/`gi_code`/`gi_yieldfrom` and traceback objects remain gaps |
 | Imports | Tested (limited) | Local absolute modules compile into the artifact, execute once, cache, and support `import m`, `from m import x` and star imports; explicit missing-module/circular-import diagnostics. No `sys.path`/`sys.modules` objects |
 | Packages and relative imports | Tested (limited) | `__init__.py` packages, submodules/subpackages, `from . import`, relative imports, `__path__` and namespace packages; `IMP005` reports no-parent/beyond-top-level errors. Namespace `__path__` uses the first search-path portion; a mid-initialization missing name reports AttributeError rather than CPython’s ImportError |
 | `sys`/`math`/`os` modules | Tested (limited) | `sys` exposes version/version_info/platform/maxsize/byteorder/float_repr_style; `math` exposes pi/e/tau/inf/nan and sqrt/fabs/floor/ceil/trunc/isnan/isinf/copysign as first-class functions; `os` exposes name/sep/linesep/pathsep/curdir/pardir. The subset and policy are in [STDLIB.md](STDLIB.md) |
@@ -110,7 +111,7 @@ not tested claims.
 | `builtins` module | Tested (limited) | `import builtins` and direct calls such as `builtins.len(...)`; `from builtins import len` is an explicit error until builtins are first-class values |
 | Unpacking | Tested | Exact and starred unpacking of list, tuple, `range` and `str`, nested targets and `for a, b in ...` |
 | `range` | Tested | 1–3 positional arguments, negative steps, `len`, membership, iteration, repr and slicing; slicing returns a `range` |
-| Comprehensions | Tested | List, dict and set comprehensions, filtered, multiple `for`/`if` clauses and nested forms |
+| Comprehensions | Tested | List, dict and set comprehensions, filtered, multiple `for`/`if` clauses and nested forms; lazy generator expressions with nested `for`, filters, tuple targets and closure capture |
 | `len()` | Tested | `str`, `list`, `tuple`, `dict`, `set` and `range` |
 | Builtins | Tested (limited) | `list`, `tuple`, `sorted`, `sum`, `min`, `max`, `enumerate`, `zip`, `reversed`, `abs`, `all`, `any`; `sorted` has no `key`/`reverse`; `enumerate`/`zip`/`reversed` return eager lists |
 | Conversions | Tested (limited) | `str`, `repr`, `bool`, `int` and `float` for supported scalar/container values; `int(str)` decimal and `float(str)` for at most 15 significant digits/exponents in [-22, 22] |
@@ -123,7 +124,7 @@ not tested claims.
 
 Unsupported in the native backend: `__traceback__` objects and source-line
 echo, class/instance/bound-method/module `repr` and `str` beyond the supported
-user `__repr__`/`__str__` hooks, generator expressions, async generators/
+user `__repr__`/`__str__` hooks, async generators/
 `async for`/`async with`/event loops, `%` string formatting, metaclass
 `__call__`/`__getattribute__`, class-header
 `**kwargs`, callable proxy instances, standard-library modules and attributes
@@ -256,7 +257,7 @@ not current claims. The native matrix above is authoritative for execution.
 | Lambda | Yes | Yes | Yes | Tested | Late binding covered by the scoping fixture. |
 | Starred expressions | Yes | Yes | Yes | In progress | Call and display unpacking are unit-tested; no differential fixture yet. |
 | List/set/dict displays | Yes | Yes | Yes | In progress | List displays are covered by fixtures; set/dict displays and unpacking are unit-tested only. |
-| Comprehensions (list/set/dict) | Yes | Yes | Yes | In progress | List comprehensions are covered by the scoping fixture; dict/set comprehensions are unit-tested only. |
+| Comprehensions (list/set/dict) | Yes | Yes | Yes | Tested | Eager list/dict/set comprehensions; `iter()` on the outermost iterable runs at creation time, matching CPython. |
 | Generator expressions | Yes | Yes | Yes | Tested | Lazy iteration through the generator machinery. |
 | `await` | Yes | Yes | Yes | Tested (limited) | Coroutine-to-coroutine await with result/exception propagation; custom `__await__` is an explicit error. |
 | f-string evaluation | Yes | Yes | Yes | Tested | Conversions, format specs and `=` fields; covered by the string fixture. |

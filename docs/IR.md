@@ -303,7 +303,9 @@ Ordering guarantees:
 - decorators evaluate before defaults/annotations and apply in reverse.
 
 The first iterable of a comprehension is evaluated in the enclosing scope and
-passed as the hidden parameter. Subsequent clauses run in the comprehension
+`iter()` is called on it there, matching CPython's hidden `.0` argument: a
+non-iterable therefore raises at creation time. The resulting iterator is passed
+as the hidden parameter. Subsequent clauses run in the comprehension
 unit. Assignment expressions inside comprehensions bind in the nearest
 non-comprehension scope and are represented as free-cell stores.
 

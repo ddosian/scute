@@ -51,6 +51,11 @@ All notable changes to Scute are recorded here. The format follows
   value, support `send`/`throw`/`close`, expose `gi_suspended`/`gi_running`, and
   join the frame stack for uncaught tracebacks. Generator expressions remain
   P7.22.
+- Lazy generator expressions (P7.22): comprehension units use the same resume
+  machine as generator functions; the outermost iterable has `iter()` called in
+  the enclosing scope at creation time, and the body stays lazy and
+  single-pass. Nested `for` clauses, filters, tuple targets and closure capture
+  work. All 68 differential fixtures now pass with no skips.
 - Standard-library batch 2 (P7.32): pinned pure-Python `json` (dumps/loads,
   indent/separators/sort_keys, JSONDecodeError), `re` (compile/match/search/
   fullmatch/findall/finditer/sub/subn/split/escape with groups, anchors,

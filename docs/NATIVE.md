@@ -402,9 +402,9 @@ The bootstrap native backend supports, on macOS/arm64:
 - rich comparisons, reflected and in-place operator hooks, `NotImplemented` and
   the conversion/truth/len/hash hooks;
 - generators, `yield from` delegation, `send`/`throw`/`close`,
-  `StopIteration.value` and generator frames in uncaught tracebacks
-  (generator expressions are P7.22; `gi_frame`/`gi_code`/`gi_yieldfrom` are
-  explicit gaps);
+  `StopIteration.value`, lazy generator expressions and generator frames in
+  uncaught tracebacks (async comprehensions are P7.24; `gi_frame`/`gi_code`/
+  `gi_yieldfrom` are explicit gaps);
 - single-shot coroutines (`async def`/`await`, nested await chaining, result and
   exception propagation under a documented `send(None)` driver);
 - built-in exception classes in the MRO model, user exception subclasses,
@@ -429,7 +429,7 @@ The bootstrap native backend supports, on macOS/arm64:
   division.
 
 Everything else is unsupported. In particular, the backend rejects
-`__traceback__` objects, generator expressions, custom
+`__traceback__` objects, async generator expressions/comprehensions, custom
 `__await__`/generator-based coroutines, async generators/`async for`/`async
 with`/event loops, the standard library outside the documented
 subset, metaclass `__call__`/`__getattribute__`, class-header `**kwargs`,
