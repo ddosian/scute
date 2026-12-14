@@ -42,6 +42,43 @@ func (e *emitter) emitDescriptorSupport(m containerMessages) {
 	e.emitPropertySupport(m)
 	e.emitSlotSupport(m)
 	e.emitDescriptorHelpers(m)
+	e.emitDescriptorFallback()
+}
+
+// emitDescriptorFallback emits the epilogue shared by descriptor reads. A
+// descriptor whose __get__ raises AttributeError must give __getattr__ a chance,
+// exactly like CPython's slot_tp_getattr_hook; every other failure, and an
+// AttributeError without a __getattr__ hook, stays pending for the caller.
+func (e *emitter) emitDescriptorFallback() {
+	fmt.Fprintf(&e.out, `; scute_descriptor_result finishes a descriptor read. It returns the read value
+; untouched on success. A pending AttributeError is routed to __getattr__ when
+; the class defines one; otherwise the original failure is left pending.
+define internal i64 @scute_descriptor_result(i64 %%value, i64 %%obj, i64 %%type, i64 %%key) {
+entry:
+  %%pending = load i64, ptr @.scute_pending_exception
+  %%failed = icmp ne i64 %%pending, 0
+  br i1 %%failed, label %%check, label %%done
+check:
+  %%attrptr = ptrtoint ptr %s to i64
+  %%attrname = or i64 %%attrptr, %d
+  %%isattrraw = call i64 @scute_pending_is_named(i64 %%attrname)
+  %%isattr = icmp ne i64 %%isattrraw, 0
+  br i1 %%isattr, label %%try_hook, label %%done
+try_hook:
+  %%hookptr = ptrtoint ptr %s to i64
+  %%hookkey = or i64 %%hookptr, %d
+  %%pair = call { i64, i64 } @scute_type_lookup_optional(i64 %%type, i64 %%hookkey)
+  %%found = extractvalue { i64, i64 } %%pair, 0
+  %%has = icmp ne i64 %%found, 0
+  br i1 %%has, label %%call_hook, label %%done
+call_hook:
+  store i64 0, ptr @.scute_pending_exception
+  %%result = call i64 @scute_instance_getattr_hook(i64 %%obj, i64 %%type, i64 %%key)
+  ret i64 %%result
+done:
+  ret i64 %%value
+}
+`, e.str("AttributeError"), tagStr, e.str("__getattr__"), tagStr)
 }
 
 func (e *emitter) emitSlotSupport(m containerMessages) {
@@ -269,6 +306,10 @@ user:
   %%tp = getelementptr i64, ptr %%ptr, i64 1
   %%type = load i64, ptr %%tp
   %%pair = call { i64, i64 } @scute_type_lookup_optional(i64 %%type, i64 %%getkey)
+  %%found = extractvalue { i64, i64 } %%pair, 0
+  %%has = icmp ne i64 %%found, 0
+  br i1 %%has, label %%user_get, label %%self
+user_get:
   %%getfn = extractvalue { i64, i64 } %%pair, 1
   %%argv = alloca i64, i64 3
   store i64 %%value, ptr %%argv

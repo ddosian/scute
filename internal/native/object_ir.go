@@ -410,7 +410,8 @@ check_data:
   br i1 %%isdata, label %%data_get, label %%instance_dict
 data_get:
   %%dvalue = call i64 @scute_descriptor_get(i64 %%classval, i64 %%obj, i64 %%type)
-  ret i64 %%dvalue
+  %%dresult = call i64 @scute_descriptor_result(i64 %%dvalue, i64 %%obj, i64 %%type, i64 %%key)
+  ret i64 %%dresult
 instance_dict:
   %%dp = getelementptr i64, ptr %%ptr, i64 2
   %%dict = load i64, ptr %%dp
@@ -433,7 +434,8 @@ class_descriptor:
   br i1 %%isdesc, label %%nondata_get, label %%plain_class
 nondata_get:
   %%nvalue = call i64 @scute_descriptor_get(i64 %%classval, i64 %%obj, i64 %%type)
-  ret i64 %%nvalue
+  %%nresult = call i64 @scute_descriptor_result(i64 %%nvalue, i64 %%obj, i64 %%type, i64 %%key)
+  ret i64 %%nresult
 plain_class:
   ret i64 %%classval
 fallback:

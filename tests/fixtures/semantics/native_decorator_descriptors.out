@@ -1,0 +1,37 @@
+child=3
+6
+7
+child=4 8
+13 child=12
+0 child=-1
+['get:value', 'get:value', 'set:value:13', 'get:value', 'del:value', 'get:value']
+value
+Child ['Child', 'Base', 'object']
+True
+True
+True
+None
+renamed/base:7
+['get:value', 'name:Named.label']
+wrapped(base:3)
+A(one:1)
+A(one:2)
+2 0
+B(two:3|A(one:3))
+3 1
+50 2+3
+80 5+3
+member_descriptor
+['Slotted', 'object']
+sub[base:8]
+Replaced Replaced
+['Replaced', 'Replaced', 'Base', 'object']
+job:12
+JOB
+job
+Service
+job:12
+True
+[1, 2]
+fallback:value
+fallback:other

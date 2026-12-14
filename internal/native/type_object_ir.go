@@ -53,16 +53,21 @@ var builtinTypeSpecs = []builtinTypeSpec{
 	{global: "@.scute_type_set", accessor: "scute_type_set_value", name: "set"},
 	{global: "@.scute_type_range", accessor: "scute_type_range_value", name: "range"},
 	{global: "@.scute_type_function", accessor: "scute_type_function_value", name: "function"},
+	{global: "@.scute_type_property", accessor: "scute_type_property_value", name: "property"},
+	{global: "@.scute_type_member_descriptor", accessor: "scute_type_member_descriptor_value", name: "member_descriptor"},
 	{global: "@.scute_type_object", accessor: "scute_type_type_value", name: "type"},
 	{global: "@.scute_type_none", accessor: "scute_type_none_value", name: "NoneType"},
 }
 
 // builtinTypeAccessor maps a language builtin that denotes a type to the
-// accessor returning its type object. NoneType and function are reachable only
-// through type(), exactly as in CPython, and therefore have no name binding.
+// accessor returning its type object. NoneType, function and member_descriptor
+// are reachable only through type(), exactly as in CPython, and therefore have
+// no name binding. property doubles as the callable builtin: a value context
+// yields the type object while a direct call still lowers to the property
+// constructor.
 func builtinTypeAccessor(name string) (string, bool) {
 	switch name {
-	case "int", "float", "bool", "str", "list", "tuple", "dict", "set", "range", "type":
+	case "int", "float", "bool", "str", "list", "tuple", "dict", "set", "range", "type", "property":
 	default:
 		return "", false
 	}
@@ -167,6 +172,8 @@ object:
     i64 @@KIND_INSTANCE@@, label %instance
     i64 @@KIND_EXCEPTION@@, label %exception
     i64 @@KIND_BIGINT@@, label %int
+    i64 @@KIND_PROPERTY@@, label %property
+    i64 @@KIND_SLOTDESC@@, label %member_descriptor
   ]
 range:
   %rangev = call i64 @scute_type_range_value()
@@ -180,6 +187,12 @@ set:
 function:
   %functionv = call i64 @scute_type_function_value()
   ret i64 %functionv
+property:
+  %propertyv = call i64 @scute_type_property_value()
+  ret i64 %propertyv
+member_descriptor:
+  %memberv = call i64 @scute_type_member_descriptor_value()
+  ret i64 %memberv
 type:
   %typev = call i64 @scute_type_type_value()
   ret i64 %typev
@@ -268,7 +281,15 @@ check_type:
 check_none:
   %nonev = load i64, ptr @.scute_type_none
   %isnone = icmp eq i64 %type, %nonev
-  br i1 %isnone, label %yes, label %no
+  br i1 %isnone, label %yes, label %check_property
+check_property:
+  %propertyv = load i64, ptr @.scute_type_property
+  %isproperty = icmp eq i64 %type, %propertyv
+  br i1 %isproperty, label %yes, label %check_member_descriptor
+check_member_descriptor:
+  %memberv = load i64, ptr @.scute_type_member_descriptor
+  %ismember = icmp eq i64 %type, %memberv
+  br i1 %ismember, label %yes, label %no
 yes:
   ret i64 1
 no:
@@ -464,6 +485,8 @@ no:
 		"@@KIND_INSTANCE@@", fmt.Sprintf("%d", containerKindInstance),
 		"@@KIND_EXCEPTION@@", fmt.Sprintf("%d", containerKindException),
 		"@@KIND_BIGINT@@", fmt.Sprintf("%d", containerKindBigInt),
+		"@@KIND_PROPERTY@@", fmt.Sprintf("%d", containerKindProperty),
+		"@@KIND_SLOTDESC@@", fmt.Sprintf("%d", containerKindSlotDescriptor),
 		"@@MSG_TYPE_UNSUPPORTED@@", m.typeUnsupported,
 		"@@MSG_ISINSTANCE@@", m.isinstanceArgument,
 		"@@MSG_ISSCLASS1@@", m.issubclassArgument,
