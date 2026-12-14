@@ -211,6 +211,9 @@ func TestRenderReportIsDeterministic(t *testing.T) {
 		pythonCommand: "python3",
 		goldens:       newSuite(goldenTest, fixtures, goldenResults),
 		native:        newSuite(nativeTest, fixtures, nativeResults),
+		packages: []workPackage{
+			{ID: "P7.00", Title: "Baseline", Fixtures: fixtures, Evidence: "test evidence"},
+		},
 	}
 	first := renderReport(in)
 	second := renderReport(in)
@@ -226,6 +229,248 @@ func TestRenderReportIsDeterministic(t *testing.T) {
 		if !strings.Contains(first, want) {
 			t.Errorf("report missing %q", want)
 		}
+	}
+}
+
+func TestSortedPackages(t *testing.T) {
+	t.Parallel()
+	packages := []workPackage{
+		{ID: "P7.10"},
+		{ID: "P7.04b"},
+		{ID: "P7.00"},
+		{ID: "P7.04a"},
+	}
+	var ids []string
+	for _, pkg := range sortedPackages(packages) {
+		ids = append(ids, pkg.ID)
+	}
+	if got, want := strings.Join(ids, ","), "P7.00,P7.04a,P7.04b,P7.10"; got != want {
+		t.Errorf("sortedPackages = %s, want %s", got, want)
+	}
+}
+
+func TestValidatePackageManifest(t *testing.T) {
+	t.Parallel()
+	fixtures := []string{"semantics/a.py", "semantics/b.py"}
+	valid := func() []workPackage {
+		return []workPackage{
+			{ID: "P7.00", Title: "Baseline", Fixtures: []string{"semantics/a.py"}, Evidence: "a"},
+			{ID: "P7.01", Title: "Next", Fixtures: []string{"semantics/b.py"}, Evidence: "b"},
+		}
+	}
+	cases := []struct {
+		name     string
+		packages []workPackage
+		fixtures []string
+		shared   map[string]string
+		want     string
+	}{
+		{
+			name:     "valid",
+			packages: valid(),
+			fixtures: fixtures,
+		},
+		{
+			name: "duplicate package id",
+			packages: append(valid(), workPackage{
+				ID: "P7.00", Title: "Duplicate", Evidence: "duplicate",
+			}),
+			fixtures: fixtures,
+			want:     "duplicate package id P7.00",
+		},
+		{
+			name: "package outside range",
+			packages: append(valid(), workPackage{
+				ID: "P7.35", Title: "Future", Evidence: "future",
+			}),
+			fixtures: fixtures,
+			want:     "outside P7.00-P7.34",
+		},
+		{
+			name: "malformed package id",
+			packages: append(valid(), workPackage{
+				ID: "P7.4", Title: "Malformed", Evidence: "malformed",
+			}),
+			fixtures: fixtures,
+			want:     "not a P7.NN id",
+		},
+		{
+			name: "missing fixture",
+			packages: []workPackage{
+				{ID: "P7.00", Title: "Baseline", Fixtures: []string{"semantics/a.py", "semantics/missing.py"}, Evidence: "a"},
+				{ID: "P7.01", Title: "Next", Fixtures: []string{"semantics/b.py"}, Evidence: "b"},
+			},
+			fixtures: fixtures,
+			want:     "maps missing fixture semantics/missing.py",
+		},
+		{
+			name: "fixture listed twice",
+			packages: []workPackage{
+				{ID: "P7.00", Title: "Baseline", Fixtures: []string{"semantics/a.py", "semantics/a.py"}, Evidence: "a"},
+				{ID: "P7.01", Title: "Next", Fixtures: []string{"semantics/b.py"}, Evidence: "b"},
+			},
+			fixtures: fixtures,
+			want:     "lists fixture semantics/a.py twice",
+		},
+		{
+			name: "unmapped fixture",
+			packages: []workPackage{
+				{ID: "P7.00", Title: "Baseline", Fixtures: []string{"semantics/a.py"}, Evidence: "a"},
+			},
+			fixtures: fixtures,
+			want:     "fixture semantics/b.py is not mapped",
+		},
+		{
+			name: "duplicate ownership without intent",
+			packages: []workPackage{
+				{ID: "P7.00", Title: "Baseline", Fixtures: []string{"semantics/a.py"}, Evidence: "a"},
+				{ID: "P7.01", Title: "Next", Fixtures: []string{"semantics/a.py", "semantics/b.py"}, Evidence: "b"},
+			},
+			fixtures: fixtures,
+			want:     "without an intentional-sharing entry",
+		},
+		{
+			name: "intentional duplicate ownership",
+			packages: []workPackage{
+				{ID: "P7.00", Title: "Baseline", Fixtures: []string{"semantics/a.py"}, Evidence: "a"},
+				{ID: "P7.01", Title: "Next", Fixtures: []string{"semantics/a.py", "semantics/b.py"}, Evidence: "b"},
+			},
+			fixtures: fixtures,
+			shared:   map[string]string{"semantics/a.py": "shared evidence"},
+		},
+		{
+			name: "stale shared entry",
+			packages: []workPackage{
+				{ID: "P7.00", Title: "Baseline", Fixtures: []string{"semantics/a.py"}, Evidence: "a"},
+				{ID: "P7.01", Title: "Next", Fixtures: []string{"semantics/b.py"}, Evidence: "b"},
+			},
+			fixtures: fixtures,
+			shared:   map[string]string{"semantics/a.py": "shared evidence"},
+			want:     "listed as shared but owned by 1",
+		},
+		{
+			name: "missing title",
+			packages: []workPackage{
+				{ID: "P7.00", Fixtures: []string{"semantics/a.py"}, Evidence: "a"},
+				{ID: "P7.01", Title: "Next", Fixtures: []string{"semantics/b.py"}, Evidence: "b"},
+			},
+			fixtures: fixtures,
+			want:     "has no title",
+		},
+		{
+			name: "missing evidence",
+			packages: []workPackage{
+				{ID: "P7.00", Title: "Baseline", Fixtures: []string{"semantics/a.py"}},
+				{ID: "P7.01", Title: "Next", Fixtures: []string{"semantics/b.py"}, Evidence: "b"},
+			},
+			fixtures: fixtures,
+			want:     "has no acceptance evidence note",
+		},
+		{
+			name: "package without fixtures is valid",
+			packages: []workPackage{
+				{ID: "P7.12", Title: "Gap", Evidence: "no differential fixture yet"},
+			},
+		},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			shared := tc.shared
+			if shared == nil {
+				shared = map[string]string{}
+			}
+			problems := validatePackageManifestWithShared(tc.packages, tc.fixtures, shared)
+			if tc.want == "" {
+				if len(problems) != 0 {
+					t.Fatalf("unexpected problems: %v", problems)
+				}
+				return
+			}
+			if !strings.Contains(strings.Join(problems, "\n"), tc.want) {
+				t.Errorf("problems = %v, want substring %q", problems, tc.want)
+			}
+		})
+	}
+}
+
+func TestPhase7ManifestMatchesFixtures(t *testing.T) {
+	t.Parallel()
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixtures, err := findFixtures(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if problems := validatePackageManifest(phase7Packages, fixtures); len(problems) > 0 {
+		t.Fatalf("work-package manifest is invalid:\n  %s", strings.Join(problems, "\n  "))
+	}
+}
+
+func TestPhase7ManifestCoversEveryPackageNumber(t *testing.T) {
+	t.Parallel()
+	seen := make(map[int]bool, len(phase7Packages))
+	for _, pkg := range phase7Packages {
+		number, _, ok := parsePackageID(pkg.ID)
+		if !ok {
+			t.Fatalf("package id %q is malformed", pkg.ID)
+		}
+		if number < 0 || number > 34 {
+			t.Errorf("package %s is outside P7.00-P7.34", pkg.ID)
+		}
+		seen[number] = true
+	}
+	for number := 0; number <= 34; number++ {
+		if !seen[number] {
+			t.Errorf("manifest has no work package with number P7.%02d", number)
+		}
+	}
+}
+
+func TestRenderReportWorkPackageSection(t *testing.T) {
+	t.Parallel()
+	fixtures := []string{"semantics/a.py", "semantics/b.py"}
+	packages := []workPackage{
+		{ID: "P7.01", Title: "Second", Fixtures: []string{"semantics/b.py"}, Evidence: "second evidence"},
+		{ID: "P7.00", Title: "Baseline", Fixtures: []string{"semantics/a.py"}, Evidence: "baseline evidence"},
+		{ID: "P7.02", Title: "Empty", Evidence: "no differential fixture yet"},
+	}
+	goldenResults := map[string]*testResult{
+		goldenTest:                     {action: "pass"},
+		goldenTest + "/semantics/a.py": {action: "pass"},
+		goldenTest + "/semantics/b.py": {action: "fail"},
+	}
+	nativeResults := map[string]*testResult{
+		nativeTest:                     {action: "pass"},
+		nativeTest + "/semantics/a.py": {action: "pass"},
+		nativeTest + "/semantics/b.py": {action: "skip", messages: []string{"unsupported"}},
+	}
+	in := reportInput{
+		root:          t.TempDir(),
+		fixtures:      fixtures,
+		pythonVersion: "3.12.0",
+		pythonCommand: "python3",
+		goldens:       newSuite(goldenTest, fixtures, goldenResults),
+		native:        newSuite(nativeTest, fixtures, nativeResults),
+		packages:      packages,
+	}
+	report := renderReport(in)
+	for _, want := range []string{
+		"## Results by work package",
+		"| P7.00 | Baseline | semantics | 1 | 1/0/0/0 | 1/0/0/0 | baseline evidence |",
+		"| P7.01 | Second | semantics | 1 | 0/1/0/0 | 0/0/1/0 | second evidence |",
+		"| P7.02 | Empty | — | no fixtures | — | — | no differential fixture yet |",
+		"**No differential fixtures yet:** P7.02.",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("report missing %q", want)
+		}
+	}
+	if strings.Index(report, "| P7.00 |") > strings.Index(report, "| P7.01 |") {
+		t.Error("work-package rows are not sorted by package id")
 	}
 }
 

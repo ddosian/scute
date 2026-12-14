@@ -74,6 +74,9 @@ func run(opts options) error {
 	if err != nil {
 		return err
 	}
+	if problems := validatePackageManifest(phase7Packages, fixtures); len(problems) > 0 {
+		return fmt.Errorf("work-package manifest is invalid:\n  %s", strings.Join(problems, "\n  "))
+	}
 
 	suiteResults, harnessLog, harnessErr := runHarness(root, pythonPath)
 	goldens := newSuite(goldenTest, fixtures, suiteResults)
@@ -93,6 +96,7 @@ func run(opts options) error {
 		pythonCommand: python,
 		goldens:       goldens,
 		native:        native,
+		packages:      phase7Packages,
 		harnessErr:    harnessErr,
 		harnessLog:    harnessLog,
 	})
@@ -377,8 +381,14 @@ func (s *suite) statusOf(fixture string) string {
 }
 
 func (s *suite) counts() counts {
+	return s.countsFor(s.fixtures)
+}
+
+// countsFor counts the measured results for a subset of fixtures, which is how
+// the per-work-package table is derived.
+func (s *suite) countsFor(fixtures []string) counts {
 	var c counts
-	for _, fixture := range s.fixtures {
+	for _, fixture := range fixtures {
 		switch s.statusOf(fixture) {
 		case "pass":
 			c.pass++
@@ -420,23 +430,13 @@ func fixtureAreas(fixtures []string) []string {
 
 // areaCounts counts the results for the fixtures in one feature area.
 func (s *suite) areaCounts(fixtures []string, area string) counts {
-	var c counts
+	var selected []string
 	for _, fixture := range fixtures {
-		if areaOf(fixture) != area {
-			continue
-		}
-		switch s.statusOf(fixture) {
-		case "pass":
-			c.pass++
-		case "fail":
-			c.fail++
-		case "skip":
-			c.skip++
-		default:
-			c.notRun++
+		if areaOf(fixture) == area {
+			selected = append(selected, fixture)
 		}
 	}
-	return c
+	return s.countsFor(selected)
 }
 
 func (s *suite) shortSummary() string {
@@ -458,6 +458,7 @@ type reportInput struct {
 	pythonCommand string
 	goldens       *suite
 	native        *suite
+	packages      []workPackage
 	harnessErr    error
 	harnessLog    string
 }
@@ -499,6 +500,8 @@ func renderReport(in reportInput) string {
 	}
 	w("\n")
 
+	writeWorkPackageSection(w, in)
+
 	w("## Per-fixture results\n\n")
 	w("| Fixture | CPython golden | Native differential |\n")
 	w("|---------|----------------|---------------------|\n")
@@ -523,6 +526,48 @@ func renderReport(in reportInput) string {
 	w("SCUTE_PYTHON=%s scripts/conformance-report.sh\n", shellQuote(in.pythonCommand))
 	w("```\n")
 	return b.String()
+}
+
+// writeWorkPackageSection renders the measured per-work-package table. Counts
+// come from the fixtures the manifest maps to each package; a package with no
+// mapped fixture is reported as "no fixtures", never as a pass.
+func writeWorkPackageSection(w func(string, ...any), in reportInput) {
+	packages := sortedPackages(in.packages)
+
+	w("## Results by work package\n\n")
+	w("Each row maps a Phase 7 work package to the differential fixtures that ")
+	w("provide its acceptance evidence. The mapping is checked in at ")
+	w("`scripts/conformance-report/packages.go`; a fixture that is not mapped to a ")
+	w("package fails manifest validation. Counts are measured harness results for ")
+	w("those fixtures; `no fixtures` means no differential family is mapped yet, ")
+	w("which is a gap and never a pass. A passing row does not by itself complete ")
+	w("a package; the roadmap's acceptance criteria still apply.\n\n")
+
+	w("| Package | Title | Area | Fixtures | Goldens pass/fail/skip/not-run | Native pass/fail/skip/not-run | Acceptance evidence |\n")
+	w("|---------|-------|------|---------:|--------------------------------|-------------------------------|---------------------|\n")
+	var gaps []string
+	for _, pkg := range packages {
+		title := escapeCell(pkg.Title)
+		evidence := escapeCell(pkg.Evidence)
+		if len(pkg.Fixtures) == 0 {
+			gaps = append(gaps, pkg.ID)
+			w("| %s | %s | — | no fixtures | — | — | %s |\n",
+				pkg.ID, title, evidence)
+			continue
+		}
+		gc := in.goldens.countsFor(pkg.Fixtures)
+		nc := in.native.countsFor(pkg.Fixtures)
+		w("| %s | %s | %s | %d | %d/%d/%d/%d | %d/%d/%d/%d | %s |\n",
+			pkg.ID, title, packageAreas(pkg.Fixtures), len(pkg.Fixtures),
+			gc.pass, gc.fail, gc.skip, gc.notRun,
+			nc.pass, nc.fail, nc.skip, nc.notRun,
+			evidence)
+	}
+	w("\n")
+	if len(gaps) > 0 {
+		w("**No differential fixtures yet:** %s. These rows are gaps, not evidence of support.\n\n",
+			strings.Join(gaps, ", "))
+	}
 }
 
 func writeRow(w func(string, ...any), label, value string) {
