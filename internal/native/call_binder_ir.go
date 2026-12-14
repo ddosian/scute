@@ -1,6 +1,7 @@
 package native
 
 import (
+	"fmt"
 	"strconv"
 
 	"github.com/ddosian/scute/internal/ir"
@@ -78,8 +79,22 @@ func (e *emitter) functionBinder(index int, fn *ir.Function, layout paramLayout)
 		}
 		out := e.temp()
 		e.line("  %s = getelementptr i64, ptr %s, i64 %d", out, posArray, i)
-		e.line("  call void @scute_bind_pos(i64 %%kwdict, i64 %s, i64 %s, ptr %%argv, i64 %d, i64 %s, i64 %s, ptr %s)",
-			nameValue(param.Name), hasPos64, i, defaultValue, hasDefault, out)
+		// A positional-only parameter never consumes a keyword. When the
+		// function has **kwargs the keyword stays in the dict for the kwargs
+		// slot; otherwise it is a TypeError, matching the direct-call plan.
+		switch {
+		case i < layout.positionalOnly && layout.kwArg == nil:
+			message := fmt.Sprintf("TypeError: %s() got some positional-only arguments passed as keyword arguments: '%s'",
+				functionLabel(fn), param.Name)
+			e.line("  call void @scute_bind_pos_only(i64 %%kwdict, i64 %s, ptr %s, i64 %s, ptr %%argv, i64 %d, i64 %s, i64 %s, ptr %s)",
+				nameValue(param.Name), e.str(message), hasPos64, i, defaultValue, hasDefault, out)
+		case i < layout.positionalOnly:
+			e.line("  call void @scute_bind_pos(i64 0, i64 %s, i64 %s, ptr %%argv, i64 %d, i64 %s, i64 %s, ptr %s)",
+				nameValue(param.Name), hasPos64, i, defaultValue, hasDefault, out)
+		default:
+			e.line("  call void @scute_bind_pos(i64 %%kwdict, i64 %s, i64 %s, ptr %%argv, i64 %d, i64 %s, i64 %s, ptr %s)",
+				nameValue(param.Name), hasPos64, i, defaultValue, hasDefault, out)
+		}
 	}
 
 	var kwArray string

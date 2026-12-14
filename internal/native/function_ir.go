@@ -19,8 +19,8 @@ import "fmt"
 // Direct calls continue to use the compile-time callee and the full parameter
 // binding in call_binding.go. Indirect calls go through scute_call_value and the
 // binder, so they support positional arguments, positional defaults, keywords,
-// keyword-only parameters and **kwargs. *args / **kwargs call-site expansion is
-// rejected in the emitter until P7.03c.
+// keyword-only parameters, positional-only parameters and **kwargs. *args /
+// **kwargs call-site expansion is rejected in the emitter until P7.03c.
 
 func (e *emitter) emitFunctionSupport(m containerMessages) {
 	fmt.Fprintf(&e.out, `define internal i64 @scute_function_new(i64 %%code, i64 %%arity, i64 %%simple, i64 %%cellcount, i64 %%required) {
@@ -143,6 +143,36 @@ use_kw:
   store i64 %%kwval, ptr %%out
   ret void
 check_pos:
+  br i1 %%hasposb, label %%use_pos, label %%check_default
+use_pos:
+  %%p = getelementptr i64, ptr %%argv, i64 %%index
+  %%value = load i64, ptr %%p
+  store i64 %%value, ptr %%out
+  ret void
+check_default:
+  %%hasdefb = icmp ne i64 %%hasdefault, 0
+  br i1 %%hasdefb, label %%use_default, label %%missing
+use_default:
+  store i64 %%default, ptr %%out
+  ret void
+missing:
+  store i64 -1, ptr %%out
+  ret void
+}
+
+define internal void @scute_bind_pos_only(i64 %%dict, i64 %%name, ptr %%msg, i64 %%haspos, ptr %%argv, i64 %%index, i64 %%default, i64 %%hasdefault, ptr %%out) {
+entry:
+  %%isnull = icmp eq i64 %%dict, 0
+  br i1 %%isnull, label %%check_pos, label %%check_kw
+check_kw:
+  %%has = call i64 @scute_dict_contains(i64 %%dict, i64 %%name)
+  %%present = icmp ne i64 %%has, 0
+  br i1 %%present, label %%kw_err, label %%check_pos
+kw_err:
+  call void @scute_rt_error(ptr %%msg)
+  unreachable
+check_pos:
+  %%hasposb = icmp ne i64 %%haspos, 0
   br i1 %%hasposb, label %%use_pos, label %%check_default
 use_pos:
   %%p = getelementptr i64, ptr %%argv, i64 %%index
