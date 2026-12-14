@@ -93,6 +93,11 @@ func TestNativeBuiltinRecognition(t *testing.T) {
 		"print", "len", "range", "dict", "set", "str", "repr", "bool", "int", "float",
 		"list", "tuple", "sorted", "sum", "min", "max", "enumerate", "zip", "reversed",
 		"abs", "all", "any",
+		"BaseException", "Exception", "ArithmeticError", "LookupError", "ValueError",
+		"TypeError", "KeyError", "IndexError", "AttributeError", "NameError",
+		"RuntimeError", "ZeroDivisionError", "OverflowError", "MemoryError",
+		"AssertionError", "NotImplementedError", "RecursionError", "StopIteration",
+		"ImportError", "ModuleNotFoundError", "SystemExit",
 	}
 	for _, name := range names {
 		if !nativeBuiltin(name) {

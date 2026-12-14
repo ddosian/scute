@@ -21,6 +21,9 @@ import (
 // statically. Everything else is loaded as a module global, so a program that
 // assigns to one of these names shadows it for the whole compilation unit.
 func nativeBuiltin(name string) bool {
+	if nativeException(name) {
+		return true
+	}
 	switch name {
 	case "print", "len", "range", "dict", "set",
 		"str", "repr", "bool", "int", "float", "type",

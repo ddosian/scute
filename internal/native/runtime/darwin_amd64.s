@@ -136,6 +136,43 @@ _scute_rt_error:
     hlt
 
 # ---------------------------------------------------------------------------
+# void _scute_rt_uncaught(const char* text)
+# Writes text (if non-null) and a newline to stderr, then exits with status 1.
+# Explicit `raise` reports through this entry; scute_rt_error stays the
+# internal diagnostics path and never renders a raised exception value.
+# ---------------------------------------------------------------------------
+.globl _scute_rt_uncaught
+_scute_rt_uncaught:
+    pushq %rbx
+    movq %rdi, %rbx
+    testq %rbx, %rbx
+    je .Luncaught_newline
+    movq %rbx, %rsi
+    xorl %ecx, %ecx
+.Luncaught_length:
+    cmpb $0, (%rsi,%rcx)
+    je .Luncaught_write
+    incq %rcx
+    jmp .Luncaught_length
+.Luncaught_write:
+    movq %rcx, %rdx
+    movl $0x2000004, %eax
+    movl $2, %edi
+    syscall
+
+.Luncaught_newline:
+    movl $0x2000004, %eax
+    movl $2, %edi
+    leaq .Lnewline(%rip), %rsi
+    movl $1, %edx
+    syscall
+
+    movl $1, %edi
+    movl $0x2000001, %eax
+    syscall
+    hlt
+
+# ---------------------------------------------------------------------------
 # int _scute_rt_truth(tagged value)
 # Returns raw 0 or 1.
 # ---------------------------------------------------------------------------

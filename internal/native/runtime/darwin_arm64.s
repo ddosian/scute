@@ -137,6 +137,42 @@ Lerr_newline:
     brk #0
 
 // ---------------------------------------------------------------------------
+// void scute_rt_uncaught(const char* text)
+// Writes text (if non-null) and a newline to stderr, then exits with status 1.
+// Explicit `raise` reports through this entry; scute_rt_error stays the
+// internal diagnostics path and never renders a raised exception value.
+// ---------------------------------------------------------------------------
+.globl _scute_rt_uncaught
+.p2align 2
+_scute_rt_uncaught:
+    mov x19, x0
+    cbz x19, Luncaught_newline
+    mov x1, x19
+    mov x2, #0
+Luncaught_length:
+    ldrb w3, [x1, x2]
+    cbz w3, Luncaught_write
+    add x2, x2, #1
+    b Luncaught_length
+Luncaught_write:
+    mov x0, #2
+    mov x16, #4
+    svc #0x80
+
+Luncaught_newline:
+    mov x0, #2
+    adrp x1, Lnewline@PAGE
+    add x1, x1, Lnewline@PAGEOFF
+    mov x2, #1
+    mov x16, #4
+    svc #0x80
+
+    mov x0, #1
+    mov x16, #1
+    svc #0x80
+    brk #0
+
+// ---------------------------------------------------------------------------
 // int scute_rt_truth(tagged value)
 // Returns raw 0 or 1.
 // ---------------------------------------------------------------------------

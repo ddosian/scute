@@ -262,7 +262,10 @@ func TestRunExecutesModule(t *testing.T) {
 func TestRunRejectsUnsupportedNativeFeature(t *testing.T) {
 	t.Parallel()
 	d := compiler.New()
-	opts := compiler.Options{Filename: "boom.py", Source: []byte("raise ValueError('boom')\n")}
+	opts := compiler.Options{
+		Filename: "boom.py",
+		Source:   []byte("try:\n    raise ValueError('boom')\nexcept ValueError:\n    pass\n"),
+	}
 
 	var stdout, stderr strings.Builder
 	_, err := d.Run(context.Background(), opts, strings.NewReader(""), &stdout, &stderr)

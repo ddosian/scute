@@ -202,6 +202,43 @@ scute_rt_error:
     brk #0
 
 // ---------------------------------------------------------------------------
+// void scute_rt_uncaught(const char* text)
+// Writes text (if non-null) and a newline to stderr, then exits with status 1.
+// Explicit `raise` reports through this entry; scute_rt_error stays the
+// internal diagnostics path and never renders a raised exception value.
+// ---------------------------------------------------------------------------
+.globl scute_rt_uncaught
+.def scute_rt_uncaught
+.scl 2
+.type 32
+.endef
+.p2align 2
+scute_rt_uncaught:
+    stp x29, x30, [sp, #-32]!
+    mov x29, sp
+    stp x19, x20, [sp, #16]
+    mov x19, x0                       // text
+
+    mov x0, #-12                      // STD_ERROR_HANDLE
+    bl GetStdHandle
+    mov x20, x0                       // stderr handle
+
+    cbz x19, .Luncaught_newline
+    mov x0, x20
+    mov x1, x19
+    bl rt_write_string
+
+.Luncaught_newline:
+    mov x0, x20
+    adrp x1, Lnewline
+    add x1, x1, :lo12:Lnewline
+    bl rt_write_string
+
+    mov x0, #1
+    bl ExitProcess
+    brk #0
+
+// ---------------------------------------------------------------------------
 // int scute_rt_truth(tagged value)
 // Returns raw 0 or 1.
 // ---------------------------------------------------------------------------

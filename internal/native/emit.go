@@ -341,6 +341,8 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 		return e.deleteAttr(instr)
 	case ir.OpBuildClass:
 		return e.buildClass(fn, instr)
+	case ir.OpRaise:
+		return e.raise(instr)
 	case ir.OpMakeFunction:
 		if instr.Func == nil {
 			return fmt.Errorf("native: MAKE_FUNCTION has no function")
@@ -489,6 +491,9 @@ func (e *emitter) call(instr *ir.Instruction) error {
 		return e.methodCall(instr, binding)
 	}
 	if name, ok := e.builtin[callee.ID]; ok {
+		if nativeException(name) {
+			return e.exceptionConstruct(instr, name)
+		}
 		switch name {
 		case "print":
 			return e.emitPrint(instr)
@@ -679,6 +684,7 @@ declare i64 @scute_rt_unary(i64, i64)
 declare i64 @scute_rt_binary(i64, i64, i64)
 declare i64 @scute_rt_compare(i64, i64, i64)
 declare void @scute_rt_error(ptr)
+declare void @scute_rt_uncaught(ptr)
 declare ptr @scute_rt_str(i64)
 declare void @scute_rt_write_raw(ptr)
 declare ptr @scute_rt_map(i64)

@@ -112,7 +112,24 @@ checktype:
   br i1 %%istype, label %%type_lookup, label %%checkgen
 checkgen:
   %%isgen = icmp eq i64 %%kind, %d
-  br i1 %%isgen, label %%gen_attr, label %%bad
+  br i1 %%isgen, label %%gen_attr, label %%checkexc
+checkexc:
+  %%isexc = icmp eq i64 %%kind, %d
+  br i1 %%isexc, label %%exception_attr, label %%bad
+exception_attr:
+  %%erolep = getelementptr i64, ptr %%ptr, i64 1
+  %%erole = load i64, ptr %%erolep
+  %%eisinst = icmp eq i64 %%erole, 1
+  br i1 %%eisinst, label %%exc_args, label %%bad
+exc_args:
+  %%argsptr = ptrtoint ptr %s to i64
+  %%argskey = or i64 %%argsptr, %d
+  %%isargs = icmp eq i64 %%key, %%argskey
+  br i1 %%isargs, label %%exc_args_ok, label %%missing_attr
+exc_args_ok:
+  %%excargsp = getelementptr i64, ptr %%ptr, i64 3
+  %%excargs = load i64, ptr %%excargsp
+  ret i64 %%excargs
 instance:
   %%dp = getelementptr i64, ptr %%ptr, i64 2
   %%dict = load i64, ptr %%dp
@@ -339,7 +356,8 @@ unsupported:
 }
 `, containerKindType, containerKindInstance,
 		containerKindType, tagNone, m.notAType,
-		containerKindInstance, containerKindType, containerKindGenerator, containerKindFunc, m.boundMethod, m.attrMissing, m.genAttr, m.attrMissing,
+		containerKindInstance, containerKindType, containerKindGenerator, containerKindException,
+		e.str(exceptionArgsName), tagStr, containerKindFunc, m.boundMethod, m.attrMissing, m.genAttr, m.attrMissing,
 		containerKindInstance, containerKindType, m.attrTarget,
 		containerKindInstance, containerKindType, m.attrMissing, m.attrTarget,
 		initKey, tagStr, containerKindFunc, m.notCallable, tagNone, m.classInitValue, m.classArgs,

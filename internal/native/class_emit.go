@@ -25,7 +25,11 @@ func (e *emitter) loadGlobal(instr *ir.Instruction) error {
 		if len(instr.Results) > 0 && instr.Results[0] != nil {
 			e.builtin[instr.Results[0].ID] = instr.Name
 		}
-		e.assign(instr, "i64 0")
+		if nativeException(instr.Name) {
+			e.assign(instr, "i64 "+e.exceptionClassValue(instr.Name))
+		} else {
+			e.assign(instr, "i64 0")
+		}
 		return nil
 	}
 	e.assign(instr, fmt.Sprintf("load i64, ptr %s", e.global(instr.Name)))
@@ -92,6 +96,9 @@ func (e *emitter) loadGlobalFallback(instr *ir.Instruction) string {
 	if nativeBuiltin(instr.Name) && !e.shadowed[instr.Name] {
 		if len(instr.Results) > 0 && instr.Results[0] != nil {
 			e.builtin[instr.Results[0].ID] = instr.Name
+		}
+		if nativeException(instr.Name) {
+			return e.exceptionClassValue(instr.Name)
 		}
 		return "0"
 	}

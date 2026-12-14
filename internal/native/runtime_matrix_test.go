@@ -37,6 +37,7 @@ func TestRuntimeMatrixFiles(t *testing.T) {
 				"scute_rt_binary",
 				"scute_rt_compare",
 				"scute_rt_error",
+				"scute_rt_uncaught",
 				"scute_rt_map",
 				"scute_rt_float_from_bits",
 				"scute_float_binary",

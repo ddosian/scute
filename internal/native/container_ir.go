@@ -122,6 +122,7 @@ func (e *emitter) containerHelpers(m containerMessages) {
 	e.emitFunctionSupport(m)
 	e.emitObjectSupport(m)
 	e.emitGeneratorSupport(m)
+	e.emitExceptionSupport(m)
 	e.emitPrintSupport()
 }
 
@@ -325,6 +326,8 @@ func (e *emitter) emitRepr(m containerMessages) {
 	bareComma := e.str(",")
 	rangeOpen := e.str("range(")
 	rangeClose := e.str(")")
+	openClass := e.str("<class '")
+	closeClass := e.str("'>")
 
 	fmt.Fprintf(&e.out, `define internal i64 @scute_repr_putc(ptr %%buf, i64 %%pos, i8 %%ch) {
 entry:
@@ -482,10 +485,36 @@ check_set:
   br i1 %%is_set, label %%set, label %%check_type
 check_type:
   %%is_type = icmp eq i64 %%okind, %d
-  br i1 %%is_type, label %%bad_type, label %%check_instance
+  br i1 %%is_type, label %%bad_type, label %%check_exception
+check_exception:
+  %%is_exception = icmp eq i64 %%okind, %d
+  br i1 %%is_exception, label %%exception, label %%check_instance
 check_instance:
   %%is_instance = icmp eq i64 %%okind, %d
   br i1 %%is_instance, label %%bad_instance, label %%bad_repr
+exception:
+  %%exc_role_p = getelementptr i64, ptr %%optr, i64 1
+  %%exc_role = load i64, ptr %%exc_role_p
+  %%exc_is_instance = icmp eq i64 %%exc_role, 1
+  br i1 %%exc_is_instance, label %%exception_instance, label %%exception_class
+exception_instance:
+  %%exc_quoted = icmp ne i64 %%quoted, 0
+  br i1 %%exc_quoted, label %%exception_repr, label %%exception_str
+exception_str:
+  %%exc_str_pos = call i64 @scute_exception_text_into(i64 %%value, ptr %%buf, i64 %%pos)
+  ret i64 %%exc_str_pos
+exception_repr:
+  %%exc_repr_pos = call i64 @scute_exception_repr_into(i64 %%value, ptr %%buf, i64 %%pos)
+  ret i64 %%exc_repr_pos
+exception_class:
+  %%exc_name_p = getelementptr i64, ptr %%optr, i64 2
+  %%exc_name = load i64, ptr %%exc_name_p
+  %%exc_name_addr = and i64 %%exc_name, -8
+  %%exc_name_ptr = inttoptr i64 %%exc_name_addr to ptr
+  %%exc_open_pos = call i64 @scute_repr_cstr(ptr %s, ptr %%buf, i64 %%pos)
+  %%exc_name_pos = call i64 @scute_repr_cstr(ptr %%exc_name_ptr, ptr %%buf, i64 %%exc_open_pos)
+  %%exc_close_pos = call i64 @scute_repr_cstr(ptr %s, ptr %%buf, i64 %%exc_name_pos)
+  ret i64 %%exc_close_pos
 dict:
   %%dictpos = call i64 @scute_repr_dict(i64 %%value, ptr %%buf, i64 %%pos, i64 %%depth)
   ret i64 %%dictpos
@@ -595,7 +624,8 @@ deep_error:
 
 `,
 		containerReprLimit, m.reprFull,
-		containerKindDict, containerKindSet, containerKindType, containerKindInstance,
+		containerKindDict, containerKindSet, containerKindType, containerKindException, containerKindInstance,
+		openClass, closeClass,
 		containerDepthLimit, openList, openTuple, comma,
 		bareComma, closeList, closeTuple, rangeOpen, comma, comma, rangeClose,
 		m.typeRepr, m.instanceRepr, m.iteratorRepr, m.recursion)
