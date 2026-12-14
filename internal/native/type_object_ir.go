@@ -324,11 +324,17 @@ no:
 }
 
 ; scute_type_matches reports the isinstance/issubclass relation for two class
-; operands. Own-class equality is the whole relation today, plus bool -> int and
-; the built-in exception base chain. P7.08 replaces the equality arm with an MRO
-; walk over the bases list.
+; operands: the synthetic object root, own-class equality, the C3 MRO walk,
+; bool -> int, and the built-in exception base chain.
 define internal i64 @scute_type_matches(i64 %type, i64 %cls) {
 entry:
+  ; Every Python class derives from object, including the built-in type
+  ; objects whose internal MRO list has no bases. Class patterns and
+  ; isinstance/issubclass therefore treat object as the universal root.
+  %objectv = call i64 @scute_object_type()
+  %isobject = icmp eq i64 %cls, %objectv
+  br i1 %isobject, label %yes, label %continue
+continue:
   %caddr = and i64 %cls, -8
   %cptr = inttoptr i64 %caddr to ptr
   %ckind = load i64, ptr %cptr

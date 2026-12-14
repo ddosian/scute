@@ -139,6 +139,7 @@ func (e *emitter) containerHelpers(m containerMessages) {
 	e.emitTracebackSupport()
 	e.emitErrorChannelSupport()
 	e.emitWithSupport(m)
+	e.emitMatchSupport()
 	e.emitBoundMethodSupport(m)
 	e.emitStdlibSupport(m)
 	e.emitFormatSupport(m)

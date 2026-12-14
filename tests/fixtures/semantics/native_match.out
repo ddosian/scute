@@ -1,0 +1,62 @@
+none
+true
+false
+value 1
+zero
+string
+numeric equality
+value pattern
+capture 42
+wildcard
+as [1, 2]
+guard bind 1
+pattern kept kept
+other str
+star 1 [2, 3]
+star 0 [1, 2]
+other int
+other dict
+empty
+middle 1 [2, 3] 4
+tuple as list 1 2
+range star 0 [1, 2, 3]
+nested seq 1 2 3
+str no match
+all [1, 2]
+last 7
+a 1 {'b': 2, 'c': 3}
+empty rest {}
+nested map 1 2
+missing key
+list not map
+rest only {}
+int key one {2: 'two'}
+mixed 1 2
+keywords
+inherited 7
+keyword only
+missing keyword
+int self 5
+bool as int True
+list self [1, 2]
+float self 2.5
+str self hi
+tuple self (1, 2)
+dict self {'a': 1}
+set self [1, 2]
+exception class
+object root
+or first 5
+or second 5
+cell 12
+class capture 9
+nested as a
+star wildcard
+arity NoArgs() accepts 0 positional sub-patterns (1 given)
+bad args BadArgs.__match_args__ must be a tuple (got int)
+bad element __match_args__ elements must be strings (got int)
+not class
+range positional range() accepts 0 positional sub-patterns (1 given)
+int arity int() accepts 1 positional sub-pattern (2 given)
+property boom
+range fallthrough

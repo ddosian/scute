@@ -143,9 +143,20 @@ func emit(program *ir.Program) (string, error) {
 func (e *emitter) scan() {
 	e.scanUses()
 	getattrHook := false
+	patternGlobals := make(map[string]bool)
 	for _, fn := range e.program.Functions {
+		module := e.moduleNameOf(fn)
 		for _, block := range fn.Blocks {
 			for _, instr := range block.Instructions {
+				if instr.Op == ir.OpMatchPattern {
+					for _, name := range patternGlobalCaptures(instr.Pattern) {
+						key := ir.ModuleGlobalName(module, name)
+						patternGlobals[key] = true
+						if nativeBuiltin(name) {
+							e.shadowed[key] = true
+						}
+					}
+				}
 				if fn.Kind == ir.ClassBodyUnit && instr.Op == ir.OpStoreName && instr.Name != "" {
 					e.classAttrs[instr.Name] = true
 					if instr.Name == "__getattr__" || instr.Name == "__getattribute__" {
@@ -205,6 +216,12 @@ func (e *emitter) scan() {
 		}
 	}
 	for name, info := range stores {
+		// A pattern capture can overwrite a global more than once without a
+		// STORE_GLOBAL instruction, so it must not keep the direct-call
+		// optimisation even when the visible store count is one.
+		if patternGlobals[name] {
+			continue
+		}
 		if info.count == 1 && info.fn != nil {
 			e.globalFunc[name] = info.fn
 		}
@@ -593,6 +610,8 @@ func (e *emitter) instruction(fn *ir.Function, block *ir.Block, instr *ir.Instru
 		return e.catch(instr)
 	case ir.OpMatchException:
 		return e.matchException(instr)
+	case ir.OpMatchPattern:
+		return e.matchPattern(fn, block, instr)
 	case ir.OpWithEnter:
 		return e.withEnter(instr)
 	case ir.OpWithExit:

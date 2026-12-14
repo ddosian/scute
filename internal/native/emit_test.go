@@ -84,7 +84,7 @@ func TestEmitFloatRangeLiteral(t *testing.T) {
 func TestEmitRejectsUnsupportedOp(t *testing.T) {
 	t.Parallel()
 	program := minimalProgram()
-	program.Module.Blocks[0].Instructions = []*ir.Instruction{{Op: ir.OpMatchPattern}}
+	program.Module.Blocks[0].Instructions = []*ir.Instruction{{Op: ir.OpAwait}}
 	_, err := emit(program)
 	if err == nil {
 		t.Fatal("emit accepted an unsupported op")
