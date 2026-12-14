@@ -631,18 +631,20 @@ instance core with namespaces, `__init__`, attribute access and `type()`
 (P7.05), plus first-class bound methods (P7.06). Basic generators are lazy and
 single-pass (P7.20), exception values and `raise`/`raise ... from` report
 uncaught failures (P7.12), local absolute module imports run once and cache
-(P7.28), and arbitrary-precision integers support exact literals, add/sub/mul,
-comparisons, promotion/demotion and exact printing (P7.25). Container methods
-and ordering, dict union and slice assignment are now covered; descriptors,
-inheritance, non-empty f-string format specs and `%` formatting,
-`try`/`except`/`finally`, `yield from`/`send`/`throw`/`close`, generator
-expressions, big-int bitwise/power/division and conversions, packages, the
-standard library and the remaining tasks are still open. Sets iterate in
-insertion order rather than CPython hash order (`docs/COMPATIBILITY.md`).
+(P7.28), arbitrary-precision integers support exact literals, add/sub/mul,
+comparisons, promotion/demotion and exact printing (P7.25), and a pinned
+standard-library subset exposes `sys`, `math`, `os` and an importable `builtins`
+(P7.30). Container methods and ordering, dict union and slice assignment are now
+covered; descriptors, inheritance, non-empty f-string format specs and `%`
+formatting, `try`/`except`/`finally`, `yield from`/`send`/`throw`/`close`,
+generator expressions, big-int bitwise/power/division and conversions, packages,
+the pure-Python stdlib batches and the remaining tasks are still open. Sets
+iterate in insertion order rather than CPython hash order
+(`docs/COMPATIBILITY.md`).
 
 The remaining work is split into assignable packages **P7.04b, P7.07–P7.11,
-P7.13–P7.19, P7.21–P7.24, P7.26–P7.27 and P7.29–P7.34** below; the design
-rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
+P7.13–P7.19, P7.21–P7.24, P7.26–P7.27, P7.29 and P7.31–P7.34** below; the
+design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 ### Work packages
 
@@ -973,13 +975,21 @@ rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       namespace packages, relative resolution errors.
       Done when: package fixtures match CPython.
 
-- [ ] **P7.30 — Standard-library strategy and core modules**
+- [x] **P7.30 — Standard-library strategy and core modules**
       Owner: Architect + Documentation; Codegen implementation.
       Depends: P7.28.
       Deliverable: documented pinned pure-Python subset; importable `builtins`;
       `sys`/`math`/`os` subsets. Every unavailable module fails explicitly.
       Done when: `docs/LANGUAGE_SUPPORT.md` lists the subset and fixtures cover
       each available module's documented surface.
+      Evidence: [STDLIB.md](docs/STDLIB.md), `internal/stdlib`,
+      `internal/native/stdlib_ir.go`, `stdlib_runtime_test.go`,
+      `native_stdlib.py`. The subset is pinned to CPython 3.12 and deliberately
+      native for the host/platform facts and libm-free math primitives;
+      pure-Python batches remain P7.31/P7.32. Missing modules and names,
+      star-imports from built-in modules and unknown module attributes are
+      explicit diagnostics. `sys.modules`/`sys.path`, `os.path` and file/process
+      APIs are not in this package.
 
 - [ ] **P7.31 — Standard-library batch 1**
       Owner: Codegen.
@@ -1019,11 +1029,11 @@ rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 ### Suggested parallel lanes
 
-P7.00–P7.06, P7.12, P7.20, P7.25 and P7.28 are done, including the P7.04a
-function/class-decorator slice. The current frontier is P7.07 (attribute
+P7.00–P7.06, P7.12, P7.20, P7.25, P7.28 and P7.30 are done, including the
+P7.04a function/class-decorator slice. The current frontier is P7.07 (attribute
 protocol), P7.10 (operator overloading), P7.13 (cooperative error channel,
 ADR-0012 accepted), P7.26 (big-integer integration), P7.29 (packages) and
-P7.30 (standard-library strategy). Those can start now in separate worktrees.
+P7.31 (stdlib batch 1). Those can start now in separate worktrees.
 
 Sequential because they change the same value/call model:
 
@@ -1032,7 +1042,7 @@ Sequential because they change the same value/call model:
 - P7.20 is done; P7.21 → P7.22 (P7.21 also needs P7.17)
 - P7.23 → P7.24 (P7.23 also needs P7.17)
 - P7.25 is done; P7.26 → P7.27
-- P7.28 is done; P7.29 / P7.30 → P7.31 / P7.32
+- P7.28 and P7.30 are done; P7.29 and P7.31, with P7.32 after P7.17/P7.08
 
 Can run concurrently with those chains once their own dependencies are green:
 
@@ -1043,7 +1053,7 @@ Can run concurrently with those chains once their own dependencies are green:
 - **[parallel]** P7.18/P7.19 with P7.16 once P7.15 and P7.07 are green.
 - **[parallel]** P7.13 can start now: P7.12 landed and ADR-0012 fixes the
   cooperative error-channel contract.
-- **[parallel]** P7.29/P7.30 can start now (P7.28 is done).
+- **[parallel]** P7.29 and P7.31 can start now (P7.28/P7.30 are done).
 - **[parallel]** P7.33 fixtures may be written ahead of a package, but the
   golden is merged only with the implementation.
 

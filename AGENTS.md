@@ -54,12 +54,13 @@ methods, functions with keyword/default/varargs parameter binding, closures,
 decorators, a class/instance core, bound method values, basic generators
 (`yield`, `next`, `for` iteration and single-pass exhaustion), explicit
 `raise` / `raise ... from` with uncaught reporting, local absolute module
-imports that execute once and cache, and arbitrary-precision integers for exact
-literals, add/subtract/multiply, comparisons and printing.
+imports that execute once and cache, arbitrary-precision integers for exact
+literals, add/subtract/multiply, comparisons and printing, and a pinned
+`sys`/`math`/`os`/`builtins` standard-library subset.
 
 Not yet supported, and rejected with explicit errors: `try`/`except`/`finally`,
 descriptors and properties, inheritance and metaclasses, packages and relative
-imports, the standard library, `match`, `with`, `yield from`,
+imports, standard-library modules outside the documented subset, `match`, `with`, `yield from`,
 `send`/`throw`/`close`, generator expressions, traceback frames, big-integer
 bitwise/shift/power/floor-div/mod, big-integer conversions and mixed
 bigint/float exactness. Phase 8 has a deterministic IR

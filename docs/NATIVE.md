@@ -329,6 +329,7 @@ The bootstrap native backend supports, on macOS/arm64:
 - basic generators (`yield`, `next`, `for` and single-pass exhaustion);
 - exception values, `raise`/`raise ... from` and uncaught reporting;
 - local absolute module imports;
+- the pinned `sys`, `math`, `os` and `builtins` standard-library subset;
 - big-integer add/subtract/multiply, comparisons and exact printing.
 
 Everything else is unsupported. In particular, the backend rejects descriptors

@@ -1,0 +1,130 @@
+# Standard Library
+
+Scute does not use the host Python installation. A program can import a local
+`.py` module or a module listed in the pinned standard-library subset below;
+everything else fails with an explicit diagnostic. This document is the source
+of truth for that subset and for the policy that grows it.
+
+The registry lives in `internal/stdlib/stdlib.go`. The compiler uses it to
+resolve imports and validate from-imports; the native emitter uses it to build
+module objects and lower calls.
+
+---
+
+## 1. Policy
+
+1. **Pinned to CPython 3.12.** Module behaviour, names and observable results
+   are measured against CPython 3.12. A newer or older language version is out
+   of scope until the 3.12 surface is measured.
+2. **Pure Python first.** A module that can be expressed in the supported
+   language subset should be vendored from CPython sources and compiled into
+   the artifact, not reimplemented in the emitter.
+3. **Native only for primitives.** `sys`, `math` and `os` expose host/platform
+   facts and numeric primitives that cannot be written in pure Python without a
+   host runtime. They are native built-in modules with a deliberately small
+   surface.
+4. **No silent fallback.** A module outside the list is not found, even if the
+   machine running the compiler has it installed. Missing modules, missing
+   names and unsupported attributes are diagnostics.
+5. **Every available module is tested.** A module appears here only when a
+   native test or differential fixture covers its documented surface.
+6. **Growth is deliberate.** Adding a module or an attribute updates this file,
+   `docs/LANGUAGE_SUPPORT.md` and the tests in the same change.
+
+The first pure-Python batches are P7.31 (`collections`, `itertools`,
+`functools`) and P7.32 (`json`, `re`, `pathlib`, `dataclasses`). They depend on
+exceptions and the object model being complete enough to run the vendored
+sources.
+
+---
+
+## 2. `sys`
+
+| Name | Value / behaviour |
+|------|-------------------|
+| `__name__` | `"sys"` |
+| `version` | `"3.12.0 (Scute native)"` |
+| `version_info` | `(3, 12, 0, "final", 0)` |
+| `platform` | `"darwin"`, `"linux"` or `"win32"` for the build host |
+| `maxsize` | `9223372036854775807` as a boxed big integer |
+| `byteorder` | `"little"` |
+| `float_repr_style` | `"short"` |
+
+Not available: `argv`, `path`, `modules`, `exit`, `stdin`/`stdout`/`stderr`,
+`getrecursionlimit`/`setrecursionlimit`, `_getframe`, tracing and profiling.
+`sys.path` and `sys.modules` objects remain P7.29/P7.30 follow-ups; imports are
+resolved statically.
+
+## 3. `math`
+
+Constants: `pi`, `e`, `tau`, `inf`, `nan`.
+
+| Function | Result |
+|----------|--------|
+| `sqrt(x)` | Float square root |
+| `fabs(x)` | Float absolute value |
+| `floor(x)` | Integer floor of a finite float |
+| `ceil(x)` | Integer ceiling of a finite float |
+| `trunc(x)` | Integer truncation toward zero |
+| `isnan(x)` | `True` for NaN |
+| `isinf(x)` | `True` for positive or negative infinity |
+| `copysign(x, y)` | Magnitude of `x` with the sign of `y` |
+
+Arguments accept `int`, `bool` and `float`; other types raise
+`TypeError: must be real number`. `floor`, `ceil` and `trunc` raise
+`OverflowError` when the result is non-finite or outside the tagged integer
+range. The functions are ordinary first-class function values: they can be
+aliased, stored, passed and imported with `from math import sqrt`.
+
+Not available: trigonometric, logarithmic and exponential functions, `pow`,
+`fmod`, `gcd`, `factorial`, `hypot`, `dist`, `prod` and the rest of CPython's
+`math`. The native runtime does not link libm, so only operations that lower to
+LLVM intrinsics or integer code are in the subset.
+
+## 4. `os`
+
+| Name | Value |
+|------|-------|
+| `__name__` | `"os"` |
+| `name` | `"posix"` or `"nt"` |
+| `sep` | `"/"` or `"\\"` |
+| `linesep` | `"\n"` or `"\r\n"` |
+| `pathsep` | `":"` or `";"` |
+| `curdir` | `"."` |
+| `pardir` | `".."` |
+
+Not available: `os.path`, `getcwd`, `environ`, file and directory operations,
+process control and `os.name`-specific APIs. `os.path` is a submodule and
+therefore waits for P7.29 packages/submodule imports and the pure-Python batch.
+
+## 5. `builtins`
+
+`import builtins` returns a module object. Its documented surface is
+`__name__`, `__doc__` and direct calls such as `builtins.len(values)` and
+`builtins.print(...)`. The functions are lowered exactly like the corresponding
+global builtin.
+
+`from builtins import len` is not supported yet: builtin functions are not
+first-class values (P7.11 introspection). Use `import builtins` and call
+`builtins.len(...)` directly.
+
+## 6. Import interaction
+
+- Local absolute modules (`import helper`, `from helper import name`) and the
+  built-in modules above share one resolver. The entry directory and
+  `Options.SearchPaths` are searched for local `.py` files; built-in modules
+  take precedence only when no local file has that name.
+- `from math import *` and other star imports from built-in modules are
+  rejected explicitly. Star imports from local modules remain supported.
+- Packages, relative imports and submodules are P7.29.
+- A module outside the subset is an `IMP001` diagnostic naming the search path
+  and the documented subset; it never falls back to the host interpreter.
+
+## 7. Testing
+
+- Differential fixture: `tests/fixtures/semantics/native_stdlib.py` compares
+  the documented `sys`/`math`/`os`/`builtins` surface with CPython on stdout.
+- Native tests: `internal/native/stdlib_runtime_test.go` covers real results,
+  first-class math functions, wrong arity/type errors, missing modules, missing
+  imports, star-import rejection and unknown attributes.
+- The fixture is part of the per-area conformance report in P7.33.

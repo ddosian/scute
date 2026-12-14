@@ -9,9 +9,9 @@ Status: stages 0 and 1, P7.02 (cells and closures), P7.03 (indirect call
 binding), P7.04a (function decorators and class-decorator application), P7.05
 (type and instance core), P7.06 (bound methods), P7.12 (exception values and
 explicit raise), P7.20 (basic generators) and P7.28 (local absolute imports)
-are implemented. P7.25 (big-integer core arithmetic) is also implemented.
-P7.04b, P7.07–P7.11, P7.13–P7.19, P7.21–P7.24, P7.26–P7.27 and P7.29–P7.34 are
-not.
+are implemented. P7.25 (big-integer core arithmetic) and P7.30 (standard-library
+strategy and core modules) are also implemented. P7.04b, P7.07–P7.11,
+P7.13–P7.19, P7.21–P7.24, P7.26–P7.27, P7.29 and P7.31–P7.34 are not.
 
 The assignable package IDs live in `ROADMAP.md` Phase 7. Mapping:
 
@@ -238,9 +238,14 @@ Acceptance: `context_managers.py`, the `match` fixtures, decorator fixtures.
 Current status (P7.28, done): local absolute modules resolve statically from the
 entry directory plus `Options.SearchPaths`, compile into the artifact, execute
 once and cache, and support `import m`, `from m import x` and star imports.
-Missing modules and cycles are explicit diagnostics. Packages, relative imports
-(P7.29), `sys.path`/`sys.modules` objects and the standard library (P7.30)
-remain open.
+Missing modules and cycles are explicit diagnostics.
+
+Current status (P7.30, done): [STDLIB.md](STDLIB.md) pins the subset and policy.
+`sys`, `math`, `os` and an importable `builtins` are native built-in modules;
+`math` functions are first-class values; unavailable modules, names, attributes
+and built-in star imports are explicit diagnostics. The pure-Python batches
+remain P7.31/P7.32. Packages, relative imports and `sys.path`/`sys.modules`
+objects remain P7.29.
 
 Acceptance: multi-module programs, package imports and the documented subset.
 
