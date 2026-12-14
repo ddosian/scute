@@ -27,11 +27,17 @@ and testable.
 | 9 | Production readiness | **Complete** (six-target CI and release verification, support-claim audit, 50-program corpus, release readiness) |
 | 10 | Cross-compilation | **Complete** (target selection, cross-link support, six-host CI matrix and release matrix) |
 | 11 | Imports and ecosystem compatibility | **Not started** (full stdlib, installed pure-Python packages, native extensions and pygame) |
+| 12 | Runtime foundations: memory and containers | **Not started** (reclaiming memory management, hash-based containers, finalization and identity) |
+| 13 | Concurrency and async runtime | **Not started** (threading/GIL model, scheduler, timers and I/O readiness) |
+| 14 | Language completeness, performance and 1.0 readiness | **Not started** (remaining 3.12 gaps, introspection objects, optimisation/tooling, release readiness) |
 
 **Current milestone:** Phases 0–10 are complete; Phase 11 — Imports and
-Ecosystem Compatibility is the next milestone and is not started. The frontend
-and verified IR exist, the native backend emits textual LLVM IR linked with
-per-target hand-written assembly runtimes, the Phase 7 compatibility surface is
+Ecosystem Compatibility is the next milestone and is not started. Phases 12–14
+are planned follow-ons after Phase 11: runtime memory and containers, then
+concurrency and async, then language completeness, performance and 1.0
+readiness. The frontend and verified IR exist, the native backend emits textual
+LLVM IR linked with per-target hand-written assembly runtimes, the Phase 7
+compatibility surface is
 closed by the 77-fixture conformance suite, and the Phase 9 production-readiness
 gate is closed by the 50-program corpus, automated support-claim audit,
 reproducible six-target release workflow and six-host CI matrix. No tagged
@@ -1752,6 +1758,390 @@ the pygame subset.
   executables that only use the Scute runtime. Targets that link or load
   external native libraries such as SDL2 will need target library/runtime
   provisioning and documented validation per platform.
+
+---
+
+## Phase 12 — Runtime Foundations: Memory and Containers
+
+**Status:** Not started
+
+**Objectives:** give compiled programs bounded, predictable memory use and
+scalable built-in containers. Phase 11 makes real packages and long-running
+programs runnable; without reclamation and hash-based containers those programs
+still exhaust memory or slow down linearly. Preserve the libc-free, standalone,
+cross-target runtime contract.
+
+**Trigger:** the runtime's bump allocator never frees memory (ADR-0010) and
+`dict`/`set` lookup scans entries linearly, so long-running programs grow for
+the life of the process and large containers become O(n) per lookup.
+
+### Work packages
+
+Every package must add tests, update `docs/COMPATIBILITY.md`,
+`docs/LANGUAGE_SUPPORT.md` and `docs/NATIVE.md` where the runtime contract
+changes, and list divergences. Changes to the value model, heap layout, root
+discovery or finalizer ordering require an ADR before implementation.
+
+- [ ] **P12.01 — Memory-management ADR and heap contract**
+      Owner: Architect + Runtime.
+      Deliverable: an ADR superseding or amending ADR-0010's "nothing is
+      reclaimed" rule. Decide the collection strategy (tracing collector,
+      reference counting with cycle collection, or region/ownership hybrid),
+      root discovery from emitted IR (shadow stack, stack maps, explicit
+      roots), moving versus non-moving objects and handle stability, allocation
+      triggers and memory limits, finalizer/weak-reference semantics, and
+      interaction with the Phase 11 native-extension ownership/GIL rules.
+      Document deliberate divergences from CPython (`__del__` timing, `gc`
+      module scope, `id()` values).
+
+- [ ] **P12.02 — Reclaiming allocator behind `scute_alloc`**
+      Owner: Runtime.
+      Deliverable: replace the never-freeing bump allocator with size-class or
+      free-list allocation and large-block release/unmap for every target's
+      assembly runtime (`mmap`/`munmap`, `VirtualAlloc`/`VirtualFree`), keeping
+      eight-byte alignment and tagged-pointer invariants. Failed allocations
+      remain explicit `MemoryError`; add memory accounting and a documented
+      soft limit. Unit tests for reuse, fragmentation bounds, alignment,
+      overflow and exhaustion; cross-target assembly tests.
+
+- [ ] **P12.03 — Collector and root tracking**
+      Owner: Codegen + Runtime.
+      Deliverable: emit or record roots for locals, temporaries, cells and
+      closures, globals/modules, class dictionaries, generators/coroutines,
+      exception values and frames, and container elements; define safe points
+      and unsafe-section rules; reclaim unreachable cycles. Tests cover
+      collection during function calls, generators suspended mid-iteration,
+      exceptions with `finally`, closures, class/MRO graphs, deeply nested
+      containers and dictionary mutation. Document pause and incremental
+      behaviour.
+
+- [ ] **P12.04 — Finalization, weak references and identity**
+      Owner: Runtime + Codegen.
+      Deliverable: implement the chosen finalizer policy and `__del__` dispatch
+      without resurrection or use-after-free hazards; add `weakref` support if
+      within the Phase 11 standard-library scope; define interning policy for
+      `None`, `True`, `False`, small integers and strings, and make `is`/`id()`
+      behaviour match the documented contract. Differential fixtures and
+      divergence notes for finalizer timing, cycles and uncollectable objects.
+
+- [ ] **P12.05 — Hash-based `dict` and `set`**
+      Owner: Runtime.
+      Deliverable: insertion-ordered hash tables for `dict` and `set` with
+      `hash()`/`__hash__`, equality collisions, deletion tombstones and
+      resizing; preserve CPython semantics for unhashable keys, mutation during
+      iteration (`RuntimeError`), key collapse of `1`/`1.0`/`True` and equality
+      under collision. Replace linear scans across all runtime helpers and
+      inline caches. Decide and document set iteration order behaviour
+      (CPython hash order versus the current insertion-order divergence), with
+      deterministic tests and a fixed hash seed where needed. Performance
+      benchmarks on large maps and sets.
+
+- [ ] **P12.06 — Long-running stress tests, benchmarks and documentation**
+      Owner: Testing + Runtime.
+      Deliverable: a GC/allocation stress corpus and native runtime tests that
+      assert bounded live memory on long loops (temporary containers, cycles,
+      generators, exceptions, closures, large dict churn), plus regeneration of
+      `docs/PERFORMANCE.md` and baseline snapshots. Update
+      `docs/COMPATIBILITY.md` rows for reclamation, dict/set lookup, interning
+      and finalizers, and refresh support-claim evidence.
+
+### Acceptance criteria
+
+- [ ] A long-running allocation loop that creates and drops temporary
+      containers, cycles and functions runs with memory proportional to live
+      objects rather than total allocations, with documented collector overhead
+      and a tested `MemoryError` path.
+- [ ] Collection is safe while generators, coroutines, exceptions, closures and
+      containers are live; tests cover re-entrant allocation during collection,
+      finalizers and weak references without crashes or stale pointers.
+- [ ] `dict` and `set` support hash-based lookup with CPython-compatible
+      equality and collision behaviour, insertion-order dict semantics,
+      documented set order, resizing and mutation-during-iteration errors; large
+      map/set benchmarks show the expected sub-linear behaviour.
+- [ ] Identity, interning and finalizer semantics are documented in
+      `COMPATIBILITY.md` and covered by differential fixtures; no claim exceeds
+      tested behaviour.
+- [ ] All six host targets build and pass the new runtime tests, and
+      cross-target compilation remains SDK-free.
+
+### Dependencies
+
+Phase 11 (standard library, file/timing primitives, native-extension
+ownership/GIL ADR and installed packages) and Phases 6–10 (native runtime and
+cross-compilation). P12.01 precedes implementation; P12.03 depends on P12.01
+and P12.02; P12.05 can proceed in parallel once P12.01 leaves container headers
+compatible.
+
+### Testing requirements
+
+Unit and runtime tests per package, assembly allocator tests on all targets,
+differential conformance fixtures for dict/set/hash/identity/finalization,
+long-running stress and memory-bound benchmarks, fuzzing of container mutation
+sequences, and full six-host CI.
+
+### Notes
+
+This phase changes an internal runtime contract, not the CLI. The assembly
+runtime stays libc-free; collector metadata and root maps are generated
+deterministically. A moving collector is only acceptable if all generated code
+and native-extension handles are updated coherently; a non-moving design keeps
+existing tagged pointers stable.
+
+---
+
+## Phase 13 — Concurrency and Async Runtime
+
+**Status:** Not started
+
+**Objectives:** make concurrency real: threads with a documented memory model,
+synchronization primitives, and an event loop that actually suspends coroutines
+on timers and I/O readiness. Today `await` completes synchronously under a
+driver, async is single-shot, and there is no GIL, thread model, scheduler or
+event loop.
+
+**Trigger:** Phase 11's stdlib and pygame tracks need an event loop, and real
+programs need threads and asynchronous timers/I/O; the current synchronous
+async driver cannot provide either.
+
+### Work packages
+
+- [ ] **P13.01 — Concurrency-model ADR**
+      Owner: Architect + Runtime.
+      Deliverable: decide the threading model (GIL versus no GIL, memory model
+      and atomicity guarantees), thread-local runtime state (pending
+      exceptions, frames, GC roots, current thread), interaction with Phase 12's
+      collector and Phase 11's native-extension/GIL boundary, platform
+      primitives (pthreads, Win32 threads, atomics, futex-style waits), signal
+      handling rules, and deliberately unsupported concurrency features.
+      Document CPython divergences (scheduling, GIL visibility, daemon threads).
+
+- [ ] **P13.02 — Thread primitives and runtime state**
+      Owner: Runtime.
+      Deliverable: per-target assembly implementations of thread creation/join,
+      mutex, condition variable, semaphore/event and thread-local storage;
+      allocate and collect per-thread roots and exception state; define shutdown
+      behaviour for non-daemon and daemon threads. Tests cover start/join,
+      contention, error propagation, thread exit during exceptions and
+      collection from multiple threads.
+
+- [ ] **P13.03 — `_thread` and `threading` subset**
+      Owner: Runtime + Codegen.
+      Deliverable: expose the thread primitive module and a documented
+      pure-Python/native `threading` subset (`Thread`, `Lock`, `RLock`, `Event`,
+      `Condition`, `Semaphore`, `current_thread` and `enumerate` as scoped) with
+      CPython-compatible lifecycle and exception reporting. Add conformance
+      fixtures using synchronization rather than timing, unsupported-API
+      diagnostics and corpus programs; keep tests deterministic with
+      barriers/events instead of sleeps.
+
+- [ ] **P13.04 — Event-loop scheduler and task model**
+      Owner: Runtime + Codegen.
+      Deliverable: real suspension/resumption for coroutines and async
+      generators: a scheduler that drives tasks, timers and callbacks, a
+      future/task protocol with result, exception and cancellation, and an
+      `asyncio` subset (`run`, `sleep`, `gather`, `wait_for`, `create_task`,
+      task cancellation and async generators where scoped). The current
+      synchronous driver remains selectable or documented. Await points suspend
+      until the loop schedules them; no fabricated scheduler.
+
+- [ ] **P13.05 — Timers and I/O readiness bridge**
+      Owner: Runtime + Testing.
+      Deliverable: per-target selector readiness primitives (kqueue, epoll,
+      IOCP or equivalent) and a monotonic clock/timer queue wired to the
+      Phase 11 `time`/file/socket surface as scoped; wake and close semantics on
+      loop shutdown; integration tests with pipes, files or loopback sockets on
+      every target where available, and explicit diagnostics where a target
+      cannot provide a facility. Document pygame event-loop/timing integration
+      boundaries if relevant.
+
+- [ ] **P13.06 — Concurrency safety, stress and documentation**
+      Owner: Testing + Documentation.
+      Deliverable: stress tests for concurrent GC/roots, exception unwinding,
+      generator/coroutine suspension across threads, future cancellation and
+      loop shutdown; race/leak checks where tooling exists; performance
+      measurements in `docs/PERFORMANCE.md`; updates to
+      `docs/COMPATIBILITY.md`, `docs/LANGUAGE_SUPPORT.md`, `docs/STDLIB.md`,
+      `README.md` and ADR references. Unsupported concurrency constructs fail
+      explicitly.
+
+### Acceptance criteria
+
+- [ ] Threads execute concurrently with documented memory-model and atomicity
+      guarantees; the `_thread`/`threading` subset lifecycle, locking, exception
+      reporting and daemon semantics are tested and match CPython for the
+      supported subset.
+- [ ] An event loop suspends tasks on real timers and I/O readiness, resumes
+      them, propagates exceptions and supports cancellation; tests demonstrate
+      interleaving rather than synchronous completion.
+- [ ] Multiple threads collect safely with the Phase 12 collector and do not
+      corrupt roots, frames, exceptions or containers; stress tests pass on all
+      supported targets.
+- [ ] Unsupported concurrency and async constructs produce explicit
+      diagnostics, and all supported claims carry reproducible tests and
+      evidence.
+- [ ] Platform thread/timer/selector primitives follow the runtime boundary
+      with no libc dependency and preserve cross-target builds.
+
+### Dependencies
+
+Phase 12 (reclaiming memory, root discovery and finalization) and Phase 11
+(file/timing primitives, extension ABI/GIL assumptions and standard-library
+scope). Phase 7 coroutine/generator machinery provides the suspension substrate.
+P13.01 precedes implementation; P13.05 depends on P13.04's scheduler.
+
+### Testing requirements
+
+Deterministic synchronization tests (barriers/events, no sleeps), differential
+fixtures for the threading/asyncio subsets, stress tests with the collector,
+memory and leak checks, per-target platform-primitive tests, six-host CI and
+cross-compilation checks.
+
+### Notes
+
+A GIL is an implementation choice, not a compatibility promise; the ADR must
+state observable guarantees. Async and threading tests must not depend on
+wall-clock timing beyond bounded generous timeouts, and must not depend on map
+iteration order or `PYTHONHASHSEED`.
+
+---
+
+## Phase 14 — Language Completeness, Performance and 1.0 Readiness
+
+**Status:** Not started
+
+**Objectives:** close the remaining documented Python 3.12 semantic gaps,
+improve compiler and runtime performance, and complete tooling and release
+readiness so a 1.0 compatibility claim is measured rather than aspirational.
+
+**Trigger:** after Phases 11–13, the remaining obstacles to a credible 1.0 are
+the documented language/standard-library gaps, missing introspection objects,
+optimiser/backend headroom and the yet-unpublished first tagged release.
+
+### Work packages
+
+- [ ] **P14.01 — Surface-language tail**
+      Owner: Codegen + Runtime + Language Researcher.
+      Deliverable: implement and differentially test the remaining core
+      formatting and conversion gaps: `%` string formatting, the full
+      f-string/`format()` spec grammar (alignment, width, fill, grouping, signs,
+      precision, `%`, dates and conversion with spec) within documented
+      exactness limits, the complete `float(str)` grammar, `int(s, base)`,
+      `hex`/`oct`/`bin`, unary operator dunders, subnormal floor/mod and
+      remaining float-power/repr ulp edges. Each feature adds a
+      `LANGUAGE_SUPPORT.md` row and CPython fixtures, and removes its
+      `COMPATIBILITY.md` divergence or keeps it explicit.
+
+- [ ] **P14.02 — Frame, code and traceback objects**
+      Owner: Runtime + Codegen.
+      Deliverable: expose Python traceback/frame/code objects for supported
+      operations (`__traceback__`, `tb_frame`/`tb_lineno`/`tb_next`, frame
+      `f_code`/`f_globals`/`f_locals`/`f_back` as scoped, and
+      generator/coroutine frame linkage), source-line echo and column markers in
+      uncaught reports, and nested uncaught exception-group trees. Objects
+      participate in the Phase 12 collector and keep chaining, causes and notes
+      in CPython shape. Tests cover raise/re-raise, `with`/`__exit__` receiving
+      the traceback, generators and async frames.
+
+- [ ] **P14.03 — Remaining protocol and async semantics**
+      Owner: Codegen + Runtime.
+      Deliverable: custom `__await__`, async-generator expressions, `async
+      with` inside async generators, `asend` values, and async-generator
+      exception/finally-on-`aclose` semantics, plus the documented
+      descriptor/introspection gaps the audit finds (callable proxy instances
+      needing `object.__getattribute__`, bound-method/generator/module `type()`,
+      class `__dict__` assignment, tuple/string item deletion, metaclass
+      `__call__`/`__getattribute__`, class-header `**kwargs`,
+      `__str__`/`__repr__`/`__slots__` overrides on exception subclasses, and
+      built-in method values escaping a call). Each gap is either closed with
+      tests or explicitly left unsupported with a diagnostic.
+
+- [ ] **P14.04 — Semantics audit of documented gaps**
+      Owner: Language Researcher + Testing.
+      Deliverable: systematically audit every open gap in
+      `LANGUAGE_SUPPORT.md`, `COMPATIBILITY.md`, `STDLIB.md` and `README.md`;
+      classify each as closed, explicitly unsupported with a diagnostic, or a
+      deliberate divergence; ensure the support-claim audit covers new rows;
+      add corpus and differential fixtures for newly closed gaps.
+
+- [ ] **P14.05 — Optimizer and backend performance**
+      Owner: IR + Codegen.
+      Deliverable: reduce compile overhead (skip redundant `ir.Verify` after
+      no-change passes while retaining verification guarantees), extend loop
+      rotation to multi-block conditions and shared exits, broaden selective
+      inlining with synthetic frames for raising callees and
+      closure/default/vararg cases as measured, and refine inline-cache
+      granularity and invalidation (descriptor/property/slot/hook caching where
+      profitable). Use `docs/PERFORMANCE_TRACKING.md` baselines, record
+      before/after measurements and keep optimized/unoptimized equivalence tests
+      green. Consider a specializing/JIT tier only if measurements justify an
+      ADR.
+
+- [ ] **P14.06 — Incremental and parallel compilation, tooling foundations**
+      Owner: Compiler + CLI.
+      Deliverable: a module-level compilation cache keyed by source hash,
+      compiler version and options (no host paths in keys), deterministic
+      parallel module compilation where the dependency graph allows, and a
+      documented compiler API/embedding seam for tools (LSP/REPL prerequisites).
+      Incremental builds must preserve identical behavior and semantics and be
+      tested for invalidation on source, import and option changes; no new
+      external dependency without justification.
+
+- [ ] **P14.07 — 1.0 readiness and release**
+      Owner: Documentation + Architect + Testing.
+      Deliverable: refresh conformance, corpus, benchmark and support-claim
+      evidence; expand the real-world corpus with programs using memory,
+      concurrency and new standard-library additions; revisit `docs/STABILITY.md`
+      and ADR-0013 and external API stability; sign release artifacts or
+      document the verification path; produce the first tagged pre-1.0/1.0
+      release with reproducible six-target checksums; update `CHANGELOG.md`,
+      `README.md` and `ROADMAP.md`. Record the tagging/version decision in
+      release notes; no compatibility percentage without a reproducible report.
+
+### Acceptance criteria
+
+- [ ] Every Python 3.12 core-language item listed as a gap in
+      `LANGUAGE_SUPPORT.md` is either implemented with differential tests or
+      explicitly unsupported with a clear diagnostic and documented divergence;
+      the support-claim audit passes on the updated tables.
+- [ ] `%` formatting, full format specs and conversions are tested against
+      CPython 3.12 for the supported scope, including error cases and exactness
+      limits.
+- [ ] Traceback/frame/code objects, chained exceptions, exception groups,
+      generators and async frames are observable or explicitly limited as
+      documented, without leaking or corrupting the Phase 12 heap.
+- [ ] Recorded benchmarks show no regression against the Phase 12/13 baselines
+      and measurable improvements for the targeted optimizer/backend paths;
+      compile-time and runtime numbers are reproducible via
+      `docs/PERFORMANCE.md` and `docs/PERFORMANCE_TRACKING.md`.
+- [ ] Incremental and parallel compilation is deterministic and invalidates
+      correctly on source, import and option changes.
+- [ ] A tagged release builds reproducibly for all six targets, smoke-tests
+      each artifact on its matching runner, carries measured
+      conformance/corpus/support-audit evidence, and states remaining
+      limitations honestly.
+
+### Dependencies
+
+Phase 12 (memory/reclamation and container semantics) and Phase 13 (real async
+scheduler and threading) for P14.02/P14.03; Phase 11 for the standard-library
+surface. P14.01 and P14.04 can start after Phase 11; P14.05 can start after
+Phase 12; P14.06 is independent of the scheduler but needs stable module
+semantics; P14.07 is last.
+
+### Testing requirements
+
+Unit and runtime tests per feature, CPython differential fixtures for every
+closed gap, corpus expansion with the new capabilities, optimizer
+equivalence/fuzz suites, benchmark snapshots with reproducible comparisons,
+support-claim audit, six-host CI and reproducible release-build/smoke
+verification.
+
+### Notes
+
+Phase 14 does not automatically mean Python is fully compatible or that a 1.0
+tag must land: each claim is measured by the suites. Any performance tier or
+public embedding API requires its own ADR. Changes for Python 3.13/3.14
+semantics remain out of scope until this phase's 3.12 claims are measured.
 
 ---
 
