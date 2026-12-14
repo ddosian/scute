@@ -626,16 +626,21 @@ returned and called indirectly, which makes simple decorators work. Closures,
 heap cells and `nonlocal` are implemented (P7.02), including late-bound lambdas
 and nested closures. Indirect calls now use generated per-function binders and
 support keywords, keyword-only parameters, `*args` and `**kwargs` (P7.03). Function
-decorators are covered end to end (P7.04a), and classes now provide a type and
+decorators are covered end to end (P7.04a), and classes provide a type and
 instance core with namespaces, `__init__`, attribute access and `type()`
-(P7.05). Container methods and ordering, dict union and slice assignment are now
-covered; bound methods, descriptors, inheritance, non-empty f-string format
-specs and `%` formatting, exceptions, generators, imports and the remaining
-tasks are still open. Sets iterate in insertion order rather than CPython hash
-order (`docs/COMPATIBILITY.md`).
+(P7.05), plus first-class bound methods (P7.06). Basic generators are lazy and
+single-pass (P7.20), exception values and `raise`/`raise ... from` report
+uncaught failures (P7.12), and local absolute module imports run once and cache
+(P7.28). Container methods and ordering, dict union and slice assignment are now
+covered; descriptors, inheritance, non-empty f-string format specs and `%`
+formatting, `try`/`except`/`finally`, `yield from`/`send`/`throw`/`close`,
+generator expressions, packages, the standard library and the remaining tasks
+are still open. Sets iterate in insertion order rather than CPython hash order
+(`docs/COMPATIBILITY.md`).
 
-The remaining work is split into assignable packages **P7.04b and P7.06–P7.34**
-below; the design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
+The remaining work is split into assignable packages **P7.04b, P7.07–P7.11,
+P7.13–P7.19, P7.21–P7.27 and P7.29–P7.34** below; P7.25 is in progress. The
+design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 ### Work packages
 
@@ -727,13 +732,18 @@ below; the design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       Inheritance, metaclasses, bound methods, descriptors and class/instance
       `repr` stay explicit unsupported errors (P7.06–P7.09).
 
-- [ ] **P7.06 — Methods and bound methods**
+- [x] **P7.06 — Methods and bound methods**
       Owner: Codegen.
       Area: `internal/native` attribute/call emission.
       Depends: P7.05.
       Deliverable: functions as descriptors; `self` binding; bound methods as
       values; calls through instances and classes; inherited method lookup.
       Done when: method fixtures (direct, inherited, through aliases) pass.
+      Evidence: `bound_method_ir.go`, `method_runtime_test.go`,
+      `native_methods.py`. Bound methods are first-class, keep closures and the
+      full argument binder, and class-defined names that collide with built-in
+      method names dispatch by receiver type. Inherited lookup is exercised by
+      P7.08 because classes have no bases before inheritance lands.
 
 - [ ] **P7.07 — Attribute protocol and descriptors**
       Owner: Codegen.
@@ -782,7 +792,7 @@ below; the design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 #### Exceptions and cleanup
 
-- [ ] **P7.12 — Exception values and explicit raise**
+- [x] **P7.12 — Exception values and explicit raise**
       Owner: Runtime + Codegen.
       Area: new `internal/native/exception_ir.go`, runtime headers.
       Depends: P7.05 (custom exception classes).
@@ -790,6 +800,12 @@ below; the design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       `args`, `raise`, `raise ... from ...`, uncaught reporting hook.
       Done when: raising built-in and user-defined exceptions produces the
       expected type, message and exit status.
+      Evidence: `exception_ir.go`, `exception_runtime_test.go`, all six assembly
+      runtimes. Built-in exception values, `raise`, bare `raise E`, `raise ...
+      from ...`, `args`, `str`/`repr` and the uncaught report are implemented.
+      User-defined exception classes need P7.08 inheritance and stay an
+      explicit error. No differential fixture exists because the harness
+      requires clean stderr and exit 0 while uncaught exceptions exit 1.
 
 - [ ] **P7.13 — Cooperative error channel**
       Owner: Runtime + Codegen. **ADR required.**
@@ -853,13 +869,19 @@ below; the design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 #### Generators and async
 
-- [ ] **P7.20 — Generator state machine (`yield`)**
+- [x] **P7.20 — Generator state machine (`yield`)**
       Owner: Codegen; IR review.
       Depends: P7.02.
       Deliverable: generator functions lowered to an explicit resume state
       machine; iterator protocol; `next`; suspension/resumption; final return.
       Done when: basic generator fixtures match CPython and generators are
       single-pass.
+      Evidence: `generator_ir.go`, `generator_runtime_test.go`,
+      `native_generators.py`. Generator functions are lazy, preserve slots,
+      parameters and closures across suspension, support multiple yields in
+      loops and conditionals, and are single-pass. `yield from`, `send`,
+      `throw`, `close` (P7.21) and generator expressions (P7.22) stay explicit
+      errors; the final return value is not preserved yet.
 
 - [ ] **P7.21 — `yield from`, `send`, `throw`, `close`**
       Owner: Codegen.
@@ -921,12 +943,19 @@ below; the design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 #### Modules and standard library
 
-- [ ] **P7.28 — Import machinery**
+- [x] **P7.28 — Import machinery**
       Owner: Codegen + Testing.
       Depends: P7.03.
       Deliverable: compile local modules into the artifact; `sys.path`,
       `sys.modules`, caching, missing-module errors, circular-import detection.
       Done when: multi-module fixtures match CPython.
+      Evidence: `internal/compiler/imports.go`, `lower_modules.go`,
+      `import_ir.go`, import tests and CLI integration. Static resolution
+      covers `import helper` and `from helper import name`; modules execute
+      once, transitive and star imports work, missing modules and cycles are
+      explicit diagnostics. `Options.SearchPaths` plus the entry directory act
+      as the search path; `sys.path`/`sys.modules` objects, packages,
+      relative imports and the standard library remain P7.29/P7.30.
 
 - [ ] **P7.29 — Packages, relative imports and namespace packages**
       Owner: Codegen.
@@ -981,33 +1010,31 @@ below; the design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 ### Suggested parallel lanes
 
-P7.00–P7.05 are done, including the P7.04a function/class-decorator slice, so
-the current frontier is P7.06 (methods and bound methods), P7.12 (exception
-values), P7.20 (generators), P7.25 (big integers) and P7.28 (imports). Those
-five can start now in separate worktrees.
+P7.00–P7.06, P7.12, P7.20 and P7.28 are done, including the P7.04a
+function/class-decorator slice. The current frontier is P7.07 (attribute
+protocol), P7.10 (operator overloading), P7.13 (cooperative error channel,
+ADR-0012 accepted), P7.25 (big integers, in progress), P7.29 (packages) and
+P7.30 (standard-library strategy). Those can start now in separate worktrees.
 
 Sequential because they change the same value/call model:
 
-- P7.06 → P7.07 → P7.08 → P7.09 (P7.05 is done)
-- P7.12 → P7.13 → P7.14 → P7.15 → P7.16 → P7.17
-- P7.20 → P7.21 → P7.22 (P7.21 also needs P7.17)
+- P7.07 → P7.08 → P7.09 (P7.06 is done)
+- P7.13 → P7.14 → P7.15 → P7.16 → P7.17 (P7.12 is done)
+- P7.20 is done; P7.21 → P7.22 (P7.21 also needs P7.17)
 - P7.23 → P7.24 (P7.23 also needs P7.17)
 - P7.25 → P7.26 → P7.27
-- P7.28 → P7.29 / P7.30 → P7.31 / P7.32
+- P7.28 is done; P7.29 / P7.30 → P7.31 / P7.32
 
 Can run concurrently with those chains once their own dependencies are green:
 
-- **[parallel]** P7.04a is done; P7.04b descriptor-correct class decorators
-  follows P7.07.
-- **[parallel]** P7.20 generators with P7.06–P7.11 (P7.02 is done).
-- **[parallel]** P7.25 big integers with the object model.
-- **[parallel]** P7.28 imports with the object model (P7.03 is done).
-- **[parallel]** P7.10 operators with P7.08/P7.09 once P7.06 is green.
-- **[parallel]** P7.11 introspection with P7.08/P7.09 once P7.07 is green.
+- **[parallel]** P7.04b descriptor-correct class decorators follows P7.07.
+- **[parallel]** P7.10 operators now (P7.06 is done); it does not need
+  inheritance.
+- **[parallel]** P7.11 introspection once P7.07 is green.
 - **[parallel]** P7.18/P7.19 with P7.16 once P7.15 and P7.07 are green.
-- **[parallel]** P7.12 built-in exception values/raise can start now (P7.05 is
-  green); custom exception classes need the type core that P7.05 provides, and
-  the error channel (P7.13) is the serialisation point for P7.14–P7.17.
+- **[parallel]** P7.13 can start now: P7.12 landed and ADR-0012 fixes the
+  cooperative error-channel contract.
+- **[parallel]** P7.29/P7.30 can start now (P7.28 is done).
 - **[parallel]** P7.33 fixtures may be written ahead of a package, but the
   golden is merged only with the implementation.
 

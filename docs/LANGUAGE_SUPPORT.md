@@ -19,11 +19,15 @@ ordering, dict union, comprehensions, f-strings, string operations, conversion
 builtins, `len`, membership, multiple-argument `print`, arithmetic/comparisons,
 assignment, `if`/`while`, keyword/default argument binding, and positional
 functions with `return` and recursion. Class bodies, class and instance
-namespaces, `__init__`, attribute get/set/delete, one-argument `type()` and
-function/class decorator application work. Container storage uses a general
-allocator that maps fresh chunks on demand. Bound methods, descriptors,
-inheritance, exceptions, generators, imports, `match`, `with`, big integers and
-tracebacks are unsupported and produce explicit errors.
+namespaces, `__init__`, attribute get/set/delete, one-argument `type()`,
+function/class decorator application and first-class bound methods work.
+Exception values with `raise`, `raise ... from` and uncaught reporting work,
+basic generators (`yield`, `next`, `for`, single-pass exhaustion) work, and
+local absolute module imports execute once and cache. Container storage uses a
+general allocator that maps fresh chunks on demand. Descriptors, inheritance,
+`try`/`except`/`finally`, `yield from`/`send`/`throw`/`close`, generator
+expressions, packages, `match`, `with`, big integers, tracebacks and the
+standard library are unsupported and produce explicit errors.
 
 The target matrix is macOS/arm64, Linux/arm64, Linux/amd64, Windows/amd64 and
 Windows/arm64; only macOS/arm64 is currently validated. Linux and Windows
@@ -44,12 +48,13 @@ the 3.12 feature set is measured.
 ## Native backend status
 
 This is the current execution matrix. It describes the implemented bootstrap
-native backend, not the retired VM. Thirty-three differential fixtures pass
+native backend, not the retired VM. Thirty-six differential fixtures pass
 against CPython 3.12 on macOS/arm64 (`native_basics`, `native_floats`, and the
 `native_*` container, dict, set, string, method, f-string, conversion, builtin,
-call-argument, decorator, class, unpacking, slicing and ordering/union fixture
-set); the remaining fixtures are skipped because they use unsupported features.
-Linux and Windows runtimes are work in progress and are not tested claims.
+call-argument, decorator, class, generator, unpacking, slicing, scoping and
+ordering/union fixture set); the remaining fixtures are skipped because they use
+unsupported features. Linux and Windows runtimes are work in progress and are
+not tested claims.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
@@ -69,9 +74,12 @@ Linux and Windows runtimes are work in progress and are not tested claims.
 | `tuple` | Tested (limited) | Literals, repr, truthiness, indexing, slicing, `len`, `in`, `==`, lexicographic ordering; immutable; no methods |
 | `dict` | Tested (limited) | Literals, insertion-order repr, get/set/delete, `len`, truthiness, key membership, iteration over keys, equality, union (`\|`, `\|=`), size changes during iteration raise `RuntimeError`; `get`, `keys`, `values`, `items`, `pop`, `update`, `clear`, `copy` (views are lists); `\|=` rebinds rather than mutating, so aliases are unaffected (documented divergence); no ordering |
 | `set` | Tested (limited) | Literals, `set()`, `len`, truthiness, membership, equality, `\|`/`&`/`-`/`^`, iteration and repr, size changes during iteration raise `RuntimeError`; `add`, `discard`, `remove`, `clear`, `copy`; iteration/repr use insertion order (deliberate divergence); no ordering |
-| Methods | Tested (limited) | Built-in list/dict/set/str methods are bound at a direct `obj.method(...)` call; method values that escape a call are an explicit error. A user-defined method can be called through the class (`C.m(obj)`); instance access waits for P7.06 |
-| Classes and instances | Tested (limited) | Class bodies with namespace isolation and global/builtin fallback, class and instance attributes, `__init__` with full argument binding, attribute get/set/delete, one-argument `type()`, `__name__`/`__qualname__`; no inheritance, metaclasses, descriptors, bound methods, `__new__` or class/instance `repr` |
+| Methods | Tested (limited) | Built-in list/dict/set/str methods are bound at a direct `obj.method(...)` call; method values that escape a call are an explicit error. User-defined functions in a class dictionary bind to instances as first-class bound methods, including stored/passed/returned methods; class access returns the raw function. Built-in method names that a class also defines dispatch by receiver type |
+| Classes and instances | Tested (limited) | Class bodies with namespace isolation and global/builtin fallback, class and instance attributes, `__init__` with full argument binding, attribute get/set/delete, one-argument `type()`, `__name__`/`__qualname__`, bound methods; no inheritance, metaclasses, descriptors, `__new__` or class/instance/bound-method `repr` |
 | Decorators | Tested (limited) | Function decorators (single, stacked, parameterised, stateful, closure-returning) and class decorators that mutate or replace the class value; descriptor-correct class decorators wait for P7.07 |
+| Exceptions | Tested (limited) | Boxed exception values for the built-in `BaseException` hierarchy, `args`, `raise`, bare `raise E`, `raise ... from ...`, `str`/`repr`, and an uncaught report with exit status 1; no `try`/`except`/`finally`, traceback frames, implicit context or exception groups |
+| Generators | Tested (limited) | Lazy single-pass generators with `yield`, `next`, `for` iteration, multiple yields in loops/conditionals, and preserved locals/parameters/closures; no `yield from`, `send`/`throw`/`close`, generator expressions or `StopIteration.value` |
+| Imports | Tested (limited) | Local absolute modules compile into the artifact, execute once, cache, and support `import m`, `from m import x` and star imports; explicit missing-module/circular-import diagnostics. No packages, relative imports, `sys.path`/`sys.modules` objects or standard-library modules |
 | Unpacking | Tested | Exact and starred unpacking of list, tuple, `range` and `str`, nested targets and `for a, b in ...` |
 | `range` | Tested | 1–3 positional arguments, negative steps, `len`, membership, iteration, repr and slicing; slicing returns a `range` |
 | Comprehensions | Tested | List, dict and set comprehensions, filtered, multiple `for`/`if` clauses and nested forms |
@@ -83,14 +91,16 @@ Linux and Windows runtimes are work in progress and are not tested claims.
 | Arithmetic and comparisons | Tested (limited) | Integer and float arithmetic/comparisons; exact integer range is 61-bit; string concatenation/repetition; container equality and membership; set operators |
 | Unsupported constructs | Explicit error | `native: ... not supported yet`; no fallback |
 
-Unsupported in the native backend: user-defined bound methods and descriptors,
-inheritance, metaclasses, class/instance `repr` and `str`, exceptions and `try`,
-generators, built-in method values that escape a call, unsupported built-in
-methods and argument forms, tuple/string item deletion, non-empty f-string
-format specs, `%` string formatting, imports, `with`, `match`,
-descriptor-correct class decorators, async, star-expanded call arguments,
-indirect calls with complex signatures, arbitrary-precision integers, the
-standard library and threads.
+Unsupported in the native backend: descriptors, inheritance, metaclasses,
+class/instance/bound-method `repr` and `str`, `try`/`except`/`finally`,
+traceback frames, implicit exception context and exception groups, `yield from`,
+`send`/`throw`/`close`, generator expressions, `StopIteration.value`, packages
+and relative imports, standard-library modules, built-in method values that
+escape a call, unsupported built-in methods and argument forms, tuple/string
+item deletion, non-empty f-string format specs, `%` string formatting, `with`,
+`match`, descriptor-correct class decorators, async, star-expanded call
+arguments, indirect calls with complex signatures, arbitrary-precision integers
+and threads.
 Floats use a fixed runtime pool and containers use a general bump allocator that
 maps fresh chunks as needed; neither frees storage, and exhaustion is an explicit
 `MemoryError`.

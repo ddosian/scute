@@ -6,8 +6,11 @@ convention, so the order matters. This plan records the intended design and the
 acceptance evidence for each stage. It is a plan, not a claim of completion.
 
 Status: stages 0 and 1, P7.02 (cells and closures), P7.03 (indirect call
-binding), P7.04a (function decorators and class-decorator application) and
-P7.05 (type and instance core) are implemented; P7.04b and P7.06–P7.34 are not.
+binding), P7.04a (function decorators and class-decorator application), P7.05
+(type and instance core), P7.06 (bound methods), P7.12 (exception values and
+explicit raise), P7.20 (basic generators) and P7.28 (local absolute imports)
+are implemented. P7.04b, P7.07–P7.11, P7.13–P7.19, P7.21–P7.27 and P7.29–P7.34
+are not; P7.25 is in progress.
 
 The assignable package IDs live in `ROADMAP.md` Phase 7. Mapping:
 
@@ -105,12 +108,14 @@ Design:
 6. Operators dispatch through the type's dunder entries with reflected and
    in-place fallbacks; `__index__`, `__int__`, `__float__`, `__bool__`, `__len__`.
 
-Current status (P7.05, done): boxed type and instance kinds, class-body
-namespaces, `BUILD_CLASS`, `__init__`, attribute get/set/delete and the
-one-argument `type()` builtin are implemented. The class namespace carries
+Current status (P7.05 and P7.06, done): boxed type and instance kinds,
+class-body namespaces, `BUILD_CLASS`, `__init__`, attribute get/set/delete and
+the one-argument `type()` builtin are implemented. The class namespace carries
 `__name__`, `__qualname__` and `__module__`; a class body may capture enclosing
-cells. Inheritance, metaclasses, bound methods, descriptors and class/instance
-`repr` remain explicit unsupported errors for P7.06–P7.09.
+cells. Function-valued class attributes bind to instances as first-class bound
+methods; class access returns the raw function. Inheritance, metaclasses,
+descriptors and class/instance/bound-method `repr` remain explicit unsupported
+errors for P7.07–P7.09.
 
 Acceptance:
 
@@ -137,7 +142,15 @@ Options:
 3. **Setjmp/longjmp-style runtime unwinder.** Small but unsafe across LLVM SSA
    values unless everything is spilled; rejected.
 
-Recommended: option 2, staged.
+Recommended: option 2, staged. The decision is recorded as
+[ADR-0012](decisions/0012-cooperative-error-channel.md).
+
+Current status (P7.12, done): boxed exception values, the built-in
+`BaseException` hierarchy, `raise`, bare `raise E`, `raise ... from ...`,
+`args`, `str`/`repr` and uncaught reporting are implemented. The cooperative
+channel (P7.13), handlers (P7.14), `finally` (P7.15), tracebacks (P7.16) and
+groups (P7.17) are still open. User-defined exception classes need P7.08
+inheritance.
 
 Design:
 
@@ -182,6 +195,12 @@ state machine: it keeps the ABI under project control and works on every target
 without a coroutine runtime. `yield from` delegates through the iterator
 protocol; `throw`/`close` inject exceptions once Stage 4 exists.
 
+Current status (P7.20, done): basic generators use an emitter-level resume state
+machine with a heap frame, lazy start, preserved slots/parameters/closures,
+`next`, `for` iteration and single-pass exhaustion. `yield from`, `send`,
+`throw`, `close`, generator expressions and the final `StopIteration.value` are
+P7.21/P7.22.
+
 Acceptance: `iterators/generators.py`, `iterators/throw.py` pass; generator
 expressions are lazy and single-pass; `StopIteration.value` is preserved.
 
@@ -214,6 +233,13 @@ Acceptance: `context_managers.py`, the `match` fixtures, decorator fixtures.
   available; unsupported modules fail with `ModuleNotFoundError` or an explicit
   diagnostic.
 - `builtins` as an importable module; `sys`, `math`, `os` subsets.
+
+Current status (P7.28, done): local absolute modules resolve statically from the
+entry directory plus `Options.SearchPaths`, compile into the artifact, execute
+once and cache, and support `import m`, `from m import x` and star imports.
+Missing modules and cycles are explicit diagnostics. Packages, relative imports
+(P7.29), `sys.path`/`sys.modules` objects and the standard library (P7.30)
+remain open.
 
 Acceptance: multi-module programs, package imports and the documented subset.
 

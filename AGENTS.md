@@ -52,13 +52,15 @@ strings, lists, tuples, dicts, sets, `range`, slicing and unpacking,
 comprehensions, f-strings, string operations, core builtins and container
 methods, functions with keyword/default/varargs parameter binding, closures,
 decorators, a class/instance core, bound method values, basic generators
-(`yield`, `next`, `for` iteration and single-pass exhaustion), and explicit
-`raise` / `raise ... from` with uncaught reporting.
+(`yield`, `next`, `for` iteration and single-pass exhaustion), explicit
+`raise` / `raise ... from` with uncaught reporting, and local absolute module
+imports that execute once and cache.
 
 Not yet supported, and rejected with explicit errors: `try`/`except`/`finally`,
-descriptors and properties, inheritance and metaclasses, imports, `match`,
-`with`, `yield from`, `send`/`throw`/`close`, generator expressions, traceback
-frames and arbitrary-precision integers. Phase 8 has a deterministic IR
+descriptors and properties, inheritance and metaclasses, packages and relative
+imports, the standard library, `match`, `with`, `yield from`,
+`send`/`throw`/`close`, generator expressions, traceback frames and
+arbitrary-precision integers. Phase 8 has a deterministic IR
 optimiser pipeline (constant folding, dead-code elimination, control-flow
 simplification and equivalence tests) in progress, with broader coverage
 blocked by Phase 7. Phase 9 is production-readiness scaffolding only.
