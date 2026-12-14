@@ -83,7 +83,8 @@ product. Unsupported constructs are reported explicitly and never silently
 accepted.
 
 `ROADMAP.md` is the source of truth for what is done and what is next.
-`docs/PHASE7_REPORT.md` is the Phase 7 close-out evidence.
+`docs/PHASE7_REPORT.md` is the Phase 7 close-out evidence, and
+`docs/PERFORMANCE.md` records the Phase 8 optimiser measurements.
 `docs/LANGUAGE_SUPPORT.md` is the source of truth for per-feature compatibility.
 
 ---
@@ -226,9 +227,9 @@ Required layers:
 - **Differential/conformance tests** in `tests/conformance/` that compare Scute
   with CPython 3.12+ (stdout, stderr, exit status, and later observable
   semantics). Set `SCUTE_PYTHON` to choose the reference interpreter.
-- **Fuzz tests** for the lexer, the parser and semantic analysis: no panics, no
-  hangs, and progress guarantees.
-- **Benchmarks** for hot paths once they exist (`b.ReportAllocs()`).
+- **Fuzz tests** for the lexer, the parser, semantic analysis and the IR
+  optimiser: no panics, no hangs, progress guarantees and output invariants.
+- **Benchmarks** for compiler and runtime hot paths (`b.ReportAllocs()`).
 
 Rules:
 

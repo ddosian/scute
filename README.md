@@ -63,7 +63,9 @@ What exists today:
 | Python 3.12 parser and AST | Working, tested with golden trees, recovery tests, fuzzing, a CPython acceptance corpus and the CPython 3.12 standard library |
 | Semantic analysis: scopes, bindings, closures, validation, C3 checks | Working, tested with golden symbol tables, CPython differentials and the 3.12 standard library |
 | Typed CFG IR, lowering, deterministic dumper and verifier | Working, tested with golden IR, verifier negative tests and the 3.12 standard library |
-| Native code generation (textual LLVM IR + `clang`) | Working bootstrap subset; Phase 6 complete |
+| Native code generation (textual LLVM IR + `clang`) | Working; Phase 7 compatibility surface and Phase 8 optimiser integrated |
+| Deterministic IR optimiser | Working, tested: folding, analysis reuse, local/temporary elimination, selective inlining, loop rotation, CFG simplification/DCE, pass tracing and equivalence/fuzz tests |
+| Inline caches | Working, tested for attribute reads and dict subscripts with epoch invalidation under monkey patching |
 | Assembly runtime and native ABI | macOS/arm64, macOS/amd64 and Linux/arm64/amd64 executed; Windows shim-tested |
 | CLI (`check`, `build`, `compile`, `run`, `version`, `help`) | Working; `build`/`compile` produce native executables, `run` builds and executes, `check` needs no toolchain |
 | Native differential subset | all 77 fixtures match CPython 3.12; none are skipped |
@@ -92,21 +94,21 @@ Scute targets the **Python 3.12 language level** initially. Newer language
 versions are planned; deliberate differences from CPython are documented, never
 hidden.
 
-### Planned capabilities
+### Remaining capabilities
 
-The frontend and verified IR exist; native code generation is the active
-milestone. The following do not yet exist and are tracked in
-[ROADMAP.md](ROADMAP.md):
+Phase 9 (production readiness) is the active milestone. The following do not
+yet exist or are not yet complete and are tracked in [ROADMAP.md](ROADMAP.md):
 
-- Native parity with the retired bytecode VM, including exceptions, generators,
-  classes, closures, `with`, `match`, imports and the standard library.
 - A memory-management strategy for the assembly runtime and documented lifetime
   semantics.
-- Cross-platform runtimes and `clang` validation for the target matrix.
-- Differential execution conformance at scale against CPython, with published
-  pass counts for native executables.
-- An optimiser over the typed IR.
-- Standard-library coverage as a compiled subset.
+- A scheduler/event loop, custom `__await__`, and file I/O or standard-library
+  modules outside the documented subset.
+- Cross-platform validation across the full target matrix, including Windows PE
+  linking and execution.
+- A larger published conformance programme with CI reports linked from the
+  README.
+- Reproducible tagged releases, prebuilt binaries, verified checksums and
+  historical performance tracking.
 
 ---
 
@@ -255,7 +257,7 @@ internal/ast/         syntax tree
 internal/parser/      recursive-descent parser and AST builder
 internal/semantic/    symbol tables, scopes, bindings and validation
 internal/ir/          typed CFG IR, deterministic dump and verifier
-internal/optimizer/   IR passes                      (planned)
+internal/optimizer/   deterministic IR optimiser passes and tests
 internal/native/      textual LLVM IR emitter and clang link step
 internal/native/runtime/  per-target hand-written assembly runtimes (darwin_arm64.s)
 pkg/diagnostics/      structured diagnostics         (public)
