@@ -465,7 +465,7 @@ func (l *moduleLoader) resolve(name string) (moduleLocation, bool) {
 	roots := l.dirs
 	var loc moduleLocation
 	for index, part := range parts {
-		if part == "" {
+		if !validModulePart(part) {
 			return moduleLocation{}, false
 		}
 		wantPackage := index < len(parts)-1
@@ -480,6 +480,20 @@ func (l *moduleLoader) resolve(name string) (moduleLocation, bool) {
 		roots = []string{found.packageDir}
 	}
 	return loc, true
+}
+
+// validModulePart reports whether a dotted import component is a single local
+// path element. The parser only produces identifier components, but resolve is
+// also a reusable boundary: rejecting separators, volume names and traversal
+// here keeps every resolved path confined under the configured search root.
+func validModulePart(part string) bool {
+	if part == "" || part == "." || part == ".." {
+		return false
+	}
+	if strings.ContainsAny(part, "/\\") {
+		return false
+	}
+	return filepath.IsLocal(part)
 }
 
 // resolveComponent finds one dotted component under roots. A regular package

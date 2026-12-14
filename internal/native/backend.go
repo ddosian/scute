@@ -40,13 +40,20 @@ type Artifact struct {
 	TempDir string
 }
 
+// EmitLLVM lowers a verified program to textual LLVM IR without invoking
+// clang or touching the filesystem. It is the fast half of [Compile] used by
+// pipeline tests and fuzz targets.
+func EmitLLVM(program *ir.Program) (string, error) {
+	return emit(program)
+}
+
 // Compile lowers program to LLVM IR, links the C runtime and writes a native
 // executable.
 func Compile(ctx context.Context, program *ir.Program, opts Options) (Artifact, error) {
 	if err := ctx.Err(); err != nil {
 		return Artifact{}, err
 	}
-	text, err := emit(program)
+	text, err := EmitLLVM(program)
 	if err != nil {
 		return Artifact{}, err
 	}

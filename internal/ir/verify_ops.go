@@ -29,6 +29,9 @@ func verifyInstruction(fn *Function, program *Program, functions map[*Function]b
 	}
 	for _, value := range instr.Args {
 		if value == nil {
+			// Some instructions use a nil operand as an omitted placeholder
+			// (for example BUILD_SLICE bounds). Operations that require a real
+			// operand check for nil themselves before dereferencing.
 			continue
 		}
 		if _, ok := values[value]; !ok {
@@ -170,6 +173,9 @@ func verifyInstruction(fn *Function, program *Program, functions map[*Function]b
 		if err := requireSlot(LocalSlot); err != nil {
 			return err
 		}
+		if instr.Args[0] == nil {
+			return bad("value operand is nil")
+		}
 		if !instr.Args[0].Type.AssignableTo(instr.Slot.Type) {
 			return bad("value type %s is not assignable to %s", instr.Args[0].Type, instr.Slot.Type)
 		}
@@ -180,6 +186,9 @@ func verifyInstruction(fn *Function, program *Program, functions map[*Function]b
 		if err := requireSlot(CellSlot); err != nil {
 			return err
 		}
+		if instr.Args[0] == nil {
+			return bad("value operand is nil")
+		}
 		if !instr.Args[0].Type.AssignableTo(instr.Slot.Type) {
 			return bad("value type is not assignable to cell slot")
 		}
@@ -189,6 +198,9 @@ func verifyInstruction(fn *Function, program *Program, functions map[*Function]b
 		}
 		if err := requireSlot(FreeSlot); err != nil {
 			return err
+		}
+		if instr.Args[0] == nil {
+			return bad("value operand is nil")
 		}
 		if !instr.Args[0].Type.AssignableTo(instr.Slot.Type) {
 			return bad("value type is not assignable to free slot")
@@ -546,6 +558,9 @@ func verifyInstruction(fn *Function, program *Program, functions map[*Function]b
 		}
 		if len(instr.Blocks) != 2 {
 			return bad("branch needs two targets")
+		}
+		if instr.Args[0] == nil {
+			return bad("branch condition is nil")
 		}
 		if instr.Args[0].Type != DynType && instr.Args[0].Type != BoolType {
 			return bad("branch condition must be Dyn or Bool")
