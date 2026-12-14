@@ -48,9 +48,11 @@ comprehensions work under a synchronous driver; `%` formatting and unlisted
 standard-library modules are unsupported and produce explicit errors.
 
 The target matrix is macOS/arm64, macOS/amd64, Linux/arm64, Linux/amd64 and
-Windows/amd64/arm64. macOS/arm64, macOS/amd64 (Rosetta) and Linux arm64/amd64
-are executed targets; Windows runtimes are shim-tested and PE execution is
-pending CI. Only macOS/arm64 is validated as the primary target.
+Windows/amd64/arm64. macOS/arm64, macOS/amd64 (Rosetta), Linux arm64/amd64 and
+Windows/amd64 (PE, in CI) are executed targets; Windows/arm64 is shim-tested and
+its PE execution is not yet validated. Any of the six targets can be built from
+any supported host with `build`/`compile --target OS/ARCH` when clang and LLVM
+lld are available.
 
 The former bytecode VM, `.scbc` artifacts, IR reference executor, Go runtime and
 C prototype are not part of the design. The bytecode packages and Go runtime
@@ -71,14 +73,15 @@ backend, not the retired VM. All 77 differential fixtures pass against CPython
 3.12 on macOS/arm64 with no skips; the 20-program real-world corpus matches
 CPython exactly on 16 programs with 4 documented boundary failures and no
 defects. See [PHASE7_REPORT.md](PHASE7_REPORT.md) for the measured corpus and
-the current limitations. macOS/arm64, macOS/amd64 and Linux arm64/amd64 are
-executed; Windows PE execution is not yet validated.
+the current limitations. macOS/arm64, macOS/amd64, Linux arm64/amd64 and
+Windows/amd64 are executed; Windows/arm64 PE execution is not yet validated.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
 | macOS/arm64 target | Tested | `darwin_arm64.s`, `-lSystem` only for dyld |
 | macOS/amd64, Linux/arm64, Linux/amd64 | Tested | Executed in CI/containers; macOS/amd64 runs under Rosetta |
-| Windows/amd64, Windows/arm64 | In progress | Runtime files implemented and shim-tested; PE execution pending CI |
+| Windows/amd64, Windows/arm64 | In progress | Runtime files implemented and shim-tested; Windows amd64 PE linkage/execution is exercised by CI, Windows arm64 execution not yet validated |
+| Cross-compilation | Tested (macOS, Linux hosts) | `build`/`compile --target OS/ARCH` emits all six targets with clang + LLVM lld; header/architecture and native host execution tested; Windows-host confirmation runs in CI |
 | Module-level code | Tested | Generated as the native module entry |
 | `int` | Tested (limited) | 61-bit tagged fast path with promotion to boxed big integers; add/sub/mul, bitwise/`~`, shifts, power, floor-div/mod and comparisons are wired through the exact integer layer |
 | Big integers | Tested (limited) | Exact decimal/hex/octal/binary literals, sign+magnitude base-2^32 limbs, add/sub/mul, all comparisons, bitwise/`~`, shifts, positive/negative integer power, floor-div/mod with Python sign rules, promotion/demotion, canonical zero, truthiness, `abs`, `sum`/`min`/`max`/`sorted`, exact printing, `int(str)` base 10, `int(bigint)`, correctly rounded `float(bigint)`, range-argument checks, list elements and dict/set keys. `int(s, base)`, `hex`/`oct`/`bin`, format specs and some one-ulp float-power/repr edges remain open |
@@ -377,12 +380,12 @@ not current claims. The native matrix above is authoritative for execution.
 | Feature | Status | Notes |
 |---------|--------|-------|
 | `scute check` | Tested (CLI) | Source, encoding, lexical, parse and semantic diagnostics; no toolchain |
-| `scute build` | Tested (subset) | Emits textual LLVM IR and links a native executable on macOS/arm64 |
+| `scute build` | Tested (subset) | Emits textual LLVM IR and links a native executable; `--target OS/ARCH` selects any of the six targets |
 | `scute compile` | Tested (subset) | Alias for `build`; native executable output, not bytecode |
 | `scute run` | Tested (subset) | Builds a temporary executable and runs it; streams and exit status pass through |
 | Native LLVM IR emission | Tested | Deterministic text generation for supported IR |
 | Toolchain link step | Tested (macOS/arm64) | `clang -nostdlib -Wl,-e,_start ... -lSystem`; `SCUTE_CLANG` and captured diagnostics |
-| Linux/Windows runtimes | Tested (Linux); Windows pending | `linux_arm64.s` and `linux_amd64.s` executed; `windows_amd64.s`/`windows_arm64.s` shim-tested, PE execution not validated |
+| Linux/Windows runtimes | Tested (Linux, Windows amd64); Windows arm64 pending | `linux_arm64.s`, `linux_amd64.s` and `windows_amd64.s` executed; `windows_arm64.s` shim-tested, PE execution not validated |
 | Token dump for fixtures/debugging | Tested | Deterministic `lexer.Dump` format used by golden tests and differential failures |
 | AST dump for fixtures/debugging | Tested | Deterministic `ast.Sprintf` output with optional byte ranges, used by parser goldens |
 | Symbol-table dump for fixtures/debugging | Tested | Deterministic `semantic.Dump` output for scope/binding review and goldens |
@@ -408,7 +411,7 @@ observable impact, is [COMPATIBILITY.md](COMPATIBILITY.md).
 | No memory reclamation | The assembly runtime allocates and does not free; long-running programs grow | `mmap`-based allocation without a collector |
 | Traceback text scope | Uncaught reports carry file/line/function frames, chains and notes; no source-line echo, column markers, `__traceback__` objects or nested group tree | P7.16/P7.17 scope |
 | No C runtime or libc | Program output uses raw `write` syscalls; `printf`, `malloc` and `errno` are unavailable | Keep the produced program minimal and under project control |
-| Platform coverage | macOS/arm64, macOS/amd64 and Linux/arm64/amd64 are executed; Windows PE execution is pending CI | Platform runtimes are hand-written assembly; Windows behavior is shim-tested |
+| Platform coverage | macOS/arm64, macOS/amd64, Linux/arm64/amd64 and Windows/amd64 are executed; Windows/arm64 PE execution is not yet validated | Platform runtimes are hand-written assembly; cross-compilation can emit all six targets |
 | No GIL or threads | Concurrency is unsupported | No concurrency model designed |
 | No C-extension ABI | Packages with native extensions cannot run | Out of scope; no CPython ABI |
 | No bytecode artifact | There is no `.scbc` format or VM | Native-only product direction |

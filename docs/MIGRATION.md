@@ -89,9 +89,11 @@ Useful workflow for a migration attempt:
 
 1. `scute check program.py` first. This catches unsupported syntax/semantic
    issues without needing `clang`.
-2. `scute run program.py` on a validated target. On macOS/arm64 this is the
-   fully validated path; macOS/amd64 (Rosetta) and Linux arm64/amd64 are
-   exercised, while Windows PE linking/execution is not yet validated. See
+2. `scute run program.py` on a validated target. macOS/arm64 is the primary
+   validated path; macOS/amd64 (Rosetta), Linux arm64/amd64 and Windows amd64
+   (PE, in CI) are exercised, while Windows arm64 PE execution is not yet
+   validated. To produce an executable for another target, use
+   `scute build --target OS/ARCH` with clang and LLVM lld. See
    [NATIVE.md](NATIVE.md) and [RELEASES.md](RELEASES.md).
 3. Compare behavior against CPython 3.12 on the same inputs. The harness in
    [CONFORMANCE.md](CONFORMANCE.md) is the model: compare stdout, stderr and
@@ -299,8 +301,9 @@ available name and gap. Highlights that commonly require code changes:
 ## 7. Practical migration checklist
 
 1. **Confirm the target platform** is validated: macOS/arm64 is the primary
-   validated target; macOS/amd64 (Rosetta) and Linux arm64/amd64 are executed;
-   Windows PE is not validated yet.
+   validated target; macOS/amd64 (Rosetta), Linux arm64/amd64 and Windows amd64
+   (PE, in CI) are executed; Windows arm64 PE execution is not validated yet.
+   Cross-target compilation is available with `--target OS/ARCH`.
 2. **Run `scute check` first** on each entry module and fix `SRC`/`LEX`/`PAR`/
    `SEM`/`IMP` diagnostics. Compilation is static across local imports, so
    fix the whole import graph.

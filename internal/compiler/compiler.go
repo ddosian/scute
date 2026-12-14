@@ -71,6 +71,9 @@ type Options struct {
 	// modules after the main source file's directory. The CLI does not expose
 	// a sys.path flag yet; callers that need more roots can set it directly.
 	SearchPaths []string
+	// Target selects the native executable target as GOOS/GOARCH for Build and
+	// Run. Empty selects the host target.
+	Target string
 }
 
 // Result carries everything the driver produced.
@@ -178,11 +181,15 @@ func (d *Driver) Compile(ctx context.Context, opts Options) (Result, error) {
 
 // Build compiles the unit to a native executable at output.
 func (d *Driver) Build(ctx context.Context, opts Options, output string) (Result, error) {
+	target, err := native.ParseTarget(opts.Target)
+	if err != nil {
+		return Result{}, err
+	}
 	res, err := d.Compile(ctx, opts)
 	if err != nil || res.HasErrors() {
 		return res, err
 	}
-	artifact, err := native.Compile(ctx, res.IR, native.Options{Output: output})
+	artifact, err := native.Compile(ctx, res.IR, native.Options{Output: output, Target: target.String()})
 	if err != nil {
 		return res, err
 	}
@@ -191,13 +198,22 @@ func (d *Driver) Build(ctx context.Context, opts Options, output string) (Result
 }
 
 // Run builds the unit to a temporary executable and runs it, forwarding
-// standard streams and the program's exit status.
+// standard streams and the program's exit status. Run only executes the host
+// target.
 func (d *Driver) Run(ctx context.Context, opts Options, stdin io.Reader, stdout, stderr io.Writer) (Result, error) {
+	target, err := native.ParseTarget(opts.Target)
+	if err != nil {
+		return Result{}, err
+	}
+	host := native.HostTarget()
+	if target != host {
+		return Result{}, fmt.Errorf("compiler: cannot run %s target on %s host", target, host)
+	}
 	res, err := d.Compile(ctx, opts)
 	if err != nil || res.HasErrors() {
 		return res, err
 	}
-	artifact, err := native.Compile(ctx, res.IR, native.Options{})
+	artifact, err := native.Compile(ctx, res.IR, native.Options{Target: target.String()})
 	if err != nil {
 		return res, err
 	}

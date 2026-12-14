@@ -25,13 +25,16 @@ and testable.
 | 7 | Python compatibility | **Complete** (native language parity; measured subset) |
 | 8 | Optimisation | **Complete** (folding, analysis reuse, local elimination, inlining, loop rotation, inline caches, fuzzing) |
 | 9 | Production readiness | **In progress** (scaffolding; now unblocked by Phase 8) |
+| 10 | Cross-compilation | **In progress** (target selection, cross-link support and local tests landed; CI matrix confirmation pending) |
 
 **Current milestone:** Phase 9 — Production Readiness.
 **State:** Phases 0–8 are complete. The frontend and verified IR exist, the
 native backend emits textual LLVM IR linked with per-target hand-written
 assembly runtimes, the Phase 7 compatibility surface is closed by the 77-fixture
 conformance suite and the 20-program corpus, and Phase 8's deterministic IR
-optimiser and inline caches are complete. Phase 9 is now unblocked.
+optimiser and inline caches are complete. Phase 9 is now unblocked. Phase 10
+cross-compilation support is implemented; only the cross-host CI confirmation
+criterion remains open.
 
 ---
 
@@ -1531,6 +1534,59 @@ Full matrix CI, conformance reports, benchmark tracking, fuzz campaigns, and
 release verification. Until those exist, the scaffolding is verified by
 `make check`, the CI shell-syntax step, YAML validation during review, and the
 release workflow's two-build checksum comparison.
+
+---
+
+## Phase 10 — Cross-compilation
+
+**Status:** In progress (target selection, cross-link support, tests and
+documentation landed; cross-host CI confirmation pending)
+
+**Objectives:** let one Scute installation compile Python to a native executable
+for any supported target from any supported host, without target SDKs.
+
+### Tasks
+
+- [x] Explicit target model (`GOOS`/`GOARCH`), host default and validation;
+      reject unknown targets with an actionable diagnostic
+- [x] `scute build`/`compile --target OS/ARCH`; target-aware default output
+      names (`.exe` for Windows); `run` remains host-only with an explicit
+      non-host error
+- [x] Select embedded runtime, LLVM target triple and link flags from the
+      target instead of the host
+- [x] Cross builds use clang plus LLVM lld (`ld.lld`, `ld64.lld`, `lld-link`);
+      host builds keep the existing system-linker path
+- [x] SDK-free cross-link support: embedded macOS libSystem TBD stub and
+      minimal Windows `kernel32` import libraries for amd64/arm64
+- [x] Tests parse every supported target and compile valid ELF, Mach-O and PE
+      executables for all six targets from each CI host
+- [x] Update CLI help, native/pipeline/architecture/release documentation and
+      ADR-0014
+
+### Acceptance criteria
+
+- [x] `darwin/arm64`, `darwin/amd64`, `linux/arm64`, `linux/amd64`,
+      `windows/amd64` and `windows/arm64` can all be selected with `--target`
+      and produce the expected executable format and machine architecture.
+- [x] Cross-target builds succeed from macOS and Linux hosts using only clang
+      and LLVM lld; no target SDK or emulator is required to compile.
+- [x] Host-target builds preserve existing behaviour, and `scute run` rejects
+      foreign targets explicitly.
+- [ ] Cross-target builds succeed on the Windows CI host too, and the
+      all-target matrix passes on every test host with clang and lld installed.
+
+### Dependencies
+
+Phases 6 and 7 (native runtimes and lowering) and the CI/host setup from
+Phase 9.
+
+### Notes
+
+Cross-compilation is an output capability, not a cross-execution capability:
+compiled foreign programs need a matching OS/architecture or emulator to run.
+The Windows import libraries cover only the five `kernel32` symbols used by the
+runtime; extending the runtime's Windows imports must update
+`internal/native/support/kernel32.def` and regenerate the embedded libraries.
 
 ---
 

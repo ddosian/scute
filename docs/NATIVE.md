@@ -44,14 +44,15 @@ start the process; generated code and the runtime do not call libc functions.
 | macOS / amd64 | `darwin_amd64.s` | Implemented; linked and executed under Rosetta |
 | Linux / arm64 | `linux_arm64.s` | Implemented; linked and executed in a Linux container |
 | Linux / amd64 | `linux_amd64.s` | Implemented; linked and executed in a Linux container |
-| Windows / amd64 | `windows_amd64.s` | Implemented; behavior validated via Mach-O/kernel32 shims; PE link pending |
-| Windows / arm64 | `windows_arm64.s` | Implemented; behavior validated via Mach-O/kernel32 shims; PE link pending |
+| Windows / amd64 | `windows_amd64.s` | Implemented; linked and executed in the Windows CI test job |
+| Windows / arm64 | `windows_arm64.s` | Implemented; behavior validated via Mach-O/kernel32 shims; PE execution not yet validated |
 
-The backend selects the runtime by host `GOOS`/`GOARCH`. A missing runtime is an
-explicit operational error, not a silent fallback.
+The backend selects the runtime by the requested target (`GOOS`/`GOARCH`), not
+by the host. The host target is the default. A missing runtime or unknown target
+is an explicit operational error, not a silent fallback.
 
 - `clang` discovery is `SCUTE_CLANG`, then `clang` on `PATH`.
-- Link flags:
+- Host-target link flags:
   - macOS: `-nostdlib -Wl,-e,_start ... -lSystem`;
   - Linux: `-nostdlib -Wl,-e,_start`;
   - Windows: `-nostdlib -Wl,/entry:scute_start /subsystem:console ...
@@ -59,12 +60,39 @@ explicit operational error, not a silent fallback.
 - The entry point is `_start` on macOS/Linux and `scute_start` on Windows. There
   is no C `main` and no CRT startup.
 - `scute check` does not invoke any of this and needs no toolchain.
-- macOS/arm64 is the primary validated target; macOS/amd64 (Rosetta) and
-  Linux/arm64/amd64 are executed targets. Windows runtimes are implemented and
-  shim-tested; PE execution remains pending CI.
+- macOS/arm64 is the primary validated target; macOS/amd64 (Rosetta),
+  Linux/arm64/amd64 and Windows/amd64 are executed targets. Windows/arm64 is
+  implemented and shim-tested; its PE execution is not yet validated.
 
-A missing or failing `clang` is an operational error with captured output, not a
-Python diagnostic.
+### Cross-compilation
+
+Any of the six targets can be built from any supported host with
+`scute build --target OS/ARCH` or `scute compile --target OS/ARCH`
+(`native.Options.Target` / `compiler.Options.Target` in the Go API). Supported
+spellings are `darwin/arm64`, `darwin/amd64`, `linux/arm64`, `linux/amd64`,
+`windows/amd64` and `windows/arm64`; an empty target means the host.
+
+Non-host targets pass an LLVM triple and `-fuse-ld=lld` to clang:
+
+- `darwin/arm64` → `-target arm64-apple-macos11`
+- `darwin/amd64` → `-target x86_64-apple-macos11`
+- `linux/arm64` → `-target aarch64-unknown-linux-gnu`
+- `linux/amd64` → `-target x86_64-unknown-linux-gnu`
+- `windows/amd64` → `-target x86_64-pc-windows-msvc`
+- `windows/arm64` → `-target aarch64-pc-windows-msvc`
+
+The build machine needs `clang` with all LLVM targets plus the LLVM lld linkers
+on `PATH` (`ld.lld` for ELF, `ld64.lld` for Mach-O and `lld-link` for PE). No
+target SDK or cross-compiler sysroot is required: cross Darwin links use the
+embedded `support/libSystem.tbd` stub for the `libSystem` load command, and
+cross Windows links use embedded minimal `kernel32` import libraries
+(`support/kernel32_amd64.lib`, `support/kernel32_arm64.lib`) generated from
+`support/kernel32.def`. Host-target builds keep using the normal system linker.
+Cross-compilation produces an executable for the target; executing it needs a
+matching machine/OS or an emulator.
+
+A missing or failing `clang` or lld is an operational error with captured
+output, not a Python diagnostic.
 
 ---
 

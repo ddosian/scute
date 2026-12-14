@@ -12,13 +12,15 @@ Everything needed to build, test and change Scute.
 | Git | any recent | version control |
 | macOS on arm64 | current | native `build`/`compile`/`run` (validated target) |
 | `clang` | system | compiling LLVM IR and linking native programs |
+| LLVM lld | system | cross-target linking (`ld.lld`, `ld64.lld`, `lld-link`) |
 | CPython | 3.12 or newer | conformance tests only |
 | `staticcheck` | latest (optional) | `make lint` |
 
 Scute itself is pure Go. `scute check` needs no native toolchain. Building or
-running a program requires `clang`; macOS/arm64 is the validated target, and
-Windows PE execution is pending CI; Linux and macOS runtimes are executed. CPython is a test oracle, not part
-of the product.
+running a program requires `clang`; cross-target builds also need LLVM lld.
+macOS/arm64, macOS/amd64, Linux arm64/amd64 and Windows amd64 are executed;
+Windows arm64 PE execution is not yet validated. CPython is a test oracle, not
+part of the product.
 
 ---
 

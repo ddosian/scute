@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 
@@ -31,6 +30,8 @@ func (a *App) compile(ctx context.Context, args []string) int {
 // build builds a native executable.
 func (a *App) build(cmd string, ctx context.Context, args []string) int {
 	var output string
+	var targetSpec string
+	targetSet := false
 	var files []string
 	jsonOut := false
 	for i := 0; i < len(args); i++ {
@@ -61,6 +62,18 @@ func (a *App) build(cmd string, ctx context.Context, args []string) int {
 			output = strings.TrimPrefix(arg, "-o=")
 		case strings.HasPrefix(arg, "--output="):
 			output = strings.TrimPrefix(arg, "--output=")
+		case arg == "--target":
+			if i+1 >= len(args) {
+				fmt.Fprintf(a.env.Stderr, "scute: %s: %s requires a target\n", cmd, arg)
+				fmt.Fprintf(a.env.Stderr, "usage: %s\n", commandUsage(cmd))
+				return ExitUsage
+			}
+			i++
+			targetSet = true
+			targetSpec = args[i]
+		case strings.HasPrefix(arg, "--target="):
+			targetSet = true
+			targetSpec = strings.TrimPrefix(arg, "--target=")
 		case arg == "-":
 			files = append(files, arg)
 		case strings.HasPrefix(arg, "-"):
@@ -86,15 +99,26 @@ func (a *App) build(cmd string, ctx context.Context, args []string) int {
 		fmt.Fprintf(a.env.Stderr, "scute: %s: %v\n", cmd, err)
 		return ExitFailure
 	}
+	if targetSet && targetSpec == "" {
+		fmt.Fprintf(a.env.Stderr, "scute: %s: --target requires a non-empty target\n", cmd)
+		fmt.Fprintf(a.env.Stderr, "usage: %s\n", commandUsage(cmd))
+		return ExitUsage
+	}
+	target, err := compiler.ParseTarget(targetSpec)
+	if err != nil {
+		fmt.Fprintf(a.env.Stderr, "scute: %s: %v\n", cmd, err)
+		fmt.Fprintf(a.env.Stderr, "usage: %s\n", commandUsage(cmd))
+		return ExitUsage
+	}
 	if output == "" {
 		if name == "<stdin>" {
 			fmt.Fprintf(a.env.Stderr, "scute: %s: -o is required when reading standard input\n", cmd)
 			fmt.Fprintf(a.env.Stderr, "usage: %s\n", commandUsage(cmd))
 			return ExitUsage
 		}
-		output = defaultOutputPath(name)
+		output = defaultOutputPath(name, target.GOOS)
 	}
-	res, err := a.driver.Build(ctx, compiler.Options{Filename: name, Source: data}, output)
+	res, err := a.driver.Build(ctx, compiler.Options{Filename: name, Source: data, Target: target.String()}, output)
 	if res.File != nil {
 		a.render(res.File, res.Diagnostics, jsonOut)
 	}
@@ -132,7 +156,7 @@ func (a *App) runProgram(ctx context.Context, args []string) int {
 	return res.ExitStatus
 }
 
-func defaultOutputPath(source string) string {
+func defaultOutputPath(source, targetOS string) string {
 	base := strings.TrimSuffix(source, ".py")
 	if base == "" || base == source {
 		base = source + ".out"
@@ -140,7 +164,7 @@ func defaultOutputPath(source string) string {
 	if filepath.Base(base) == "." || filepath.Base(base) == string(filepath.Separator) {
 		base = "a.out"
 	}
-	if runtime.GOOS == "windows" && !strings.HasSuffix(strings.ToLower(base), ".exe") {
+	if targetOS == "windows" && !strings.HasSuffix(strings.ToLower(base), ".exe") {
 		base += ".exe"
 	}
 	return base

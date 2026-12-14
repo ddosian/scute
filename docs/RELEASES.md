@@ -38,22 +38,28 @@ requirement does not apply to `scute check`.
 | `darwin/amd64` | `scute_<version>_darwin_amd64` | Linked and executed under Rosetta locally; exercised by the `macos-15-intel` CI runner |
 | `linux/amd64` | `scute_<version>_linux_amd64` | Runtime executed in a Linux container; exercised by the `ubuntu-latest` CI test job |
 | `linux/arm64` | `scute_<version>_linux_arm64` | Runtime executed in a Linux container; no CI runner |
-| `windows/amd64` | `scute_<version>_windows_amd64.exe` | **Build only**; PE linking/execution is not validated |
+| `windows/amd64` | `scute_<version>_windows_amd64.exe` | Windows CI test job links and executes PE; release artifacts not yet smoke-tested |
 | `windows/arm64` | not published | Runtime exists but no artifact is shipped until PE execution is validated |
 
-Only macOS/arm64 is the locally validated development target. Linux/arm64 and
-both Windows architectures are not exercised by a CI runner, and no Windows
-binary has been executed at all.
+Only macOS/arm64 is the locally validated development target. Linux/arm64 is
+not exercised by a CI runner; Windows arm64 is not executed in CI, and the
+release workflow has not yet smoke-tested a Windows release artifact.
 
-The Windows row is deliberately cautious. The Windows assembly runtime exists
-and its instruction streams have been behaviour-tested through kernel32 shims,
-but Scute has not linked or executed a Windows PE produced by this backend in
-CI. Until that happens, Windows builds are published for evaluation only and no
-release note may claim that `scute build`, `scute compile` or `scute run` works
-there.
+The Windows rows are deliberately cautious. Windows/amd64 PE linking and
+execution pass the Windows CI test job, but the release workflow does not yet
+run that smoke test and Windows/arm64 execution is unvalidated. Until release
+artifacts are verified, Windows builds are published for evaluation only and no
+release note may claim that Windows releases are validated.
 
 The matrix is implemented in `scripts/release-build.sh`. Keep this table and the
 script's `targets` list in sync.
+
+The compiled `scute` binary can also cross-compile Python programs for all six
+native targets from any supported host with `scute build --target OS/ARCH` or
+`scute compile --target OS/ARCH`. Cross-target builds need clang and the LLVM
+lld linkers (`ld.lld`, `ld64.lld`, `lld-link`) on `PATH`, but no target SDK.
+That capability is independent of the release-artifact validation table above;
+it does not upgrade unvalidated target claims.
 
 ---
 
@@ -198,7 +204,8 @@ the exact build metadata matters.
 ## 7. Known gaps
 
 - No release has been produced or verified end to end.
-- Windows PE execution is unvalidated, so no Windows support claim is made.
+- Windows/arm64 PE execution and Windows release artifacts are unvalidated, so
+  no broad Windows release support claim is made.
 - Checksums are not signed.
 - `go install` does not reproduce the release metadata.
 - There is no automatic update or package-manager distribution (Homebrew,

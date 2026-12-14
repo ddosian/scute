@@ -364,6 +364,33 @@ func TestBuildProducesExecutable(t *testing.T) {
 	}
 }
 
+func TestRunRejectsNonHostTarget(t *testing.T) {
+	t.Parallel()
+
+	var foreign compiler.Target
+	for _, target := range compiler.SupportedTargets() {
+		if target != compiler.HostTarget() {
+			foreign = target
+			break
+		}
+	}
+	if foreign.String() == "/" {
+		t.Fatal("no non-host target available")
+	}
+	var stdout, stderr bytes.Buffer
+	_, err := compiler.New().Run(context.Background(), compiler.Options{
+		Filename: "x.py",
+		Source:   []byte("print('x')\n"),
+		Target:   foreign.String(),
+	}, strings.NewReader(""), &stdout, &stderr)
+	if err == nil {
+		t.Fatal("Run accepted a non-host target")
+	}
+	if !strings.Contains(err.Error(), "cannot run") {
+		t.Errorf("error = %v, want a cannot-run diagnostic", err)
+	}
+}
+
 func TestUnimplementedErrorMessage(t *testing.T) {
 	t.Parallel()
 	e := &compiler.UnimplementedError{Phase: compiler.PhaseParse}

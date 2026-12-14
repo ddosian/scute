@@ -8,14 +8,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/ddosian/scute/internal/ir"
 )
 
-//go:embed runtime/*.s
-var runtimeFiles embed.FS
+//go:embed runtime/*.s support/libSystem.tbd support/kernel32_amd64.lib support/kernel32_arm64.lib
+var nativeAssets embed.FS
 
 // UnsupportedError reports a construct the native backend does not implement.
 type UnsupportedError struct{ Err error }
@@ -33,6 +32,9 @@ type Options struct {
 	Output string
 	// Clang is the compiler driver. Empty means SCUTE_CLANG or "clang".
 	Clang string
+	// Target selects the executable target as GOOS/GOARCH. Empty means the
+	// host target.
+	Target string
 }
 
 // Artifact is a native executable.
@@ -48,10 +50,14 @@ func EmitLLVM(program *ir.Program) (string, error) {
 	return emit(program)
 }
 
-// Compile lowers program to LLVM IR, links the C runtime and writes a native
-// executable.
+// Compile lowers program to LLVM IR, links the target runtime and writes a
+// native executable.
 func Compile(ctx context.Context, program *ir.Program, opts Options) (Artifact, error) {
 	if err := ctx.Err(); err != nil {
+		return Artifact{}, err
+	}
+	target, err := ParseTarget(opts.Target)
+	if err != nil {
 		return Artifact{}, err
 	}
 	text, err := EmitLLVM(program)
@@ -69,11 +75,11 @@ func Compile(ctx context.Context, program *ir.Program, opts Options) (Artifact, 
 	if os.Getenv("SCUTE_KEEP_TEMP") != "" {
 		fmt.Fprintln(os.Stderr, "scute-native:", dir)
 	}
-	runtimeName := runtime.GOOS + "_" + runtime.GOARCH + ".s"
-	runtimeAssembly, err := runtimeFiles.ReadFile("runtime/" + runtimeName)
+	runtimeName := target.runtimeName()
+	runtimeAssembly, err := nativeAssets.ReadFile("runtime/" + runtimeName)
 	if err != nil {
 		os.RemoveAll(dir)
-		return Artifact{}, fmt.Errorf("native: no assembly runtime for %s/%s (expected runtime/%s)", runtime.GOOS, runtime.GOARCH, runtimeName)
+		return Artifact{}, fmt.Errorf("native: no assembly runtime for %s (expected runtime/%s)", target, runtimeName)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "runtime.s"), runtimeAssembly, 0o644); err != nil {
 		os.RemoveAll(dir)
@@ -84,6 +90,12 @@ func Compile(ctx context.Context, program *ir.Program, opts Options) (Artifact, 
 		os.RemoveAll(dir)
 		return Artifact{}, err
 	}
+	if target != HostTarget() {
+		if err := writeCrossLinkSupport(target, dir); err != nil {
+			os.RemoveAll(dir)
+			return Artifact{}, err
+		}
+	}
 	output := opts.Output
 	if output == "" {
 		output = filepath.Join(dir, "program")
@@ -91,7 +103,7 @@ func Compile(ctx context.Context, program *ir.Program, opts Options) (Artifact, 
 	// Windows linkers conventionally produce .exe files. Pass an explicit
 	// .exe name so the path we report is the file that was actually written,
 	// regardless of how the local linker treats extensionless /OUT paths.
-	if runtime.GOOS == "windows" && !strings.HasSuffix(strings.ToLower(output), ".exe") {
+	if target.GOOS == "windows" && !strings.HasSuffix(strings.ToLower(output), ".exe") {
 		output += ".exe"
 	}
 	clang := opts.Clang
@@ -101,7 +113,7 @@ func Compile(ctx context.Context, program *ir.Program, opts Options) (Artifact, 
 	if clang == "" {
 		clang = "clang"
 	}
-	args, err := clangArgs(runtime.GOOS, output, irPath, filepath.Join(dir, "runtime.s"))
+	args, err := clangArgs(target, HostTarget(), output, irPath, filepath.Join(dir, "runtime.s"), dir)
 	if err != nil {
 		os.RemoveAll(dir)
 		return Artifact{}, err
@@ -125,20 +137,64 @@ func Compile(ctx context.Context, program *ir.Program, opts Options) (Artifact, 
 	return Artifact{Path: output}, nil
 }
 
-func clangArgs(goos, output, irPath, runtimePath string) ([]string, error) {
-	args := []string{"-nostdlib", "-w", "-o", output, irPath, runtimePath}
-	switch goos {
+func writeCrossLinkSupport(target Target, dir string) error {
+	var assetName, outputName string
+	switch target.GOOS {
 	case "darwin":
-		args = append(args, "-Wl,-e,_start", "-lSystem")
+		assetName = "support/libSystem.tbd"
+		outputName = "libSystem.tbd"
+	case "windows":
+		assetName = "support/kernel32_" + target.GOARCH + ".lib"
+		outputName = "kernel32.lib"
+	default:
+		return nil
+	}
+	data, err := nativeAssets.ReadFile(assetName)
+	if err != nil {
+		return fmt.Errorf("native: reading cross-link support for %s: %w", target, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, outputName), data, 0o644); err != nil {
+		return fmt.Errorf("native: writing cross-link support for %s: %w", target, err)
+	}
+	return nil
+}
+
+func clangArgs(target, host Target, output, irPath, runtimePath, supportDir string) ([]string, error) {
+	triple := target.llvmTriple()
+	if triple == "" {
+		return nil, fmt.Errorf("native: linking is not supported on %s", target)
+	}
+	cross := target != host
+	args := []string{"-nostdlib", "-w"}
+	if cross {
+		args = append(args, "-target", triple, "-fuse-ld=lld")
+	}
+	args = append(args, "-o", output, irPath, runtimePath)
+	switch target.GOOS {
+	case "darwin":
+		args = append(args, "-Wl,-e,_start")
+		if cross {
+			// Non-macOS hosts have no SDK. ld64.lld still needs an
+			// LC_LOAD_DYLIB for libSystem; a stub TBD supplies the install
+			// name without any SDK dependency.
+			args = append(args, "-L"+supportDir)
+		}
+		args = append(args, "-lSystem")
 	case "linux":
 		args = append(args, "-Wl,-e,_start")
 	case "windows":
+		args = append(args, "-Wl,/entry:scute_start", "-Wl,/subsystem:console")
+		if cross {
+			// Cross-linking has no Windows SDK. Use the embedded minimal
+			// import library for the five kernel32 imports the runtime uses.
+			args = append(args, "-Wl,-libpath:"+supportDir)
+		}
 		// Pass kernel32.lib through to the linker. A bare .lib argument is
 		// treated as an input file by clang and checked in the current
 		// directory instead of the toolchain's library search paths.
-		args = append(args, "-Wl,/entry:scute_start", "-Wl,/subsystem:console", "-Wl,kernel32.lib")
+		args = append(args, "-Wl,kernel32.lib")
 	default:
-		return nil, fmt.Errorf("native: linking is not supported on %s", goos)
+		return nil, fmt.Errorf("native: linking is not supported on %s", target)
 	}
 	return args, nil
 }

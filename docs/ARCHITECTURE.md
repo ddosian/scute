@@ -110,8 +110,9 @@ functions and closures, decorators, classes/instances/metaclasses, descriptors,
 C3 MRO/`super()`, introspection, operator overloading, exceptions with chaining/
 groups/tracebacks, `with`, `match`, generators and async iteration, local
 modules/packages, big integers/exact numerics and the pinned native and
-pure-Python standard-library subsets. macOS/arm64, macOS/amd64 (Rosetta) and
-Linux/arm64/amd64 are executed targets; Windows PE execution is pending CI.
+pure-Python standard-library subsets. macOS/arm64, macOS/amd64 (Rosetta),
+Linux/arm64/amd64 and Windows/amd64 (PE, in CI) are executed targets; Windows
+arm64 execution is not yet validated.
 `docs/NATIVE.md` documents the contract; `docs/PHASE7_REPORT.md` and
 `docs/PERFORMANCE.md` record the measured surface and performance. Unsupported
 constructs fail explicitly.
@@ -273,9 +274,13 @@ symbol tables, source files or the filesystem. The driver owns output paths and
 temporary files. The generated LLVM IR is deterministic for identical input and
 options.
 
-- The target matrix is macOS/arm64, Linux/arm64, Linux/amd64, Windows/amd64 and
-  Windows/arm64. The runtime is selected by host `GOOS`/`GOARCH`. Only
-  macOS/arm64 and Linux/arm64/amd64 are executed; Windows PE execution is pending CI.
+- The target matrix is macOS/arm64, macOS/amd64, Linux/arm64, Linux/amd64,
+  Windows/amd64 and Windows/arm64. The runtime is selected by the requested
+  target (`--target OS/ARCH`, defaulting to host `GOOS`/`GOARCH`). Cross-target
+  builds use clang's `-target` triple and LLVM lld with embedded minimal
+  Windows import libraries and a macOS `libSystem` stub (ADR-0014), so any
+  supported target can be compiled from any supported host without a target
+  SDK. Execution validation remains per host/runner.
 - Generated code operates on 64-bit tagged `i64` values. The tag layout is owned
   by the runtime and documented in [NATIVE.md](NATIVE.md).
 - The runtime is hand-written assembly per target under
@@ -323,8 +328,9 @@ provides the bootstrap value model.
   notes. `__traceback__`/frame objects and source-line echo are not emitted;
   `scute_rt_error` remains for internal diagnostics.
 - macOS/arm64 is the primary validated target; macOS/amd64 (Rosetta) and Linux
-  arm64/amd64 are executed targets. Windows runtimes are implemented and
-  shim-tested; PE execution is not validated.
+  arm64/amd64 are executed targets. Windows PE linking/execution is exercised by
+  the Windows CI test job; release artifacts still require separate
+  verification. All six runtime targets are available for cross-compilation.
 - The backend runs the documented Phase 7 subset in `LANGUAGE_SUPPORT.md`:
   containers, functions, closures, decorators, classes/inheritance/metaclasses,
   descriptors, operator overloading, introspection, exceptions/groups,
@@ -414,7 +420,7 @@ explicitly. `docs/COMPATIBILITY.md` records every deliberate divergence.
 |------|--------|------------|
 | `clang` missing, incompatible or version-drifted | Builds fail or IR is rejected | Discovery, version check, captured output, CI matrix on supported toolchains |
 | LLVM IR text drift between versions | Generated modules stop compiling | Pin a minimum clang version; golden IR; test on CI platforms |
-| Target runtime/link-flag mismatch | Link or runtime crashes | Per-target runtime selection by `GOOS`/`GOARCH`; CI per target |
+| Target runtime/link-flag mismatch | Link or runtime crashes | Explicit target selection maps each `GOOS`/`GOARCH` to one embedded runtime, LLVM triple and linker input set; cross-target header tests and CI per host/target |
 | Assembly runtime register/syscall bugs | Crashes or wrong values | Assembly runtime tests, ABI-focused tests, end-to-end execution |
 | Native subset regression versus the retired VM | Previously working programs stop running | Re-baseline fixtures; publish native conformance counts; no fallback claims |
 | String semantics (UTF-8 byte storage, codepoint indexing) | Wrong `len`, slicing, comparison | Dedicated differential fuzzing; explicit encoding layer |
@@ -444,8 +450,8 @@ during implementation:
 - `id()` values are runtime handles, not CPython addresses;
 - no CPython C-extension ABI;
 - standard library coverage is a compiled subset, not the full CPython library;
-- native executables are validated only on macOS/arm64 in the bootstrap; the
-  Windows PE execution is pending CI.
+- native executables are executed on macOS/arm64, macOS/amd64, Linux/arm64/amd64
+  and Windows/amd64; Windows/arm64 execution is not yet validated.
 
 None of these are implemented yet. They are listed so that no future
 implementation accidentally claims otherwise.

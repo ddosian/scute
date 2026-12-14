@@ -185,8 +185,8 @@ tree would go stale and would be mistaken for a current measurement. Use
   "unsupported" is a failure, not a skip.
 - Platform coverage is uneven: macOS/arm64 is the primary validated target,
   macOS/amd64 runs under Rosetta, Linux runtimes are executed in containers, and
-  Windows PE execution is **not** validated. A conformance report from one
-  platform does not prove another.
+  Windows amd64 PE execution is exercised by CI; Windows arm64 PE execution is
+  not validated. A conformance report from one platform does not prove another.
 - A green report means "no fixture regressed", not "Scute is Python-compatible".
 
 When the corpus grows, keep these rules:

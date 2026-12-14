@@ -11,6 +11,12 @@ All notable changes to Scute are recorded here. The format follows
 
 ### Added
 
+- Cross-compilation (Phase 10, ADR-0014): `scute build`/`compile` accept
+  `--target OS/ARCH` and the native backend can emit executables for
+  `darwin/arm64`, `darwin/amd64`, `linux/arm64`, `linux/amd64`, `windows/amd64`
+  and `windows/arm64` from any supported host. Cross builds use clang and the
+  LLVM lld linkers with embedded minimal Windows import libraries and a macOS
+  `libSystem` stub, so no target SDK is required; `run` remains host-only.
 - Stability policy for the native runtime ABI and internal APIs (ADR-0013),
   with a user-facing summary in `docs/STABILITY.md` and a CPython-to-Scute
   migration guide in `docs/MIGRATION.md`; README documentation links now cover

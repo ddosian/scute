@@ -123,20 +123,25 @@ var commands = []command{
 	{
 		name:    "build",
 		summary: "build a native executable from Python",
-		usage:   "scute build FILE [-o PATH] [--json]",
+		usage:   "scute build FILE [-o PATH] [--target OS/ARCH] [--json]",
 		details: "Compiles FILE to a native executable. The default output is FILE without\n" +
-			"its .py suffix; use -o PATH to choose. Use \"-\" for standard input\n" +
-			"(requires -o). The backend currently supports a subset of Python. With\n" +
-			"--json, diagnostics are emitted as a versioned JSON envelope on standard\n" +
-			"error.",
+			"its .py suffix; use -o PATH to choose. --target selects the executable\n" +
+			"target (for example linux/amd64 or windows/arm64); the default is the host.\n" +
+			"Supported targets: " + targetList() + ". Cross-target builds need clang and\n" +
+			"the LLVM lld linkers on PATH. Use \"-\" for standard input (requires -o). The\n" +
+			"backend currently supports a subset of Python. With --json, diagnostics are\n" +
+			"emitted as a versioned JSON envelope on standard error.",
 	},
 	{
 		name:    "compile",
 		summary: "compile a Python source file to a native executable",
-		usage:   "scute compile FILE [-o PATH] [--json]",
+		usage:   "scute compile FILE [-o PATH] [--target OS/ARCH] [--json]",
 		details: "Alias for build: compiles FILE to a native executable. The default\n" +
-			"output is FILE without its .py suffix; use -o PATH to choose. With --json,\n" +
-			"diagnostics are emitted as a versioned JSON envelope on standard error.",
+			"output is FILE without its .py suffix; use -o PATH to choose. --target\n" +
+			"selects the executable target (for example linux/amd64 or windows/arm64);\n" +
+			"the default is the host. Cross-target builds need clang and the LLVM lld\n" +
+			"linkers on PATH. With --json, diagnostics are emitted as a versioned JSON\n" +
+			"envelope on standard error.",
 	},
 	{
 		name:    "run",
@@ -266,6 +271,15 @@ func commandUsage(name string) string {
 		return c.usage
 	}
 	return "scute " + name
+}
+
+func targetList() string {
+	targets := compiler.SupportedTargets()
+	names := make([]string, len(targets))
+	for i, target := range targets {
+		names[i] = target.String()
+	}
+	return strings.Join(names, ", ")
 }
 
 // mustCommand returns the command with the given name. It panics only if a

@@ -37,7 +37,9 @@ internal implementation detail. The binding decision is
 - **Standalone executables.** A compiled program produced on a validated target
   does not need Scute, CPython or a runtime library at execution time. The
   target matrix and validation status are in [NATIVE.md](NATIVE.md) and
-  [RELEASES.md](RELEASES.md). Windows PE linking/execution is not validated.
+  [RELEASES.md](RELEASES.md). `build`/`compile --target OS/ARCH` can
+  cross-compile all six targets when clang and LLVM lld are available;
+  Windows/arm64 PE execution is not yet validated.
 
 ## What may change without notice
 

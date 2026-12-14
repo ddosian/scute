@@ -322,33 +322,49 @@ a home, not as a placeholder that claims optimisation.
 
 **Package:** `internal/native`. The backend emits textual LLVM IR. The runtime is
 a hand-written assembly file per target under `internal/native/runtime/`
-(`darwin_arm64.s` today; Linux and Windows runtimes are being added).
+(`darwin_arm64.s`, `darwin_amd64.s`, `linux_arm64.s`, `linux_amd64.s`,
+`windows_amd64.s`, `windows_arm64.s`). Cross-link metadata lives under
+`internal/native/support/`.
 
 The former bytecode path (`internal/bytecode`, the bytecode implementation in
 `internal/codegen`, `internal/vm`, `internal/irvm` and the Go `internal/runtime`)
 has been deleted, and the interim C prototype files have been removed. Bytecode is
 not a compiler stage and not a product artifact.
 
-Input: verified IR plus `native.Options` (output path, optional `clang` path).
+Input: verified IR plus `native.Options` (output path, optional `clang` path,
+optional target `GOOS`/`GOARCH`; empty target means host).
 
-Produces: a native executable for the host target. `native.Compile` writes a
+Produces: a native executable for the selected target. `native.Compile` writes a
 temporary build directory containing the generated `module.ll` and the selected
-runtime assembly (`runtime.s`), then invokes `clang`:
+runtime assembly (`runtime.s`), plus cross-link support files when the target
+differs from the host, then invokes `clang`:
 
 ```text
-clang -nostdlib -w -o OUTPUT module.ll runtime.s [platform link flags]
+clang -nostdlib -w [-target TRIPLE -fuse-ld=lld] -o OUTPUT module.ll runtime.s [link flags]
 ```
 
-Platform link flags:
+Host link flags:
 
 - macOS: `-Wl,-e,_start -lSystem`;
 - Linux: `-Wl,-e,_start`;
 - Windows: `-Wl,/entry:scute_start -Wl,/subsystem:console -Wl,kernel32.lib`.
 
-On macOS, `libSystem` is linked only for the dynamic loader; generated code and
-the runtime do not call libc. The resulting executable is made mode `0755`.
-`native.Artifact` carries the executable path and, for `scute run`, the temporary
-directory to remove.
+Cross-target link flags additionally pass `-target` for the target triple and
+`-fuse-ld=lld`, plus target support assets:
+
+- Darwin cross: `-L<build-dir> -lSystem` with an embedded `libSystem.tbd` stub
+  (no macOS SDK needed);
+- Windows cross: `-Wl,-libpath:<build-dir> -Wl,kernel32.lib` with an embedded
+  minimal `kernel32` import library for amd64 or arm64 (no Windows SDK needed);
+- Linux cross: the same `-Wl,-e,_start` entry flag with lld producing ELF.
+
+Supported targets are `darwin/arm64`, `darwin/amd64`, `linux/arm64`,
+`linux/amd64`, `windows/amd64` and `windows/arm64` (ADR-0014). Cross builds
+require clang with all LLVM targets and `ld.lld`, `ld64.lld` and `lld-link` on
+`PATH`. On macOS, `libSystem` is linked only for the dynamic loader; generated
+code and the runtime do not call libc. The resulting executable is made mode
+`0755`. `native.Artifact` carries the executable path and, for `scute run`, the
+temporary directory to remove.
 
 Contract:
 
@@ -364,8 +380,11 @@ Contract:
   follow-up, not a current guarantee;
 - native executables are platform- and toolchain-specific and have no artifact
   compatibility promise;
-- the runtime is selected by host `GOOS`/`GOARCH`; a missing runtime is an
-  explicit operational error.
+- the runtime and linker flags are selected by the requested target
+  (`GOOS`/`GOARCH`), defaulting to the host; an unknown target or missing runtime
+  is an explicit operational error;
+- Windows targets append `.exe` to an output path that lacks it; CLI default
+  output paths follow the target OS.
 
 Instruction selection is direct: each supported verified IR operation becomes
 LLVM IR plus calls into the assembly runtime. Python values are 64-bit tagged
@@ -437,8 +456,9 @@ backend error.
 ## 10. Stage: native runtime execution
 
 **Package:** the per-target assembly runtime under `internal/native/runtime/`,
-assembled and linked into each executable. Only `darwin_arm64.s` is currently
-validated and executed; Windows runtimes are behavior shim-tested with PE execution pending CI.
+assembled and linked into each executable. macOS/arm64 and macOS/amd64,
+Linux/arm64/amd64 and Windows/amd64 are executed; Windows/arm64 is
+behavior-tested through shims but its PE execution is not yet validated.
 
 Input: a native executable, program arguments and standard streams.
 
@@ -525,10 +545,10 @@ stage -> diagnostics.Bag -> Result.Diagnostics -> CLI renderer -> stderr
 Implemented commands for the native backend:
 
 ```
-scute check FILE [--json]              frontend diagnostics only; no toolchain needed
-scute build FILE [-o PATH] [--json]    full pipeline; writes a native executable
-scute compile FILE [-o PATH] [--json]  alias for build
-scute run FILE [--json]                build a temporary executable and run it
+scute check FILE [--json]                               frontend diagnostics only; no toolchain needed
+scute build FILE [-o PATH] [--target OS/ARCH] [--json]  full pipeline; writes a target executable
+scute compile FILE [-o PATH] [--target OS/ARCH] [--json] alias for build
+scute run FILE [--json]                                 build a temporary host executable and run it
 ```
 
 - `--json` may appear before or after `FILE`; `build`/`compile` also accept
@@ -537,8 +557,12 @@ scute run FILE [--json]                build a temporary executable and run it
 
 - `build` compiles the entry module, links the assembly runtime and writes the
   executable. The default output is `FILE` without the `.py` suffix, or
-  `FILE.out` when the name has no `.py` suffix. On Windows the output path gets
-  a `.exe` suffix if it does not already have one.
+  `FILE.out` when the name has no `.py` suffix. Windows targets get a `.exe`
+  suffix if the output path does not already have one.
+- `--target OS/ARCH` selects the executable target
+  (`darwin/arm64`, `darwin/amd64`, `linux/arm64`, `linux/amd64`,
+  `windows/amd64`, `windows/arm64`); the default is the host. Unknown targets
+  are usage errors listing the supported spellings.
 - `compile` is an alias for `build`: same pipeline, same output rules, native
   executable only.
 - `FILE` may be `-` to read standard input, displayed as `<stdin>`. `build` and
@@ -547,14 +571,16 @@ scute run FILE [--json]                build a temporary executable and run it
   semantic errors. Failures are `SRC`/`LEX`/`PAR`/`SEM` diagnostics and exit 1.
   `check` never discovers or invokes `clang`.
 - `build`, `compile` and `run` use `SCUTE_CLANG` when set, otherwise `clang` from
-  `PATH`. A missing or failing toolchain is an operational error with captured
-  output, never a missing-stage message.
+  `PATH`. Cross-target `build`/`compile` also require the LLVM lld linkers
+  (`ld.lld`, `ld64.lld`, `lld-link`) on `PATH`. A missing or failing toolchain is
+  an operational error with captured output, never a missing-stage message.
 - `build` and `compile` write the executable directly to the output path and set
   mode `0755`. Output is not published through a temporary rename yet; atomic
   publication is a follow-up.
-- `run` builds into a temporary directory, executes the native program, forwards
-  stdin/stdout/stderr, propagates the program's exit status, and removes the
-  temporary files. Compiler and toolchain failures use status 1.
+- `run` builds a host executable into a temporary directory, executes it,
+  forwards stdin/stdout/stderr, propagates the program's exit status, and
+  removes the temporary files. Compiler and toolchain failures use status 1.
+  `run` does not accept `--target`; its Go API rejects non-host targets.
 - `run` accepts Python source only. There is no bytecode input mode and no
   `.scbc` artifact.
 - The bootstrap backend compiles a single module. Imports are unsupported and

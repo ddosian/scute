@@ -31,6 +31,8 @@ monkey patching. Production-readiness scaffolding exists: reproducible
 conformance reports, a tag-driven release procedure, issue templates and
 versioned benchmark snapshots with comparison tooling. None of the Phase 9
 acceptance criteria are met, and there are no tagged releases yet.
+Cross-compilation support (`--target OS/ARCH`, Phase 10) emits all six native
+targets from any supported host using clang and LLVM lld.
 
 Phase 7 closed the compatibility milestone for the measured native subset:
 classes, inheritance and metaclasses; descriptors/properties/slots;
@@ -41,16 +43,16 @@ stdlib batches; big integers and exact numeric semantics. The final evidence is
 the 77/77 differential fixture suite, the 20-program real-world corpus in
 `tests/corpus/` (16 exact matches, 4 documented boundaries, 0 defects) and
 [docs/PHASE7_REPORT.md](docs/PHASE7_REPORT.md). macOS/arm64, macOS/amd64
-(Rosetta) and Linux/arm64/amd64 are executed targets; Windows runtimes are
-implemented and behavior-tested through kernel32 shims, with PE execution
-pending CI. Compatibility is a measured property of the tested subset, not a
-claim about Python as a whole.
+(Rosetta), Linux/arm64/amd64 and Windows amd64 (PE, in the Windows CI test
+job) are executed targets; the Windows arm64 runtime is implemented but not yet
+executed in CI. Compatibility is a measured property of the tested subset, not
+a claim about Python as a whole.
 
 The earlier C prototype files were removed. Generated code is textual LLVM IR;
 the runtime is hand-written assembly with raw syscalls and no libc calls.
-macOS/arm64, macOS/amd64 (Rosetta), and Linux/arm64/amd64 are executed targets.
-The Windows runtimes are implemented and their instruction streams were behavior-
-tested through kernel32 shims; actual PE linking/execution is still pending.
+macOS/arm64, macOS/amd64 (Rosetta), Linux/arm64/amd64 and Windows amd64 are
+executed targets. The Windows arm64 runtime is implemented and shim-tested, but
+its PE artifacts are not executed in CI.
 
 What exists today:
 
@@ -68,6 +70,7 @@ What exists today:
 | Inline caches | Working, tested for attribute reads and dict subscripts with epoch invalidation under monkey patching |
 | Assembly runtime and native ABI | macOS/arm64, macOS/amd64 and Linux/arm64/amd64 executed; Windows shim-tested |
 | CLI (`check`, `build`, `compile`, `run`, `version`, `help`) | Working; `build`/`compile` produce native executables, `run` builds and executes, `check` needs no toolchain |
+| Cross-compilation | `build`/`compile --target OS/ARCH` emits all six supported targets from any supported host with clang + LLVM lld |
 | Native differential subset | all 77 fixtures match CPython 3.12; none are skipped |
 | Real-world corpus | 20 deterministic programs: 16 exact CPython matches, 4 documented boundaries, 0 defects; see [docs/PHASE7_REPORT.md](docs/PHASE7_REPORT.md) |
 | Multi-module compilation and imports | Local modules, packages, relative imports and a pinned stdlib subset compile into the artifact |
@@ -103,8 +106,9 @@ yet exist or are not yet complete and are tracked in [ROADMAP.md](ROADMAP.md):
   semantics.
 - A scheduler/event loop, custom `__await__`, and file I/O or standard-library
   modules outside the documented subset.
-- Cross-platform validation across the full target matrix, including Windows PE
-  linking and execution.
+- Cross-platform validation across the full target matrix: Windows amd64 PE
+  execution runs in the CI test job, while Windows arm64 execution and release
+  artifacts remain unverified.
 - A larger published conformance programme and expanded real-world corpus
   beyond the current 77-fixture / 20-program seed.
 - Reproducible tagged releases, prebuilt binaries and verified checksums.
@@ -155,9 +159,12 @@ make install
 ```
 
 The compiler itself is pure Go. Producing or running a program requires a
-working `clang` and platform linker; macOS/arm64 is currently validated, and
-Windows PE execution is pending CI. `scute check` does not need the toolchain.
-CPython is only needed for the conformance tests, not to use Scute.
+working `clang` and platform linker; cross-target builds additionally require
+the LLVM lld linkers (`ld.lld`, `ld64.lld`, `lld-link`) on `PATH`. macOS/arm64
+is currently validated as the primary host target, and Windows PE execution is
+validated by the Windows CI test job; see [docs/NATIVE.md](docs/NATIVE.md) for
+the target matrix. `scute check` does not need the toolchain. CPython is only
+needed for the conformance tests, not to use Scute.
 
 ---
 
@@ -167,6 +174,7 @@ CPython is only needed for the conformance tests, not to use Scute.
 scute check program.py          # validate, lex, parse and analyse scopes
 scute build program.py          # build ./program (native executable)
 scute build program.py -o app   # build ./app
+scute build program.py --target linux/arm64 -o app # cross-compile
 scute compile program.py -o app # alias for build; native executable
 scute run program.py            # build a temporary executable and run it
 scute version                   # build metadata
@@ -174,8 +182,12 @@ scute help [command]            # help, per command too
 ```
 
 `scute compile` writes a native executable, not a bytecode module. There is no
-`.scbc` artifact and no bytecode input mode. Program arguments for `run` are not
-forwarded yet. Use `-` as the file name to read from standard input:
+`.scbc` artifact and no bytecode input mode. `build` and `compile` accept
+`--target OS/ARCH` for `darwin/arm64`, `darwin/amd64`, `linux/arm64`,
+`linux/amd64`, `windows/amd64` and `windows/arm64`; the default is the host
+target. Cross-target builds need clang and LLVM lld, but no target SDK.
+`scute run` executes host-target programs only. Program arguments for `run` are
+not forwarded yet. Use `-` as the file name to read from standard input:
 
 ```sh
 echo 'print("hi")' | scute check -

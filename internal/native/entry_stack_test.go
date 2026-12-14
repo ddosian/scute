@@ -30,7 +30,7 @@ func TestEntryStackAlignment(t *testing.T) {
 	}
 
 	runtimeName := runtime.GOOS + "_" + runtime.GOARCH + ".s"
-	runtimeAssembly, err := runtimeFiles.ReadFile("runtime/" + runtimeName)
+	runtimeAssembly, err := nativeAssets.ReadFile("runtime/" + runtimeName)
 	if err != nil {
 		t.Fatalf("reading runtime %s: %v", runtimeName, err)
 	}

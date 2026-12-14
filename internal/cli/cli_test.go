@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -240,6 +241,117 @@ func TestCommandDashH(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBuildTargetFlagValidation(t *testing.T) {
+	t.Parallel()
+	path := writeSource(t, "ok.py", "print('hi')\n")
+
+	_, stderr, code := run(t, "", false, "build", path, "--target", "plan9/amd64")
+	if code != cli.ExitUsage {
+		t.Errorf("exit = %d, want %d", code, cli.ExitUsage)
+	}
+	for _, want := range []string{`unsupported target "plan9/amd64"`, "darwin/arm64", "windows/arm64"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr missing %q: %q", want, stderr)
+		}
+	}
+	_, stderr, code = run(t, "", false, "compile", path, "--target=")
+	if code != cli.ExitUsage {
+		t.Errorf("--target= exit = %d, want %d", code, cli.ExitUsage)
+	}
+	if !strings.Contains(stderr, "requires a non-empty target") {
+		t.Errorf("stderr = %q, want non-empty target error", stderr)
+	}
+
+	_, stderr, code = run(t, "", false, "build", path, "--target")
+	if code != cli.ExitUsage {
+		t.Errorf("missing --target exit = %d, want %d", code, cli.ExitUsage)
+	}
+	if !strings.Contains(stderr, "requires a target") {
+		t.Errorf("stderr = %q, want missing-target error", stderr)
+	}
+}
+
+func TestBuildHelpMentionsDynamicTargets(t *testing.T) {
+	t.Parallel()
+	for _, cmd := range []string{"build", "compile"} {
+		stdout, _, code := run(t, "", false, cmd, "-h")
+		if code != cli.ExitOK {
+			t.Errorf("%s -h exit = %d", cmd, code)
+			continue
+		}
+		for _, want := range []string{"--target OS/ARCH", "linux/amd64", "windows/arm64"} {
+			if !strings.Contains(stdout, want) {
+				t.Errorf("%s help missing %q:\n%s", cmd, want, stdout)
+			}
+		}
+	}
+}
+
+func TestBuildCrossTargetDefaultOutput(t *testing.T) {
+	t.Parallel()
+	requireCrossCompileToolchain(t)
+
+	target := "windows/amd64"
+	if runtime.GOOS == "windows" && runtime.GOARCH == "amd64" {
+		target = "windows/arm64"
+	}
+	dir := t.TempDir()
+	source := filepath.Join(dir, "program.py")
+	if err := os.WriteFile(source, []byte("print('cross')\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, code := run(t, "", false, "compile", source, "--target", target)
+	if code != cli.ExitOK {
+		t.Fatalf("compile exit = %d, stderr = %q", code, stderr)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want empty", stdout)
+	}
+	output := filepath.Join(dir, "program.exe")
+	data, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatalf("reading cross-target output: %v", err)
+	}
+	if len(data) < 2 || data[0] != 'M' || data[1] != 'Z' {
+		t.Errorf("output is not a PE executable")
+	}
+}
+
+func requireCrossCompileToolchain(t *testing.T) {
+	t.Helper()
+	clang := os.Getenv("SCUTE_CLANG")
+	if clang == "" {
+		clang = "clang"
+	}
+	if _, err := exec.LookPath(clang); err != nil {
+		t.Skipf("clang is required for cross-target tests: %v", err)
+	}
+	for _, linker := range []string{"ld.lld", "ld64.lld", "lld-link"} {
+		if crossLinkerAvailable(clang, linker) {
+			continue
+		}
+		t.Skipf("cross-target tests require LLVM lld (%s not found)", linker)
+	}
+}
+
+func crossLinkerAvailable(clang, name string) bool {
+	out, err := exec.Command(clang, "--print-prog-name="+name).Output()
+	if err == nil {
+		path := strings.TrimSpace(string(out))
+		if path != "" && path != name {
+			if _, statErr := os.Stat(path); statErr == nil {
+				return true
+			}
+		}
+	}
+	for _, candidate := range []string{name, name + ".exe"} {
+		if _, err := exec.LookPath(candidate); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func TestUnreadableFile(t *testing.T) {

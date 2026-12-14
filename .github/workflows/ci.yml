@@ -36,7 +36,13 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang
+          sudo apt-get install -y clang lld
+
+      - name: Install LLVM linkers (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: brew install lld
 
       - name: Install LLVM (Windows)
         if: runner.os == 'Windows'
