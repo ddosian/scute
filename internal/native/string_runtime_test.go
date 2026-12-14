@@ -286,11 +286,6 @@ func TestNativeStringErrors(t *testing.T) {
 			message: "TypeError: int() argument must be a string or a real number",
 		},
 		{
-			name:    "int overflow",
-			source:  "print(int(1e30))\n",
-			message: "OverflowError: integer overflow",
-		},
-		{
 			name:    "float of non-numeric string",
 			source:  "print(float(\"abc\"))\n",
 			message: "ValueError: could not convert string to float",

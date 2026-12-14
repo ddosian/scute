@@ -27,9 +27,9 @@ import "strings"
 // table, so lookup and membership compare with scute_equal_value, which routes
 // equal big integers here.
 //
-// Deliberately unsupported in this package (P7.27 owns it): exact mixed
-// int/float arithmetic and comparisons. Bitwise operators, shifts, power,
-// floor division, modulo and conversions live in bigint_ops_ir.go.
+// Exact mixed int/float comparisons, true division and the remaining power
+// edges live in exact_numeric_ir.go. Bitwise operators, shifts, power, floor
+// division, modulo and conversions live in bigint_ops_ir.go.
 
 func (e *emitter) emitBigIntSupport(m containerMessages) {
 	text := `define internal i64 @scute_is_bigint(i64 %value) {
@@ -226,8 +226,8 @@ greater:
 
 ; scute_bigint_cmp_value compares a big integer with an int, a bool or another
 ; big integer. It returns -1/0/1, 2 when either operand is not an exact integer
-; type, and 3 when a big integer is compared with a float (mixed int/float
-; exactness is P7.27, so it must fail explicitly instead of guessing).
+; type, and 3 when a big integer is compared with a float; callers route 3 to
+; the exact mixed comparison in exact_numeric_ir.go.
 define internal i64 @scute_bigint_cmp_value(i64 %a, i64 %b) {
 entry:
   %a_big_raw = call i64 @scute_is_bigint(i64 %a)

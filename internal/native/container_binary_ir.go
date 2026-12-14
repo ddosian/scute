@@ -161,6 +161,17 @@ entry:
   %%a_num = or i1 %%a_small, %%a_big
   %%b_num = or i1 %%b_small, %%b_big
   %%both_num = and i1 %%a_num, %%b_num
+  %%a_float = icmp eq i64 %%at, 5
+  %%b_float = icmp eq i64 %%bt, 5
+  %%any_big = or i1 %%a_big, %%b_big
+  %%any_float = or i1 %%a_float, %%b_float
+  %%big_float = and i1 %%any_big, %%any_float
+  br i1 %%big_float, label %%big_float_mix, label %%check_int_div
+check_int_div:
+  %%op_truediv0 = icmp eq i64 %%op, 4
+  %%int_truediv = and i1 %%op_truediv0, %%both_num
+  br i1 %%int_truediv, label %%exact_int_div, label %%dispatch
+dispatch:
   %%op_add = icmp eq i64 %%op, 0
   %%op_sub = icmp eq i64 %%op, 1
   %%op_mul = icmp eq i64 %%op, 2
@@ -171,6 +182,14 @@ entry:
   %%int_op = and i1 %%not_matmul, %%not_truediv
   %%numeric = and i1 %%both_num, %%int_op
   br i1 %%numeric, label %%numeric_op, label %%check_str
+big_float_mix:
+  %%mixfa = call i64 @scute_float_from_value(i64 %%a)
+  %%mixfb = call i64 @scute_float_from_value(i64 %%b)
+  %%mixresult = call i64 @scute_float_binary(i64 %%op, i64 %%mixfa, i64 %%mixfb)
+  ret i64 %%mixresult
+exact_int_div:
+  %%divresult = call i64 @scute_int_true_divide(i64 %%a, i64 %%b)
+  ret i64 %%divresult
 numeric_op:
   %%numresult = call i64 @scute_numeric_binary(i64 %%op, i64 %%a, i64 %%b)
   ret i64 %%numresult

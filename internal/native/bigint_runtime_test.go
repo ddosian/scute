@@ -199,8 +199,8 @@ print(len(s))
 	}
 }
 
-// TestNativeBigIntUnsupported pins the operations that P7.27 owns and the
-// explicit resource limits: they must fail rather than return a wrong answer.
+// TestNativeBigIntUnsupported pins the explicit resource limits: they must
+// fail rather than return a wrong answer.
 func TestNativeBigIntUnsupported(t *testing.T) {
 	requireNativeRuntime(t)
 	t.Parallel()
@@ -210,21 +210,6 @@ func TestNativeBigIntUnsupported(t *testing.T) {
 		source  string
 		message string
 	}{
-		{
-			name:    "mixed float equality",
-			source:  "a = 1152921504606846976\nprint(a == 1.0)\n",
-			message: "mixed big integer and float comparisons are not supported yet",
-		},
-		{
-			name:    "mixed float addition",
-			source:  "a = 1152921504606846976\nprint(a + 1.0)\n",
-			message: "unsupported operand type(s) for arithmetic",
-		},
-		{
-			name:    "negative power",
-			source:  "a = 1152921504606846976\nprint(a ** -1)\n",
-			message: "negative big integer powers are not supported yet",
-		},
 		{
 			name:    "power too large",
 			source:  "print(2 ** 100000)\n",

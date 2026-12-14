@@ -201,17 +201,18 @@ bigint_compare:
   %%big_same = icmp eq i64 %%bigcmp, 0
   %%big_raw = zext i1 %%big_same to i64
   ret i64 %%big_raw
+big_float_error:
+  %%bfeqt = call i64 @scute_float_compare(i64 0, i64 %%a, i64 %%b)
+  %%bfeqraw = ashr i64 %%bfeqt, 3
+  ret i64 %%bfeqraw
 true:
   ret i64 1
 false:
   ret i64 0
-big_float_error:
-  call void @scute_raise(ptr %s)
-  ret i64 0
 }
 
 `, containerDepthLimit, m.orderRecursion, containerDepthLimit, m.orderRecursion,
-		containerKindDict, containerKindDict, containerKindSet, containerKindSet, m.bigFloat)
+		containerKindDict, containerKindDict, containerKindSet, containerKindSet)
 }
 
 func (e *emitter) emitContainsSupport(m containerMessages) {
@@ -486,8 +487,10 @@ big_order_error:
   call void @scute_raise(ptr %s)
   ret i64 0
 big_order_float:
-  call void @scute_raise(ptr %s)
-  ret i64 0
+  %%bigfloatcmp = call i64 @scute_bigint_float_cmp(i64 %%a, i64 %%b)
+  %%bigfloatnan = icmp eq i64 %%bigfloatcmp, 2
+  %%bigfloatres = select i1 %%bigfloatnan, i64 1, i64 %%bigfloatcmp
+  ret i64 %%bigfloatres
 }
 
 define internal i64 @scute_compare_value(i64 %%op, i64 %%a, i64 %%b) {
@@ -514,7 +517,38 @@ check_order:
   %%a_isbig = icmp ne i64 %%a_bigraw, 0
   %%b_isbig = icmp ne i64 %%b_bigraw, 0
   %%has_big = or i1 %%a_isbig, %%b_isbig
-  br i1 %%has_big, label %%order_seq, label %%check_seq_order
+  br i1 %%has_big, label %%big_order_entry, label %%check_seq_order
+big_order_entry:
+  %%bo_a_float = icmp eq i64 %%at, 5
+  %%bo_b_float = icmp eq i64 %%bt, 5
+  %%bo_any_float = or i1 %%bo_a_float, %%bo_b_float
+  br i1 %%bo_any_float, label %%big_float_order, label %%order_seq
+big_float_order:
+  %%bo_cmp = call i64 @scute_bigint_float_cmp(i64 %%a, i64 %%b)
+  %%bo_nan = icmp eq i64 %%bo_cmp, 2
+  br i1 %%bo_nan, label %%order_nan, label %%big_order_map
+big_order_map:
+  %%bo_is_lt = icmp eq i64 %%op, 2
+  %%bo_is_le = icmp eq i64 %%op, 3
+  %%bo_is_gt = icmp eq i64 %%op, 4
+  %%bo_is_ge = icmp eq i64 %%op, 5
+  %%bo_neg = icmp slt i64 %%bo_cmp, 0
+  %%bo_le = icmp sle i64 %%bo_cmp, 0
+  %%bo_gt = icmp sgt i64 %%bo_cmp, 0
+  %%bo_ge = icmp sge i64 %%bo_cmp, 0
+  %%bo_rlt = select i1 %%bo_is_lt, i1 %%bo_neg, i1 false
+  %%bo_rle = select i1 %%bo_is_le, i1 %%bo_le, i1 false
+  %%bo_rgt = select i1 %%bo_is_gt, i1 %%bo_gt, i1 false
+  %%bo_rge = select i1 %%bo_is_ge, i1 %%bo_ge, i1 false
+  %%bo_r01 = or i1 %%bo_rlt, %%bo_rle
+  %%bo_r23 = or i1 %%bo_rgt, %%bo_rge
+  %%bo_res = or i1 %%bo_r01, %%bo_r23
+  %%bo_raw = zext i1 %%bo_res to i64
+  %%bo_shifted = shl i64 %%bo_raw, 3
+  %%bo_tagged = or i64 %%bo_shifted, 2
+  ret i64 %%bo_tagged
+order_nan:
+  ret i64 2
 check_seq_order:
   %%a_list = icmp eq i64 %%at, 6
   %%b_list = icmp eq i64 %%bt, 6
@@ -610,5 +644,5 @@ unorderable:
   ret i64 2
 }
 
-`, containerDepthLimit, m.orderRecursion, m.unorderable, m.unorderable, m.bigFloat, m.unorderable)
+`, containerDepthLimit, m.orderRecursion, m.unorderable, m.unorderable, m.unorderable)
 }

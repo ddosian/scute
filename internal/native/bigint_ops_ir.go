@@ -20,8 +20,9 @@ import "strings"
 // All operations allocate fresh objects, demote results that fit the 61-bit
 // tagged payload, and raise explicit runtime errors for zero divisors,
 // negative shift counts and results beyond the documented size limit. Nothing
-// here silently wraps or truncates; mixed big-integer/float arithmetic remains
-// an explicit P7.27 error.
+// here silently wraps or truncates. Mixed big-integer/float arithmetic is
+// promoted through scute_binary_value, and exact comparisons plus integer true
+// division live in exact_numeric_ir.go.
 
 func (e *emitter) emitBigIntOpsSupport(_ containerMessages) {
 	e.emitBigIntText(bigIntBitwiseIR)

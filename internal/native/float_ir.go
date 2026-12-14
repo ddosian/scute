@@ -19,7 +19,6 @@ func (e *emitter) floatHelpers() {
 	powError := e.str("TypeError: float power with a non-integral exponent is not supported")
 	nonFinite := e.str("TypeError: floor division and modulo with non-finite floats are not supported")
 	subnormalDivisor := e.str("ValueError: floor division and modulo with a subnormal divisor are not supported")
-
 	e.emitFloatData()
 	e.emitFloatSupport()
 	e.emitFloatBinary(typeError, zeroError, powError, nonFinite, subnormalDivisor)

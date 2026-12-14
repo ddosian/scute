@@ -8,6 +8,12 @@ const bigIntNumericIR = `; scute_numeric_binary is the exact integer layer for e
 ; helpers above. All results are demoted when they fit again.
 define internal i64 @scute_numeric_binary(i64 %op, i64 %a, i64 %b) {
 entry:
+  %is_pow = icmp eq i64 %op, 6
+  br i1 %is_pow, label %pow_dispatch, label %dispatch
+pow_dispatch:
+  %pow_value = call i64 @scute_int_pow(i64 %a, i64 %b)
+  ret i64 %pow_value
+dispatch:
   %a_big_raw = call i64 @scute_is_bigint(i64 %a)
   %b_big_raw = call i64 @scute_is_bigint(i64 %b)
   %a_big = icmp ne i64 %a_big_raw, 0

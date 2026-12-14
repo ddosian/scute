@@ -140,8 +140,8 @@ apply_sign:
   %finaltag = call i64 @scute_float_make(double %final)
   ret i64 %finaltag
 infinite:
-  call void @scute_raise(ptr @@FLOATTOOBIG@@)
-  ret i64 3
+  call void @scute_rt_error(ptr @@FLOATTOOBIG@@)
+  unreachable
 }
 
 ; scute_bigint_from_digits parses validated digit characters into a big

@@ -1,8 +1,9 @@
 package native
 
-// emitFloatBinary emits float arithmetic with int/bool promotion. Integers are
-// converted with sitofp, so int/float comparisons are exact only up to 2^53;
-// mixed arithmetic matches Python's double conversion of the integer operand.
+// emitFloatBinary emits float arithmetic with int/bool promotion. Mixed
+// arithmetic matches Python's double conversion of the integer operand; exact
+// int/float comparisons and int/int true division are handled before this
+// helper by scute_float_compare and scute_int_true_divide.
 func (e *emitter) emitFloatBinary(typeError, zeroError, powError, nonFinite, subnormalDivisor string) {
 	e.line("define i64 @scute_float_binary(i64 %%op, i64 %%left, i64 %%right) {")
 	e.out.WriteString(`entry:
@@ -163,9 +164,10 @@ nonfinite_error:
 	e.line("  call void @scute_raise(ptr %s)", nonFinite)
 	e.out.WriteString(`  ret i64 3
 
-; Power uses repeated squaring with an integer exponent. It is not libm pow:
-; results may differ from CPython by one ulp, overflow yields infinity instead
-; of OverflowError, and non-integral float exponents are rejected explicitly.
+; Integer exponents are routed to scute_float_pow_int, which uses the exact
+; rational value of the double for |exp| <= 1024 and repeated squaring beyond
+; that. Non-integral float exponents are rejected explicitly (complex results
+; are out of scope).
 do_pow:
   %rexp_float = icmp eq i64 %rt, 5
   %rexp_int = ashr i64 %right, 3
@@ -189,47 +191,13 @@ pow_int_exp:
 
 pow_dispatch:
   %exp = phi i64 [ %rexp_value, %pow_float_convert ], [ %rexp_int, %pow_int_exp ]
-  %exp_zero = icmp eq i64 %exp, 0
-  br i1 %exp_zero, label %pow_zero, label %pow_nonzero
+  %powtag = call i64 @scute_float_pow_int(double %l_val, i64 %exp)
+  ret i64 %powtag
 
 pow_error:
 `)
 	e.line("  call void @scute_raise(ptr %s)", powError)
 	e.out.WriteString(`  ret i64 3
-
-pow_zero:
-  %one = call i64 @scute_float_make(double 1.0)
-  ret i64 %one
-
-pow_nonzero:
-  %exp_neg = icmp slt i64 %exp, 0
-  %exp_abs_neg = sub i64 0, %exp
-  %exp_abs = select i1 %exp_neg, i64 %exp_abs_neg, i64 %exp
-  %base_zero = fcmp oeq double %l_val, 0.0
-  %neg_zero_base = and i1 %exp_neg, %base_zero
-  br i1 %neg_zero_base, label %zero_error, label %pow_loop_init
-
-pow_loop_init:
-  br label %pow_loop
-
-pow_loop:
-  %acc = phi double [ 1.0, %pow_loop_init ], [ %acc_next, %pow_loop ]
-  %base = phi double [ %l_val, %pow_loop_init ], [ %base_next, %pow_loop ]
-  %remaining = phi i64 [ %exp_abs, %pow_loop_init ], [ %remaining_next, %pow_loop ]
-  %bit = and i64 %remaining, 1
-  %odd = icmp ne i64 %bit, 0
-  %acc_mul = fmul double %acc, %base
-  %acc_next = select i1 %odd, double %acc_mul, double %acc
-  %base_next = fmul double %base, %base
-  %remaining_next = lshr i64 %remaining, 1
-  %pow_done = icmp eq i64 %remaining_next, 0
-  br i1 %pow_done, label %pow_finish, label %pow_loop
-
-pow_finish:
-  %pow_recip = fdiv double 1.0, %acc_next
-  %pow_result = select i1 %exp_neg, double %pow_recip, double %acc_next
-  %pow_tag = call i64 @scute_float_make(double %pow_result)
-  ret i64 %pow_tag
 }
 
 ; trunc/floor of a finite double, implemented by clearing fractional mantissa
@@ -341,9 +309,10 @@ entry:
 `)
 }
 
-// emitFloatCompare emits numeric comparisons. NaN never compares equal or
-// ordered, and comparing a float with a non-number returns false/true for
-// equality and raises for ordering, as Python does.
+// emitFloatCompare emits numeric comparisons. Exact integer/float pairs
+// (including big integers) go through scute_bigint_float_cmp; NaN never
+// compares equal or ordered, and comparing a float with a non-number returns
+// false/true for equality and raises for ordering, as Python does.
 func (e *emitter) emitFloatCompare(unorderable string) {
 	e.line("define i64 @scute_float_compare(i64 %%op, i64 %%left, i64 %%right) {")
 	e.out.WriteString(`entry:
@@ -352,15 +321,71 @@ func (e *emitter) emitFloatCompare(unorderable string) {
   %l_int = icmp eq i64 %lt, 1
   %l_bool = icmp eq i64 %lt, 2
   %l_float = icmp eq i64 %lt, 5
+  %l_big_raw = call i64 @scute_is_bigint(i64 %left)
+  %l_big = icmp ne i64 %l_big_raw, 0
   %l_ib = or i1 %l_int, %l_bool
-  %l_num = or i1 %l_ib, %l_float
+  %l_intlike = or i1 %l_ib, %l_big
   %r_int = icmp eq i64 %rt, 1
   %r_bool = icmp eq i64 %rt, 2
   %r_float = icmp eq i64 %rt, 5
+  %r_big_raw = call i64 @scute_is_bigint(i64 %right)
+  %r_big = icmp ne i64 %r_big_raw, 0
   %r_ib = or i1 %r_int, %r_bool
-  %r_num = or i1 %r_ib, %r_float
-  %numeric = and i1 %l_num, %r_num
+  %r_intlike = or i1 %r_ib, %r_big
+  %l_mixed = and i1 %l_float, %r_intlike
+  %r_mixed = and i1 %r_float, %l_intlike
+  %mixed = or i1 %l_mixed, %r_mixed
+  br i1 %mixed, label %exact_mixed, label %check_numeric
+check_numeric:
+  %l_num = or i1 %l_intlike, %l_float
+  %r_num = or i1 %r_intlike, %r_float
+  %both_num = and i1 %l_num, %r_num
+  %has_float = or i1 %l_float, %r_float
+  %numeric = and i1 %both_num, %has_float
   br i1 %numeric, label %convert, label %not_numeric
+exact_mixed:
+  %excmp = call i64 @scute_bigint_float_cmp(i64 %left, i64 %right)
+  %exnan = icmp eq i64 %excmp, 2
+  br i1 %exnan, label %nan_compare, label %exact_pack
+nan_compare:
+  %nan_ne = icmp eq i64 %op, 1
+  %nanraw = zext i1 %nan_ne to i64
+  %nanshift = shl i64 %nanraw, 3
+  %nantag = or i64 %nanshift, 2
+  ret i64 %nantag
+exact_pack:
+  switch i64 %op, label %unorderable [
+    i64 0, label %ex_eq
+    i64 1, label %ex_ne
+    i64 2, label %ex_lt
+    i64 3, label %ex_le
+    i64 4, label %ex_gt
+    i64 5, label %ex_ge
+  ]
+ex_eq:
+  %ex_eqc = icmp eq i64 %excmp, 0
+  br label %ex_pack
+ex_ne:
+  %ex_nec = icmp ne i64 %excmp, 0
+  br label %ex_pack
+ex_lt:
+  %ex_ltc = icmp slt i64 %excmp, 0
+  br label %ex_pack
+ex_le:
+  %ex_lec = icmp sle i64 %excmp, 0
+  br label %ex_pack
+ex_gt:
+  %ex_gtc = icmp sgt i64 %excmp, 0
+  br label %ex_pack
+ex_ge:
+  %ex_gec = icmp sge i64 %excmp, 0
+  br label %ex_pack
+ex_pack:
+  %excond = phi i1 [ %ex_eqc, %ex_eq ], [ %ex_nec, %ex_ne ], [ %ex_ltc, %ex_lt ], [ %ex_lec, %ex_le ], [ %ex_gtc, %ex_gt ], [ %ex_gec, %ex_ge ]
+  %exraw = zext i1 %excond to i64
+  %exshift = shl i64 %exraw, 3
+  %extag = or i64 %exshift, 2
+  ret i64 %extag
 
 not_numeric:
   %testing_eq = icmp eq i64 %op, 0
@@ -375,7 +400,9 @@ different_types:
 
 unorderable:
 `)
-	e.line("  call void @scute_raise(ptr %s)", unorderable)
+	e.out.WriteString("  call void @scute_raise(ptr ")
+	e.out.WriteString(unorderable)
+	e.out.WriteString(")\n")
 	e.out.WriteString(`  ret i64 2
 
 convert:

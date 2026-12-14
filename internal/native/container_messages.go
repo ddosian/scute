@@ -157,8 +157,12 @@ type containerMessages struct {
 	bigPowNegative   string
 	bigPowTooLarge   string
 	bigFloatTooLarge string
-	bigFloat         string
 	rangeArgBig      string
+
+	intDivOverflow      string
+	floatDivZero        string
+	zeroToNegativePower string
+	floatPowOverflow    string
 
 	// Operator-hook diagnostics (P7.10). A dunder that returns the wrong type
 	// is an explicit error, exactly as CPython reports it.
@@ -314,15 +318,18 @@ func (e *emitter) containerMessages() containerMessages {
 		stopIteration: e.str("StopIteration"),
 		genAttr:       e.str("TypeError: generator send/throw/close are not supported yet (P7.21)"),
 
-		bigOperand:       e.str("TypeError: unsupported operand type for big integer arithmetic"),
-		bigDivZero:       e.str("ZeroDivisionError: integer division or modulo by zero"),
-		bigShiftNegative: e.str("ValueError: negative shift count"),
-		bigShiftTooLarge: e.str("OverflowError: shift count is too large"),
-		bigPowNegative:   e.str("NotImplementedError: negative big integer powers are not supported yet (P7.27)"),
-		bigPowTooLarge:   e.str("OverflowError: big integer power result is too large"),
-		bigFloatTooLarge: e.str("OverflowError: int too large to convert to float"),
-		bigFloat:         e.str("NotImplementedError: mixed big integer and float comparisons are not supported yet"),
-		rangeArgBig:      e.str("OverflowError: range() argument does not fit the native integer range"),
+		bigOperand:          e.str("TypeError: unsupported operand type for big integer arithmetic"),
+		bigDivZero:          e.str("ZeroDivisionError: integer division or modulo by zero"),
+		bigShiftNegative:    e.str("ValueError: negative shift count"),
+		bigShiftTooLarge:    e.str("OverflowError: shift count is too large"),
+		bigPowNegative:      e.str("OverflowError: negative big integer power"),
+		bigPowTooLarge:      e.str("OverflowError: big integer power result is too large"),
+		bigFloatTooLarge:    e.str("OverflowError: int too large to convert to float"),
+		rangeArgBig:         e.str("OverflowError: range() argument does not fit the native integer range"),
+		intDivOverflow:      e.str("OverflowError: integer division result too large for a float"),
+		floatDivZero:        e.str("ZeroDivisionError: division by zero"),
+		zeroToNegativePower: e.str("ZeroDivisionError: zero to a negative power"),
+		floatPowOverflow:    e.str("OverflowError: float power result too large"),
 
 		dunderBool:         e.str("TypeError: __bool__ should return bool"),
 		dunderLen:          e.str("TypeError: __len__() should return an integer"),

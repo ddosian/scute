@@ -91,7 +91,32 @@ round_digit:
   %round_value = zext i8 %round_char to i64
   %round_digit_value = sub i64 %round_value, 48
   %round_safe = select i1 %round_real, i64 %round_digit_value, i64 0
-  %round_up = icmp sge i64 %round_safe, 5
+  %round_gt5 = icmp sgt i64 %round_safe, 5
+  %round_eq5 = icmp eq i64 %round_safe, 5
+  br i1 %round_eq5, label %tail_scan_init, label %round_decide
+tail_scan_init:
+  %tail_start = add i64 %round_index, 1
+  br label %tail_scan
+tail_scan:
+  %tail_i = phi i64 [ %tail_start, %tail_scan_init ], [ %tail_next, %tail_scan_body ]
+  %tail_nonzero = phi i1 [ false, %tail_scan_init ], [ %tail_seen, %tail_scan_body ]
+  %tail_done = icmp sge i64 %tail_i, %length
+  br i1 %tail_done, label %round_decide_half, label %tail_scan_body
+tail_scan_body:
+  %tail_ptr = getelementptr [800 x i8], ptr @.float_dec_digits, i64 0, i64 %tail_i
+  %tail_char = load i8, ptr %tail_ptr
+  %tail_iszero = icmp eq i8 %tail_char, 48
+  %tail_nz = xor i1 %tail_iszero, true
+  %tail_seen = or i1 %tail_nonzero, %tail_nz
+  %tail_next = add i64 %tail_i, 1
+  br label %tail_scan
+round_decide_half:
+  %q_odd = and i64 %ext_q_next, 1
+  %q_isodd = icmp ne i64 %q_odd, 0
+  %tie_up = or i1 %tail_nonzero, %q_isodd
+  br label %round_decide
+round_decide:
+  %round_up = phi i1 [ %round_gt5, %round_digit ], [ %tie_up, %round_decide_half ]
   %q_bumped = add i64 %ext_q_next, 1
   %q_rounded = select i1 %round_up, i64 %q_bumped, i64 %ext_q_next
   %limit_ptr = getelementptr [18 x i64], ptr @.float_pow10_int, i64 0, i64 %precision

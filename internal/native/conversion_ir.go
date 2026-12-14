@@ -406,7 +406,10 @@ check_bounds:
   %%toohigh = fcmp oge double %%truncated, 0x43B0000000000000
   %%toolow = fcmp olt double %%truncated, 0xC3B0000000000000
   %%outofrange = or i1 %%toohigh, %%toolow
-  br i1 %%outofrange, label %%overflow, label %%convert
+  br i1 %%outofrange, label %%convert_big, label %%convert
+convert_big:
+  %%bigvalue = call i64 @scute_float_to_bigint(double %%truncated)
+  ret i64 %%bigvalue
 convert:
   %%truncated_int = fptosi double %%truncated to i64
   %%shifted_float = shl i64 %%truncated_int, 3
@@ -422,9 +425,6 @@ nan_error:
   call void @scute_rt_error(ptr %s)
   unreachable
 inf_error:
-  call void @scute_rt_error(ptr %s)
-  unreachable
-overflow:
   call void @scute_rt_error(ptr %s)
   unreachable
 }
@@ -472,5 +472,5 @@ bad_type:
 }
 
 `, m.intLiteral, m.floatLiteral, m.floatLimited,
-		m.intArgument, m.intNaN, m.intInfinity, m.intOverflow, m.floatArgument)
+		m.intArgument, m.intNaN, m.intInfinity, m.floatArgument)
 }
