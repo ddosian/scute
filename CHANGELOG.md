@@ -39,6 +39,12 @@ All notable changes to Scute are recorded here. The format follows
   `add_note`/`__notes__` rendering. Uncaught groups print a single summary line
   rather than CPython's nested tree. `exceptions/groups.py` now matches
   CPython.
+- Coroutines and `await` (P7.23): calling `async def` returns a coroutine object
+  without running the body; `await` drives nested coroutines through methods,
+  loops and `try`/`except`/`finally`, propagating results and pending
+  exceptions. A `send(None)`/`StopIteration.value` driver keeps fixtures
+  CPython-compatible. The current slice is single-shot; custom `__await__`,
+  async generators and the event loop remain P7.21/P7.24.
 - Structural `match` runtime semantics (P7.19): literal, singleton, wildcard,
   capture, value, sequence/star, mapping/rest, class (`__match_args__`), OR and
   AS patterns with guards and CPython-compatible capture cleanup; pattern errors

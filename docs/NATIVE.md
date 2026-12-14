@@ -148,6 +148,10 @@ iterate in insertion order, a deliberate divergence from CPython's hash order.
   their parent package through `scute_module_set_attr`.
 - Generator functions return a generator object (kind 19) with a heap frame and
   resume state. The body starts on the first `next`/iteration, not at call time.
+- Coroutine functions return a coroutine object (kind 29) with a heap frame.
+  The body starts only when awaited or driven with `send(None)`; `await` drives
+  nested coroutines and propagates values and pending exceptions. The current
+  slice is single-shot because nothing can suspend externally yet.
 - Local modules are compiled into the artifact as additional top-level units
   with namespaced globals. The first import initialises the module; later
   imports return the cached module object (kind 21). Missing modules and cycles
@@ -298,8 +302,8 @@ answer.
 - `return` produces a tagged value; falling off the end returns `None`.
 - Recursion works through the native stack; there is no Python recursion-limit
   check yet.
-- Star-expanded call arguments (`f(*xs)`, `f(**d)`) are rejected explicitly.
-  Methods and generators are not implemented; unsupported paths fail explicitly.
+- Star-expanded call arguments (`f(*xs)`, `f(**d)`) are rejected explicitly;
+  unsupported paths fail explicitly.
 
 ---
 
@@ -392,6 +396,8 @@ The bootstrap native backend supports, on macOS/arm64:
 - rich comparisons, reflected and in-place operator hooks, `NotImplemented` and
   the conversion/truth/len/hash hooks;
 - basic generators (`yield`, `next`, `for` and single-pass exhaustion);
+- single-shot coroutines (`async def`/`await`, nested await chaining, result and
+  exception propagation under a documented `send(None)` driver);
 - built-in exception classes in the MRO model, user exception subclasses,
   `raise`/`raise ... from`, bare re-raise, full `try`/`except`/`else`/`finally`,
   implicit `__context__`, explicit-cause suppression, `ExceptionGroup`/
@@ -412,8 +418,10 @@ The bootstrap native backend supports, on macOS/arm64:
 
 Everything else is unsupported. In particular, the backend rejects
 `__traceback__` objects, `yield from`, `send`/`throw`/`close`, generator
-expressions, `StopIteration.value`, the standard library outside the documented
-subset, async, metaclass `__call__`/`__getattribute__`, class-header `**kwargs`,
+expressions, `StopIteration.value` for generators, custom
+`__await__`/generator-based coroutines, async generators/`async for`/`async
+with`/event loops, the standard library outside the documented
+subset, metaclass `__call__`/`__getattribute__`, class-header `**kwargs`,
 callable proxy instances, `int(s, base)`/`hex`/`oct`/`bin`, unary operator
 dunders, some float-power/repr ulp edges, subnormal floor/mod, tuple/string item
 deletion, f-string format specs other than `.[0-9]f`, `%` string formatting,

@@ -13,10 +13,11 @@ properties, hooks and slots), P7.08 (inheritance, C3 MRO and super), P7.09
 (introspection), P7.12 (exception values and explicit raise), P7.13a/P7.13b
 (cooperative channel), P7.14 (user exception classes and full try/except/else),
 P7.15 (finally), P7.16 (tracebacks), P7.17 (chaining, groups and add_note),
-P7.18 (with), P7.19 (match), P7.20 (basic generators), P7.25–P7.27 (big
-integers and exact numerics), P7.28–P7.31 (local modules, packages, core stdlib
-and the pure-Python batch) are implemented. P7.21–P7.24 and P7.32–P7.34 are
-not.
+P7.18 (with), P7.19 (match), P7.20 (basic generators), P7.23 (single-shot
+coroutines and await), P7.25–P7.27 (big integers and exact numerics),
+P7.28–P7.31 (local modules, packages, core stdlib
+and the pure-Python batch) are implemented. P7.21, P7.22, P7.24 and
+P7.32–P7.34 are not.
 
 The assignable package IDs live in `ROADMAP.md` Phase 7. Mapping:
 
@@ -295,6 +296,15 @@ Depends on generators and the event loop decision.
 
 Acceptance: async fixtures for coroutine ordering, `await` chaining, async
 iteration and context managers.
+
+Current status (P7.23, done): `async def` returns a kind-29 coroutine object
+without running the body; `await` drives nested coroutines through methods,
+loops and `try`/`except`/`finally`, propagating results and pending exceptions.
+Because the current slice has no external suspension, the body is single-shot
+over a heap frame rather than a fabricated resume machine. A plain
+`send(None)`/`StopIteration.value` driver keeps fixtures CPython-compatible.
+Custom `__await__`/generator-based coroutines, non-None `send`, async
+generators/`async for`/`async with` and the event loop remain P7.21/P7.24.
 
 ---
 

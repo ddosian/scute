@@ -39,8 +39,10 @@ descriptor-correct class decorators, metaclasses and class hooks, structural
 `match`, user exception classes with full `try`/`except`/`else`, CPython-shaped
 tracebacks and exact mixed numeric semantics work. Implicit exception context,
 explicit-cause suppression, `ExceptionGroup`/`BaseExceptionGroup`, `except*`
-splitting/merging and `add_note` work. `yield from`/`send`/`throw`/`close`,
-generator expressions, async, `%` formatting, the second pure-Python stdlib
+splitting/merging and `add_note` work. Single-shot coroutines and `await`
+chaining work under a documented driver. `yield from`/`send`/`throw`/`close`,
+generator expressions, async generators/`async for`/`async with`/event loops,
+`%` formatting, the second pure-Python stdlib
 batch and unlisted standard-library modules are unsupported and produce
 explicit errors.
 
@@ -121,8 +123,10 @@ not tested claims.
 
 Unsupported in the native backend: `__traceback__` objects and source-line
 echo, class/instance/bound-method/module `repr` and `str`, `yield from`,
-`send`/`throw`/`close`, generator expressions, `StopIteration.value`, async,
-`%` string formatting, metaclass `__call__`/`__getattribute__`, class-header
+`send`/`throw`/`close`, generator expressions, `StopIteration.value` for
+generators, custom `__await__`/generator-based coroutines, async generators/
+`async for`/`async with`/event loops, `%` string formatting, metaclass
+`__call__`/`__getattribute__`, class-header
 `**kwargs`, callable proxy instances, standard-library modules and attributes
 outside the documented subset, `sys.path`/`sys.modules` objects, `os.path`,
 built-in method values that escape a call, unsupported built-in methods and
@@ -225,7 +229,8 @@ not current claims. The native matrix above is authoritative for execution.
 | `import` / `from ... import` | Yes | Yes | Yes | Tested (subset) | Local source modules resolved by the CLI are bundled; `sys`/`math` are built in. Missing modules raise `ModuleNotFoundError`; relative and circular imports are rejected. |
 | `global` / `nonlocal` | Yes | Yes | Yes | In progress | `nonlocal` is covered by the scoping fixture; `global` has unit-level lowering coverage only. |
 | `assert` | Yes | Yes | Yes | In progress | Raises `AssertionError` with the message in executor tests; the optimization flag is not implemented. |
-| `async def` / `async for` / `async with` | Yes | No | Yes | Frontend only | Parsed; runtime and evaluation pending. |
+| `async def` / `await` | Yes | Yes | Yes | Tested (limited) | Calling an `async def` returns a coroutine object; `await` drives nested coroutines, propagates results/exceptions and works through methods/loops/try-finally. Single-shot without external suspension; custom `__await__` is an explicit error. |
+| `async for` / `async with` | Yes | No | Yes | Frontend only | Parsed; async iteration/context managers and the event loop are P7.24. |
 | Decorators | Yes | Yes | Yes | Tested | Function and class decorators, including descriptor-correct class decorators; covered by the decorator fixtures. |
 | `type` alias statement (PEP 695) | Yes | No | Yes | Frontend only | Parsed; runtime and evaluation pending. |
 | Type parameter lists (PEP 695) | Yes | No | Yes | Frontend only | Parsed; runtime and evaluation pending. |
@@ -254,7 +259,7 @@ not current claims. The native matrix above is authoritative for execution.
 | List/set/dict displays | Yes | Yes | Yes | In progress | List displays are covered by fixtures; set/dict displays and unpacking are unit-tested only. |
 | Comprehensions (list/set/dict) | Yes | Yes | Yes | In progress | List comprehensions are covered by the scoping fixture; dict/set comprehensions are unit-tested only. |
 | Generator expressions | Yes | Yes | Yes | Tested | Lazy iteration through the generator machinery. |
-| `await` | Yes | No | Yes | Frontend only | Parsed; runtime and evaluation pending. |
+| `await` | Yes | Yes | Yes | Tested (limited) | Coroutine-to-coroutine await with result/exception propagation; custom `__await__` is an explicit error. |
 | f-string evaluation | Yes | Yes | Yes | Tested | Conversions, format specs and `=` fields; covered by the string fixture. |
 | Identity (`is`, `is not`) | Yes | Yes | Yes | In progress | Singletons and small ints behave as documented; executor-level tests only. Divergences in `docs/COMPATIBILITY.md`. |
 | Membership (`in`, `not in`) | Yes | Yes | Yes | In progress | Strings, sequences, dicts, sets, ranges and bytes are unit-tested; no differential fixture yet. |
@@ -314,7 +319,7 @@ not current claims. The native matrix above is authoritative for execution.
 | `send`, `throw`, `close` | Yes | Yes | Yes | Tested | `send`, `throw` and `close`; generator state attributes are exposed. |
 | `yield from` delegation | Yes | Yes | Yes | Tested | Including the delegated generator's return value. |
 | Generator expressions | Yes | Yes | Yes | Tested | Lazy iteration through the generator machinery. |
-| Async functions and `await` | Yes | No | Yes | Frontend only | Parsed; runtime and evaluation pending. |
+| Async functions and `await` | Yes | Yes | Yes | Tested (limited) | Kind-29 coroutine objects, lazy body start, nested awaits and exception propagation; single-shot driver, custom `__await__` unsupported. |
 | Async generators and `async for` | Yes | No | Yes | Frontend only | Parsed; runtime and evaluation pending. |
 | Event loop / `asyncio` | No | No | No | Not started | Scope to be decided and documented |
 

@@ -210,7 +210,8 @@ var phase7Packages = []workPackage{
 	{
 		ID:       "P7.23",
 		Title:    "Coroutines and await",
-		Evidence: "no differential fixture: coroutines and await are not implemented yet",
+		Fixtures: []string{"async/coroutines.py"},
+		Evidence: "`coroutines.py` (single-shot coroutine driver); coroutine/await runtime tests. Custom `__await__` and real suspension remain gaps",
 	},
 	{
 		ID:       "P7.24",

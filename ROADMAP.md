@@ -649,7 +649,7 @@ expressions, async, `match`, `%` formatting, the pure-Python stdlib batches and
 the remaining tasks are still open. Sets iterate in insertion order rather than
 CPython hash order (`docs/COMPATIBILITY.md`).
 
-The remaining work is split into assignable packages **P7.21–P7.24 and
+The remaining work is split into assignable packages **P7.21–P7.22, P7.24 and
 P7.32–P7.34** below; the design rationale
 is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
@@ -1018,12 +1018,24 @@ is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       filtered forms.
       Done when: generator-expression fixtures match CPython.
 
-- [ ] **P7.23 — Coroutines and `await`**
+- [x] **P7.23 — Coroutines and `await`**
       Owner: Codegen.
       Depends: P7.20, P7.17.
       Deliverable: coroutine state machine, `await` chaining, `__await__`,
       coroutine result/exception propagation.
       Done when: coroutine fixtures match CPython under a documented driver.
+      Evidence: `coroutine_ir.go`, `coroutine_runtime_test.go`,
+      `async/coroutines.py`. Calling `async def` returns a kind-29 coroutine
+      object without running the body; `AWAIT` drives nested coroutines,
+      propagates results/pending exceptions, and works through
+      methods/bound/first-class call values, loops and
+      `try`/`except`/`finally`. A plain `send(None)`/`StopIteration.value`
+      driver keeps the fixture CPython-compatible. Because the current slice
+      has no external suspension, the body is single-shot over a heap frame
+      rather than a fabricated resume machine. Gaps: custom `__await__`/
+      generator-based coroutines (P7.21), non-None `send`, async
+      generators/`async for`/`async with`/event loop (P7.24), and coroutine
+      introspection attributes.
 
 - [ ] **P7.24 — Async generators, `async for`, `async with`, event loop**
       Owner: Codegen; Architect for the event-loop scope decision.
@@ -1190,25 +1202,26 @@ is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 ### Suggested parallel lanes
 
-P7.00–P7.20, P7.25–P7.31 and the P7.04b decorator slice are done.
-The current frontier is P7.21 (`yield from`/`send`/`throw`/`close`), P7.23
-(coroutines/`await`) and P7.32 (stdlib batch 2). P7.17 now gates them.
+P7.00–P7.20, P7.23, P7.25–P7.31 and the P7.04b decorator slice are done.
+The current frontier is P7.21 (`yield from`/`send`/`throw`/`close`), P7.24
+(async iteration/event loop) and P7.32 (stdlib batch 2).
 
 Sequential because they change the same value/call model:
 
 - P7.20 is done; P7.21 → P7.22
-- P7.23 → P7.24
+- P7.23 is done; P7.24
 - P7.25–P7.27 are done
 - P7.28–P7.31 are done; P7.32
-- P7.33 → P7.34 after P7.24/P7.32
+- P7.33 → P7.34 after P7.22/P7.24/P7.32
 
 Can run concurrently with those chains once their own dependencies are green:
 
-- **[parallel]** P7.21 generators and P7.23 coroutines now (P7.17 done).
+- **[parallel]** P7.21 generators and P7.24 async iteration now (P7.17/P7.23
+  done).
 - **[parallel]** P7.32 stdlib batch 2 now (P7.17 done).
 - **[parallel]** P7.33 fixture families may be written ahead of a package, but
   the golden is merged only with the implementation; final aggregation waits
-  for P7.24/P7.32.
+  for P7.22/P7.24/P7.32.
 
 Shared-file conflict points that must be owned or serialized:
 
