@@ -45,6 +45,7 @@ type emitter struct {
 	zipList     []int
 	methods     map[int]methodBinding
 	uses        map[int]*valueUse
+	msgs        containerMessages
 }
 
 func emit(program *ir.Program) (string, error) {
@@ -67,20 +68,29 @@ func emit(program *ir.Program) (string, error) {
 		uses:        make(map[int]*valueUse),
 	}
 	e.scan()
+	m := e.containerMessages()
+	e.msgs = m
 	for index, fn := range program.Functions {
 		if fn == nil {
 			return "", fmt.Errorf("native: nil function")
 		}
-		if err := e.function(index, fn); err != nil {
+		if err := e.function(index, fn, m); err != nil {
 			if strings.Contains(err.Error(), "not supported") {
 				return "", &UnsupportedError{Err: err}
 			}
 			return "", err
 		}
+		layout, err := e.layoutOf(fn)
+		if err != nil {
+			return "", err
+		}
+		if err := e.functionBinder(index, fn, layout); err != nil {
+			return "", err
+		}
 	}
 	e.main()
 	e.floatHelpers()
-	e.containerHelpers()
+	e.containerHelpers(m)
 	return e.finish(), nil
 }
 
@@ -103,15 +113,31 @@ func (e *emitter) scan() {
 			}
 		}
 	}
+	type globalStore struct {
+		count int
+		fn    *ir.Function
+	}
+	stores := make(map[string]*globalStore)
 	for _, fn := range e.program.Functions {
 		for _, block := range fn.Blocks {
 			for _, instr := range block.Instructions {
 				if instr.Op == ir.OpStoreGlobal && len(instr.Args) == 1 && instr.Args[0] != nil {
+					info := stores[instr.Name]
+					if info == nil {
+						info = &globalStore{}
+						stores[instr.Name] = info
+					}
+					info.count++
 					if target, ok := e.valueFunc[instr.Args[0].ID]; ok {
-						e.globalFunc[instr.Name] = target
+						info.fn = target
 					}
 				}
 			}
+		}
+	}
+	for name, info := range stores {
+		if info.count == 1 && info.fn != nil {
+			e.globalFunc[name] = info.fn
 		}
 	}
 }
@@ -141,12 +167,25 @@ func (e *emitter) global(name string) string {
 	return label
 }
 
-func (e *emitter) function(index int, fn *ir.Function) error {
-	e.line("define i64 @scute_fn_%d(i32 %%argc, ptr %%argv) {", index)
+func (e *emitter) function(index int, fn *ir.Function, m containerMessages) error {
+	e.line("define i64 @scute_fn_%d(i32 %%argc, ptr %%argv, i64 %%closure) {", index)
 	e.line("entry:")
-	for i := range fn.Slots {
-		e.line("  %%slot%d = alloca i64", i)
-		e.line("  store i64 %d, ptr %%slot%d", tagNone, i)
+	for i, slot := range fn.Slots {
+		switch slot.Kind {
+		case ir.CellSlot:
+			e.line("  %%cell%d = alloca i64", i)
+			cell := e.temp()
+			e.line("  %s = call i64 @scute_cell_new()", cell)
+			e.line("  store i64 %s, ptr %%cell%d", cell, i)
+		case ir.FreeSlot:
+			e.line("  %%cell%d = alloca i64", i)
+		default:
+			e.line("  %%slot%d = alloca i64", i)
+			e.line("  store i64 %d, ptr %%slot%d", tagNone, i)
+		}
+	}
+	if err := e.bindClosure(fn); err != nil {
+		return err
 	}
 	if err := e.bindParameters(fn); err != nil {
 		return err
@@ -207,12 +246,18 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 		}
 		e.line("  store i64 %d, ptr %%slot%d", tagNone, slot)
 		return nil
+	case ir.OpLoadCell, ir.OpLoadFree:
+		return e.loadCell(fn, instr)
+	case ir.OpStoreCell, ir.OpStoreFree:
+		return e.storeCell(fn, instr)
+	case ir.OpDeleteCell, ir.OpDeleteFree:
+		return e.deleteCell(fn, instr)
 	case ir.OpLoadGlobal, ir.OpLoadName:
 		if target, ok := e.globalFunc[instr.Name]; ok {
 			if len(instr.Results) > 0 && instr.Results[0] != nil {
 				e.valueFunc[instr.Results[0].ID] = target
 			}
-			e.assign(instr, "i64 0")
+			e.assign(instr, fmt.Sprintf("load i64, ptr %s", e.global(instr.Name)))
 			return nil
 		}
 		if nativeBuiltin(instr.Name) && !e.shadowed[instr.Name] {
@@ -290,10 +335,54 @@ func (e *emitter) instruction(fn *ir.Function, instr *ir.Instruction) error {
 		if err := e.storeFunctionDefaults(instr); err != nil {
 			return err
 		}
+		layout, err := e.layoutOf(instr.Func)
+		if err != nil {
+			return err
+		}
+		defaults := len(instr.Defaults)
+		required := len(layout.positional) - defaults
+		simple := 0
+		if layout.varArg == nil && len(layout.keywordOnly) == 0 && layout.kwArg == nil {
+			simple = 1
+		}
 		if len(instr.Results) > 0 && instr.Results[0] != nil {
 			e.valueFunc[instr.Results[0].ID] = instr.Func
 		}
-		e.assign(instr, "i64 0")
+		code := e.temp()
+		e.line("  %s = ptrtoint ptr @scute_bind_%d to i64", code, e.functionIndex(instr.Func))
+		fnval := e.temp()
+		e.line("  %s = call i64 @scute_function_new(i64 %s, i64 %d, i64 %d, i64 %d, i64 %d)",
+			fnval, code, len(layout.positional), simple, len(instr.Cells), required)
+		if defaults > 0 || len(instr.Cells) > 0 {
+			fnaddr := e.temp()
+			e.line("  %s = and i64 %s, -8", fnaddr, fnval)
+			fnptr := e.temp()
+			e.line("  %s = inttoptr i64 %s to ptr", fnptr, fnaddr)
+			for index, def := range instr.Defaults {
+				value := fmt.Sprintf("%d", tagNone)
+				if def != nil {
+					value, err = e.value(def)
+					if err != nil {
+						return err
+					}
+				}
+				target := e.temp()
+				e.line("  %s = getelementptr i64, ptr %s, i64 %d", target, fnptr, 6+index)
+				e.line("  store i64 %s, ptr %s", value, target)
+			}
+			for capture, cell := range instr.Cells {
+				slot, ok := slotIndex(fn, cell.Slot)
+				if !ok {
+					return fmt.Errorf("native: closure slot %q has no cell", cell.Name)
+				}
+				cellValue := e.temp()
+				e.line("  %s = load i64, ptr %%cell%d", cellValue, slot)
+				target := e.temp()
+				e.line("  %s = getelementptr i64, ptr %s, i64 %d", target, fnptr, 6+defaults+capture)
+				e.line("  store i64 %s, ptr %s", cellValue, target)
+			}
+		}
+		e.assign(instr, "i64 "+fnval)
 		return nil
 	case ir.OpJump:
 		e.line("  br label %%b%d", instr.Blocks[0].ID)
@@ -434,7 +523,41 @@ func (e *emitter) call(instr *ir.Instruction) error {
 			return e.emitAllAnyBuiltin(instr, "any", 0)
 		}
 	}
-	return fmt.Errorf("native: dynamic calls are not supported by the native backend yet")
+	return e.indirectCall(instr)
+}
+
+// indirectCall lowers a call whose callee is a runtime function value. The call
+// passes positional arguments and a keyword dictionary to the callee's binder,
+// which performs the binding with the callee's compile-time signature. Star
+// expansion is still rejected (P7.03c).
+func (e *emitter) indirectCall(instr *ir.Instruction) error {
+	callee, err := e.value(instr.Args[0])
+	if err != nil {
+		return err
+	}
+	argv, argc, err := e.positionalArgs(instr.Call)
+	if err != nil {
+		return err
+	}
+	kwdict, err := e.keywordArgs(instr.Call)
+	if err != nil {
+		return err
+	}
+	e.assign(instr, fmt.Sprintf("call i64 @scute_call_value(i64 %s, i32 %s, ptr %s, i64 %s)",
+		callee, argc, argv, kwdict))
+	return nil
+}
+
+// keywordName returns the tagged string used as a keyword dictionary key.
+func (e *emitter) keywordName(name string) (string, error) {
+	if name == "" {
+		return "", fmt.Errorf("native: keyword argument has no name")
+	}
+	pointer := e.temp()
+	e.line("  %s = ptrtoint ptr %s to i64", pointer, e.str(name))
+	tagged := e.temp()
+	e.line("  %s = or i64 %s, %d", tagged, pointer, tagStr)
+	return tagged, nil
 }
 
 func (e *emitter) assign(instr *ir.Instruction, expression string) {
@@ -486,7 +609,7 @@ func (e *emitter) functionIndex(fn *ir.Function) int {
 func (e *emitter) main() {
 	e.line("define i32 @main() {")
 	e.line("entry:")
-	e.line("  %%result = call i64 @scute_fn_0(i32 0, ptr null)")
+	e.line("  %%result = call i64 @scute_fn_0(i32 0, ptr null, i64 0)")
 	e.line("  ret i32 0")
 	e.line("}")
 	e.line("")
@@ -516,6 +639,7 @@ declare i64 @scute_rt_compare(i64, i64, i64)
 declare void @scute_rt_error(ptr)
 declare ptr @scute_rt_str(i64)
 declare void @scute_rt_write_raw(ptr)
+declare ptr @scute_rt_map(i64)
 `)
 	out.WriteString(strings.TrimPrefix(e.out.String(), "; Scute native module\n"))
 	return out.String()

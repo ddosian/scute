@@ -7,7 +7,8 @@ import "fmt"
 // Sequence concatenation and repetition were container-only; strings now take
 // part in the same dispatch. A string is tag 4 and its payload is a
 // NUL-terminated UTF-8 buffer, so concatenation and repetition copy bytes and
-// allocate the result from the container arena. Every failure mode is explicit:
+// allocate the result from the general container allocator. Every failure mode
+// is explicit:
 // a non-integer repeat count raises TypeError, and a repeat that cannot be
 // represented raises OverflowError or MemoryError before anything is written.
 //
@@ -188,10 +189,10 @@ check_dict_op:
   br i1 %%both_dict, label %%check_dict_union, label %%check_repeat
 check_dict_union:
   %%dict_union = icmp eq i64 %%op, 9
-  br i1 %%dict_union, label %%dict_union_bad, label %%delegate
-dict_union_bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  br i1 %%dict_union, label %%dict_union_ok, label %%delegate
+dict_union_ok:
+  %%united = call i64 @scute_dict_union(i64 %%a, i64 %%b)
+  ret i64 %%united
 check_set_op:
   %%op_union = icmp eq i64 %%op, 9
   %%op_inter = icmp eq i64 %%op, 11
@@ -257,5 +258,5 @@ delegate:
 }
 
 `, m.repeatCount, m.repeatTooLarge, containerKindSet, containerKindSet,
-		containerKindDict, containerKindDict, m.dictUnion)
+		containerKindDict, containerKindDict)
 }

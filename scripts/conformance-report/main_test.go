@@ -70,6 +70,30 @@ func TestSuiteCounts(t *testing.T) {
 	}
 }
 
+func TestAreaAndCounts(t *testing.T) {
+	t.Parallel()
+	fixtures := []string{"semantics/a.py", "semantics/b.py", "exceptions/c.py", "root.py"}
+	if got, want := strings.Join(fixtureAreas(fixtures), ","), "(root),exceptions,semantics"; got != want {
+		t.Fatalf("fixtureAreas = %q, want %q", got, want)
+	}
+	results := map[string]*testResult{
+		nativeTest:                      {action: "pass"},
+		nativeTest + "/semantics/a.py":  {action: "pass"},
+		nativeTest + "/semantics/b.py":  {action: "skip", messages: []string{"unsupported"}},
+		nativeTest + "/exceptions/c.py": {action: "fail"},
+	}
+	s := newSuite(nativeTest, fixtures, results)
+	if got := s.areaCounts(fixtures, "semantics"); got.pass != 1 || got.skip != 1 || got.total() != 2 {
+		t.Errorf("semantics counts = %+v, want pass=1 skip=1 total=2", got)
+	}
+	if got := s.areaCounts(fixtures, "exceptions"); got.fail != 1 || got.total() != 1 {
+		t.Errorf("exceptions counts = %+v, want fail=1 total=1", got)
+	}
+	if got := s.areaCounts(fixtures, "(root)"); got.notRun != 1 || got.total() != 1 {
+		t.Errorf("root counts = %+v, want not-run=1 total=1", got)
+	}
+}
+
 func TestOverallStatement(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

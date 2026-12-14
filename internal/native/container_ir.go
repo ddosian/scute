@@ -42,11 +42,13 @@ import "fmt"
 // order, which is a deliberate divergence from CPython's hash order; see
 // container_set_ir.go.
 //
-// Container payloads are allocated from a fixed 32 MiB BSS arena by a bump
-// allocator. Nothing is ever freed or reused: this is a fixed arena, not a
-// reclaiming allocator, so long-running programs that allocate in a loop will
-// eventually exhaust it. Exhaustion is an explicit MemoryError, never memory
-// corruption or a wrong answer.
+// Container payloads are allocated by a general bump allocator backed by
+// runtime-provided memory mappings. It starts empty and requests a new mapping
+// whenever the current chunk cannot satisfy an allocation, so programs are not
+// limited by a fixed arena. Nothing is ever freed or reused: this is a general
+// allocator, not yet a reclaiming one, so total memory grows with allocation.
+// A failed mapping request is an explicit MemoryError, never memory corruption
+// or a wrong answer.
 //
 // Growing a dict or a set allocates a larger object and copies its entries,
 // exactly like list growth. Because a Python name or container may still hold
@@ -56,16 +58,18 @@ import "fmt"
 // keep observing the live object without rewriting every owner.
 
 const (
-	containerArenaBytes  = 32 << 20
+	// containerChunkBytes is the size of one allocator mapping. Allocations
+	// larger than a chunk get a dedicated mapping of their own.
+	containerChunkBytes  = 1 << 20
 	containerReprBytes   = 1 << 20
 	containerReprLimit   = containerReprBytes - 1
-	containerArenaWords  = containerArenaBytes / 8
 	containerKindIter    = 8
 	containerKindRange   = 9
 	containerKindSlice   = 10
 	containerKindDict    = 11
 	containerKindSet     = 12
 	containerKindMoved   = 13
+	containerKindFunc    = 14
 	containerDepthLimit  = 100
 	containerMaxIntValue = (1 << 60) - 1
 	containerMinIntValue = -(1 << 60)
@@ -75,8 +79,7 @@ const (
 // assembly runtimes only provide scute_rt_str, scute_rt_truth, scute_rt_binary,
 // scute_rt_compare, scute_rt_error and scute_rt_write_raw; all container logic
 // lives here so the targets cannot drift apart.
-func (e *emitter) containerHelpers() {
-	m := e.containerMessages()
+func (e *emitter) containerHelpers(m containerMessages) {
 	e.emitContainerData()
 	e.emitHeapAlloc(m)
 	e.emitContainerPrimitives(m)
@@ -93,9 +96,10 @@ func (e *emitter) containerHelpers() {
 	e.emitItemSupport(m)
 	e.emitItemMutationSupport(m)
 	e.emitSliceSupport(m)
+	e.emitSliceAssignmentSupport(m)
 	e.emitIterationSupport(m)
 	e.emitUnpackSupport(m)
-	e.emitEqualitySupport()
+	e.emitEqualitySupport(m)
 	e.emitContainsSupport(m)
 	e.emitCompareSupport(m)
 	e.emitBinarySupport(m)
@@ -105,19 +109,22 @@ func (e *emitter) containerHelpers() {
 	e.emitBuiltinOrderSupport()
 	e.emitBuiltinScalarSupport(m)
 	e.emitMethodSupport()
+	e.emitFunctionSupport(m)
 	e.emitPrintSupport()
 }
 
 func (e *emitter) emitContainerData() {
-	e.line("@.scute_heap = internal global [%d x i8] zeroinitializer, align 8", containerArenaBytes)
-	e.line("@.scute_heap_used = internal global i64 0, align 8")
+	e.line("@.scute_heap_ptr = internal global ptr null, align 8")
+	e.line("@.scute_heap_end = internal global ptr null, align 8")
 	e.line("@.scute_repr_buf = internal global [%d x i8] zeroinitializer, align 8", containerReprBytes)
 	e.line(`@.scute_hex = private unnamed_addr constant [17 x i8] c"0123456789abcdef\00", align 1`)
 	e.line("")
 }
 
-// emitHeapAlloc emits the bump allocator. Blocks are aligned to eight bytes so
-// pointer tags fit in the low bits.
+// emitHeapAlloc emits the general bump allocator. Blocks are aligned to eight
+// bytes so pointer tags fit in the low bits. The allocator starts with no
+// storage: the first allocation, and every allocation that does not fit in the
+// current chunk, asks the runtime for a fresh mapping through scute_rt_map.
 func (e *emitter) emitHeapAlloc(m containerMessages) {
 	fmt.Fprintf(&e.out, `define internal ptr @scute_alloc(i64 %%bytes) {
 entry:
@@ -126,17 +133,42 @@ entry:
   %%pad0 = sub i64 8, %%rem
   %%pad = select i1 %%nonzero, i64 %%pad0, i64 0
   %%size = add i64 %%bytes, %%pad
-  %%too_big = icmp ugt i64 %%size, %d
-  br i1 %%too_big, label %%full, label %%check
-check:
-  %%used = load i64, ptr @.scute_heap_used
-  %%next = add i64 %%used, %%size
-  %%over = icmp ugt i64 %%next, %d
-  br i1 %%over, label %%full, label %%ok
+  %%overflow = icmp ult i64 %%size, %%bytes
+  %%zero = icmp eq i64 %%size, 0
+  %%sized = select i1 %%zero, i64 8, i64 %%size
+  br i1 %%overflow, label %%full, label %%try
+try:
+  %%ptr = load ptr, ptr @.scute_heap_ptr
+  %%end = load ptr, ptr @.scute_heap_end
+  %%ptr_i = ptrtoint ptr %%ptr to i64
+  %%end_i = ptrtoint ptr %%end to i64
+  %%next_i = add i64 %%ptr_i, %%sized
+  %%wrap = icmp ult i64 %%next_i, %%ptr_i
+  %%fits = icmp ule i64 %%next_i, %%end_i
+  %%not_wrap = xor i1 %%wrap, true
+  %%has_storage = icmp ne ptr %%ptr, null
+  %%usable0 = and i1 %%fits, %%not_wrap
+  %%usable = and i1 %%usable0, %%has_storage
+  br i1 %%usable, label %%ok, label %%grow
 ok:
-  store i64 %%next, ptr @.scute_heap_used
-  %%base = getelementptr [%d x i8], ptr @.scute_heap, i64 0, i64 %%used
-  ret ptr %%base
+  %%next = inttoptr i64 %%next_i to ptr
+  store ptr %%next, ptr @.scute_heap_ptr
+  ret ptr %%ptr
+grow:
+  %%large = icmp ugt i64 %%sized, %d
+  %%want = select i1 %%large, i64 %%sized, i64 %d
+  %%chunk = call ptr @scute_rt_map(i64 %%want)
+  %%null = icmp eq ptr %%chunk, null
+  br i1 %%null, label %%full, label %%carve
+carve:
+  %%base = ptrtoint ptr %%chunk to i64
+  %%used = add i64 %%base, %%sized
+  %%limit = add i64 %%base, %%want
+  %%nextp = inttoptr i64 %%used to ptr
+  %%limitp = inttoptr i64 %%limit to ptr
+  store ptr %%nextp, ptr @.scute_heap_ptr
+  store ptr %%limitp, ptr @.scute_heap_end
+  ret ptr %%chunk
 full:
   call void @scute_rt_error(ptr %s)
   unreachable
@@ -155,8 +187,8 @@ full:
   unreachable
 }
 
-`, containerArenaBytes, containerArenaBytes, containerArenaBytes, m.arena,
-		containerArenaWords, m.arena)
+`, containerChunkBytes, containerChunkBytes, m.arena,
+		1<<57, m.arena)
 }
 
 // emitContainerPrimitives emits small helpers shared by the container code:

@@ -283,6 +283,33 @@ finish:
   ret i64 3
 }
 
+define internal i64 @scute_m_list_sort(i64 %%recv, i64 %%a0, i64 %%a1, i64 %%argc) {
+entry:
+  %%live = call i64 @scute_list_resolve(i64 %%recv)
+  %%sorted = call i64 @scute_sorted_value(i64 %%live)
+  %%saddr = and i64 %%sorted, -8
+  %%sptr = inttoptr i64 %%saddr to ptr
+  %%laddr = and i64 %%live, -8
+  %%lptr = inttoptr i64 %%laddr to ptr
+  %%len = load i64, ptr %%sptr
+  br label %%loop
+loop:
+  %%i = phi i64 [ 0, %%entry ], [ %%inext, %%body ]
+  %%done = icmp sge i64 %%i, %%len
+  br i1 %%done, label %%finish, label %%body
+body:
+  %%soff = add i64 %%i, 2
+  %%sp = getelementptr i64, ptr %%sptr, i64 %%soff
+  %%value = load i64, ptr %%sp
+  %%doff = add i64 %%i, 2
+  %%dp = getelementptr i64, ptr %%lptr, i64 %%doff
+  store i64 %%value, ptr %%dp
+  %%inext = add i64 %%i, 1
+  br label %%loop
+finish:
+  ret i64 3
+}
+
 define internal i64 @scute_m_list_clear(i64 %%recv, i64 %%a0, i64 %%a1, i64 %%argc) {
 entry:
   %%live = call i64 @scute_list_resolve(i64 %%recv)

@@ -45,6 +45,7 @@
 .extern GetStdHandle
 .extern WriteFile
 .extern ExitProcess
+.extern VirtualAlloc
 
 // CHECK61 reg, scratch, err
 // Branch to `err` when `reg` is outside the signed 61-bit int payload range
@@ -138,6 +139,27 @@ scute_rt_exit:
     sub rsp, 40
     call ExitProcess
     int3
+
+// ---------------------------------------------------------------------------
+// void* scute_rt_map(size_t bytes)
+// Commits a fresh read/write region through VirtualAlloc. Returns null on
+// failure; the allocator reports that as MemoryError.
+// ---------------------------------------------------------------------------
+.globl scute_rt_map
+.def scute_rt_map
+.scl 2
+.type 32
+.endef
+.p2align 4
+scute_rt_map:
+    sub rsp, 40
+    mov rdx, rcx                      // dwSize
+    xor ecx, ecx                      // lpAddress = NULL
+    mov r8d, 0x3000                   // MEM_COMMIT | MEM_RESERVE
+    mov r9d, 4                        // PAGE_READWRITE
+    call VirtualAlloc
+    add rsp, 40
+    ret
 
 // ---------------------------------------------------------------------------
 // void scute_rt_error(const char* message)

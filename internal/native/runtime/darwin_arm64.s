@@ -72,6 +72,28 @@ _scute_rt_exit:
     brk #0
 
 // ---------------------------------------------------------------------------
+// void* scute_rt_map(size_t bytes)
+// Requests a fresh anonymous read/write mapping through mmap. Returns null on
+// failure; the allocator reports that as MemoryError.
+// ---------------------------------------------------------------------------
+.globl _scute_rt_map
+.p2align 2
+_scute_rt_map:
+    mov x1, x0
+    mov x0, #0
+    mov x2, #3
+    mov x3, #0x1002
+    mov x4, #-1
+    mov x5, #0
+    mov x16, #197
+    svc #0x80
+    b.cs Lmap_failed
+    ret
+Lmap_failed:
+    mov x0, #0
+    ret
+
+// ---------------------------------------------------------------------------
 // void scute_rt_error(const char* message)
 // Writes a traceback header, the message (if non-null), and a newline to
 // stderr, then exits with status 1. Never returns.

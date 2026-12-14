@@ -222,8 +222,14 @@ entry:
   ret i64 %%raw
 }
 
-define internal i64 @scute_dict_equal(i64 %%a, i64 %%b) {
+define internal i64 @scute_dict_equal(i64 %%a, i64 %%b, i64 %%depth) {
 entry:
+  %%deep = icmp sge i64 %%depth, %d
+  br i1 %%deep, label %%dict_deep, label %%dict_body
+dict_deep:
+  call void @scute_rt_error(ptr %s)
+  unreachable
+dict_body:
   %%ra = call i64 @scute_resolve_boxed(i64 %%a)
   %%rb = call i64 @scute_resolve_boxed(i64 %%b)
   %%apaddr = and i64 %%ra, -8
@@ -237,7 +243,7 @@ entry:
   %%different = icmp ne i64 %%alen, %%blen
   br i1 %%different, label %%false, label %%loop
 loop:
-  %%i = phi i64 [ 0, %%entry ], [ %%inext, %%next ]
+  %%i = phi i64 [ 0, %%dict_body ], [ %%inext, %%next ]
   %%done = icmp sge i64 %%i, %%alen
   br i1 %%done, label %%true, label %%body
 body:
@@ -256,7 +262,7 @@ compare:
   %%bvoff = add i64 %%bslot, 4
   %%bvp = getelementptr i64, ptr %%bp, i64 %%bvoff
   %%bv = load i64, ptr %%bvp
-  %%same = call i64 @scute_equal_value(i64 %%av, i64 %%bv)
+  %%same = call i64 @scute_equal_value_depth(i64 %%av, i64 %%bv, i64 %%depth)
   %%equal = icmp ne i64 %%same, 0
   br i1 %%equal, label %%next, label %%false
 next:
@@ -266,6 +272,63 @@ true:
   ret i64 1
 false:
   ret i64 0
+}
+
+define internal i64 @scute_dict_union(i64 %%a, i64 %%b) {
+entry:
+  %%ra = call i64 @scute_resolve_boxed(i64 %%a)
+  %%rb = call i64 @scute_resolve_boxed(i64 %%b)
+  %%apaddr = and i64 %%ra, -8
+  %%ap = inttoptr i64 %%apaddr to ptr
+  %%bpaddr = and i64 %%rb, -8
+  %%bp = inttoptr i64 %%bpaddr to ptr
+  %%alenp = getelementptr i64, ptr %%ap, i64 1
+  %%alen = load i64, ptr %%alenp
+  %%blenp = getelementptr i64, ptr %%bp, i64 1
+  %%blen = load i64, ptr %%blenp
+  %%total = add i64 %%alen, %%blen
+  %%out0 = call i64 @scute_dict_new(i64 %%total)
+  br label %%a_loop
+a_loop:
+  %%ai = phi i64 [ 0, %%entry ], [ %%ainext, %%a_next ]
+  %%da = phi i64 [ %%out0, %%entry ], [ %%dan, %%a_next ]
+  %%adone = icmp sge i64 %%ai, %%alen
+  br i1 %%adone, label %%b_start, label %%a_body
+a_body:
+  %%aslot = mul i64 %%ai, 2
+  %%akoff = add i64 %%aslot, 3
+  %%akp = getelementptr i64, ptr %%ap, i64 %%akoff
+  %%ak = load i64, ptr %%akp
+  %%avoff = add i64 %%aslot, 4
+  %%avp = getelementptr i64, ptr %%ap, i64 %%avoff
+  %%av = load i64, ptr %%avp
+  %%dan = call i64 @scute_dict_put(i64 %%da, i64 %%ak, i64 %%av)
+  br label %%a_next
+a_next:
+  %%ainext = add i64 %%ai, 1
+  br label %%a_loop
+b_start:
+  br label %%b_loop
+b_loop:
+  %%bi = phi i64 [ 0, %%b_start ], [ %%binext, %%b_next ]
+  %%db = phi i64 [ %%da, %%b_start ], [ %%dbn, %%b_next ]
+  %%bdone = icmp sge i64 %%bi, %%blen
+  br i1 %%bdone, label %%done, label %%b_body
+b_body:
+  %%bslot = mul i64 %%bi, 2
+  %%bkoff = add i64 %%bslot, 3
+  %%bkp = getelementptr i64, ptr %%bp, i64 %%bkoff
+  %%bk = load i64, ptr %%bkp
+  %%bvoff = add i64 %%bslot, 4
+  %%bvp = getelementptr i64, ptr %%bp, i64 %%bvoff
+  %%bv = load i64, ptr %%bvp
+  %%dbn = call i64 @scute_dict_put(i64 %%db, i64 %%bk, i64 %%bv)
+  br label %%b_next
+b_next:
+  %%binext = add i64 %%bi, 1
+  br label %%b_loop
+done:
+  ret i64 %%db
 }
 
 define internal i64 @scute_repr_dict(i64 %%value, ptr %%buf, i64 %%pos, i64 %%depth) {
@@ -319,5 +382,6 @@ deep_error:
 `, containerKindDict,
 		m.keyError, containerReprBytes,
 		containerKindMoved,
+		containerDepthLimit, m.orderRecursion,
 		containerDepthLimit, open, comma, colon, close, m.recursion)
 }

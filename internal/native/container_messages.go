@@ -24,10 +24,8 @@ type containerMessages struct {
 	tupleAssign    string
 	strAssign      string
 	assignGeneric  string
-	sliceAssign    string
 	sliceStepZero  string
 	sliceIndexType string
-	rangeSlice     string
 	appendTarget   string
 	rangeZeroStep  string
 	rangeArgs      string
@@ -62,7 +60,6 @@ type containerMessages struct {
 	unhashableSlice string
 	notObject       string
 	keyError        string
-	dictUnion       string
 	setSubscript    string
 	setAssign       string
 	setDelete       string
@@ -70,16 +67,32 @@ type containerMessages struct {
 	strDelete       string
 	deleteGeneric   string
 	sliceDelete     string
+	sliceLength     string
+	sliceSource     string
 	listDelete      string
 
-	formatSpec    string
-	intArgument   string
-	floatArgument string
-	intLiteral    string
-	floatLiteral  string
-	floatLimited  string
-	intNaN        string
-	intInfinity   string
+	formatSpec         string
+	dictChanged        string
+	setChanged         string
+	orderRecursion     string
+	notCallable        string
+	indirectSig        string
+	indirectArity      string
+	missingArgs        string
+	dupKeyword         string
+	missingKeywordOnly string
+	unexpectedKeyword  string
+	mappingArg         string
+	keywordString      string
+	closureMissing     string
+	unboundCell        string
+	intArgument        string
+	floatArgument      string
+	intLiteral         string
+	floatLiteral       string
+	floatLimited       string
+	intNaN             string
+	intInfinity        string
 
 	minEmpty       string
 	maxEmpty       string
@@ -90,7 +103,7 @@ type containerMessages struct {
 
 func (e *emitter) containerMessages() containerMessages {
 	return containerMessages{
-		arena:          e.str("MemoryError: container arena exhausted (32 MiB)"),
+		arena:          e.str("MemoryError: memory allocation failed"),
 		reprFull:       e.str("MemoryError: representation buffer exhausted (1 MiB)"),
 		recursion:      e.str("RecursionError: maximum recursion depth exceeded while getting the repr of an object"),
 		notIterable:    e.str("TypeError: object is not iterable"),
@@ -105,10 +118,8 @@ func (e *emitter) containerMessages() containerMessages {
 		tupleAssign:    e.str("TypeError: 'tuple' object does not support item assignment"),
 		strAssign:      e.str("TypeError: 'str' object does not support item assignment"),
 		assignGeneric:  e.str("TypeError: object does not support item assignment"),
-		sliceAssign:    e.str("TypeError: slice assignment is not supported yet"),
 		sliceStepZero:  e.str("ValueError: slice step cannot be zero"),
 		sliceIndexType: e.str("TypeError: slice indices must be integers or None or have an __index__ method"),
-		rangeSlice:     e.str("TypeError: range slicing is not supported yet"),
 		appendTarget:   e.str("TypeError: LIST_APPEND target is not a list"),
 		rangeZeroStep:  e.str("ValueError: range() arg 3 must not be zero"),
 		rangeArgs:      e.str("TypeError: range() arguments must be integers"),
@@ -118,7 +129,7 @@ func (e *emitter) containerMessages() containerMessages {
 		intOverflow:    e.str("OverflowError: integer overflow"),
 		membership:     e.str("TypeError: argument is not iterable"),
 		stringMember:   e.str("TypeError: 'in <string>' requires string as left operand"),
-		unorderable:    e.str("TypeError: unorderable types: container ordering is not supported yet"),
+		unorderable:    e.str("TypeError: unorderable types"),
 		lenInt:         e.str("TypeError: object of type 'int' has no len()"),
 		lenBool:        e.str("TypeError: object of type 'bool' has no len()"),
 		lenNone:        e.str("TypeError: object of type 'NoneType' has no len()"),
@@ -143,7 +154,6 @@ func (e *emitter) containerMessages() containerMessages {
 		unhashableSlice: e.str("TypeError: unhashable type: 'slice'"),
 		notObject:       e.str("TypeError: value is not a supported runtime object"),
 		keyError:        e.str("KeyError: "),
-		dictUnion:       e.str("TypeError: dict union is not supported yet"),
 		setSubscript:    e.str("TypeError: 'set' object is not subscriptable"),
 		setAssign:       e.str("TypeError: 'set' object does not support item assignment"),
 		setDelete:       e.str("TypeError: 'set' object does not support item deletion"),
@@ -151,16 +161,32 @@ func (e *emitter) containerMessages() containerMessages {
 		strDelete:       e.str("TypeError: 'str' object doesn't support item deletion"),
 		deleteGeneric:   e.str("TypeError: object doesn't support item deletion"),
 		sliceDelete:     e.str("TypeError: slice deletion is not supported yet"),
+		sliceLength:     e.str("ValueError: attempt to assign sequence to an extended slice of a different size"),
+		sliceSource:     e.str("TypeError: can only assign an iterable"),
 		listDelete:      e.str("IndexError: list assignment index out of range"),
 
-		formatSpec:    e.str("NotImplementedError: format specifications are not supported yet"),
-		intArgument:   e.str("TypeError: int() argument must be a string or a real number"),
-		floatArgument: e.str("TypeError: float() argument must be a string or a real number"),
-		intLiteral:    e.str("ValueError: invalid literal for int() with base 10"),
-		floatLiteral:  e.str("ValueError: could not convert string to float"),
-		floatLimited:  e.str("ValueError: float() string parsing supports at most 15 significant digits and exponents in [-22, 22]"),
-		intNaN:        e.str("ValueError: cannot convert float NaN to integer"),
-		intInfinity:   e.str("OverflowError: cannot convert float infinity to integer"),
+		formatSpec:         e.str("NotImplementedError: format specifications are not supported yet"),
+		dictChanged:        e.str("RuntimeError: dictionary changed size during iteration"),
+		setChanged:         e.str("RuntimeError: Set changed size during iteration"),
+		orderRecursion:     e.str("RecursionError: maximum recursion depth exceeded while comparing containers"),
+		notCallable:        e.str("TypeError: object is not callable"),
+		indirectSig:        e.str("TypeError: indirect calls to functions with defaults, keyword-only parameters or varargs are not supported yet"),
+		indirectArity:      e.str("TypeError: function called with the wrong number of positional arguments"),
+		missingArgs:        e.str("TypeError: function missing required positional arguments"),
+		dupKeyword:         e.str("TypeError: function got multiple values for a parameter"),
+		missingKeywordOnly: e.str("TypeError: function missing required keyword-only argument"),
+		unexpectedKeyword:  e.str("TypeError: function got an unexpected keyword argument"),
+		mappingArg:         e.str("TypeError: argument after ** must be a mapping"),
+		keywordString:      e.str("TypeError: keywords must be strings"),
+		closureMissing:     e.str("RuntimeError: closure environment is missing"),
+		unboundCell:        e.str("NameError: free variable referenced before assignment"),
+		intArgument:        e.str("TypeError: int() argument must be a string or a real number"),
+		floatArgument:      e.str("TypeError: float() argument must be a string or a real number"),
+		intLiteral:         e.str("ValueError: invalid literal for int() with base 10"),
+		floatLiteral:       e.str("ValueError: could not convert string to float"),
+		floatLimited:       e.str("ValueError: float() string parsing supports at most 15 significant digits and exponents in [-22, 22]"),
+		intNaN:             e.str("ValueError: cannot convert float NaN to integer"),
+		intInfinity:        e.str("OverflowError: cannot convert float infinity to integer"),
 
 		minEmpty:       e.str(minEmptyMessage),
 		maxEmpty:       e.str(maxEmptyMessage),

@@ -275,9 +275,9 @@ func TestNativeStringErrors(t *testing.T) {
 			message: "OverflowError: sequence repetition is too large",
 		},
 		{
-			name:    "repetition exhausts arena",
-			source:  "print(\"ab\" * 1000000000)\n",
-			message: "MemoryError: container arena exhausted",
+			name:    "large output exhausts representation buffer",
+			source:  "print(\"ab\" * 1000000)\n",
+			message: "MemoryError: representation buffer exhausted",
 		},
 		{
 			name:    "int of non-numeric string",

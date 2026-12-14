@@ -72,6 +72,27 @@ _scute_rt_exit:
     hlt
 
 # ---------------------------------------------------------------------------
+# void* _scute_rt_map(size_t bytes)
+# Requests a fresh anonymous read/write mapping through mmap. Returns null on
+# failure; the allocator reports that as MemoryError.
+# ---------------------------------------------------------------------------
+.globl _scute_rt_map
+_scute_rt_map:
+    movq %rdi, %rsi
+    xorl %edi, %edi
+    movl $3, %edx
+    movl $0x1002, %r10d
+    movq $-1, %r8
+    xorl %r9d, %r9d
+    movl $0x20000C5, %eax
+    syscall
+    jc .Lmap_failed
+    ret
+.Lmap_failed:
+    xorl %eax, %eax
+    ret
+
+# ---------------------------------------------------------------------------
 # void _scute_rt_error(const char* message)
 # Writes a traceback header, the message (if non-null), and a newline to
 # stderr, then exits with status 1. Never returns.

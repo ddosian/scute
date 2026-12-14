@@ -6,9 +6,8 @@ import "fmt"
 //
 // A slice is a boxed object (tag 0, kind 10) laid out as
 // [kind = 10][lower][upper][step]; omitted bounds are stored as None (tag 3).
-// BUILD_SLICE boxes it, LOAD_ITEM interprets it for lists, tuples and strings,
-// and STORE_ITEM rejects it explicitly because slice assignment is not
-// implemented.
+// BUILD_SLICE boxes it, LOAD_ITEM interprets it for lists, tuples, strings,
+// ranges and dicts, and STORE_ITEM applies it to lists as slice assignment.
 //
 // Bounds are normalised with the same rules as CPython's
 // PySlice_AdjustIndices: defaults depend on the step sign, negative bounds are

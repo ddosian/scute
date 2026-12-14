@@ -7,9 +7,15 @@ import "fmt"
 // runtimes for scalar values, where the existing int/bool/float/str rules
 // already apply.
 
-func (e *emitter) emitEqualitySupport() {
-	fmt.Fprintf(&e.out, `define internal i64 @scute_seq_equal(i64 %%a, i64 %%b, i64 %%base) {
+func (e *emitter) emitEqualitySupport(m containerMessages) {
+	fmt.Fprintf(&e.out, `define internal i64 @scute_seq_equal(i64 %%a, i64 %%b, i64 %%base, i64 %%depth) {
 entry:
+  %%deep = icmp sge i64 %%depth, %d
+  br i1 %%deep, label %%seq_deep, label %%seq_body
+seq_deep:
+  call void @scute_rt_error(ptr %s)
+  unreachable
+seq_body:
   %%livea = call i64 @scute_list_resolve(i64 %%a)
   %%liveb = call i64 @scute_list_resolve(i64 %%b)
   %%apaddr = and i64 %%livea, -8
@@ -21,7 +27,7 @@ entry:
   %%different = icmp ne i64 %%alen, %%blen
   br i1 %%different, label %%false, label %%loop
 loop:
-  %%i = phi i64 [ 0, %%entry ], [ %%next, %%next_block ]
+  %%i = phi i64 [ 0, %%seq_body ], [ %%next, %%next_block ]
   %%done = icmp sge i64 %%i, %%alen
   br i1 %%done, label %%true, label %%body
 body:
@@ -31,7 +37,7 @@ body:
   %%boff = add i64 %%i, %%base
   %%bp2 = getelementptr i64, ptr %%bp, i64 %%boff
   %%belem = load i64, ptr %%bp2
-  %%same = call i64 @scute_equal_value(i64 %%aelem, i64 %%belem)
+  %%same = call i64 @scute_equal_value_depth(i64 %%aelem, i64 %%belem, i64 %%depth)
   %%no = icmp eq i64 %%same, 0
   br i1 %%no, label %%false, label %%next_block
 next_block:
@@ -78,6 +84,21 @@ false:
 
 define internal i64 @scute_equal_value(i64 %%a, i64 %%b) {
 entry:
+  %%result = call i64 @scute_equal_value_depth(i64 %%a, i64 %%b, i64 0)
+  ret i64 %%result
+}
+
+define internal i64 @scute_equal_value_depth(i64 %%a, i64 %%b, i64 %%depth) {
+entry:
+  %%deep = icmp sge i64 %%depth, %d
+  br i1 %%deep, label %%eq_deep, label %%check_identity
+eq_deep:
+  call void @scute_rt_error(ptr %s)
+  unreachable
+check_identity:
+  %%identical = icmp eq i64 %%a, %%b
+  br i1 %%identical, label %%true, label %%check_types
+check_types:
   %%at = and i64 %%a, 7
   %%bt = and i64 %%b, 7
   %%a_list = icmp eq i64 %%at, 6
@@ -106,7 +127,8 @@ primitive:
   ret i64 %%raw
 seq:
   %%base = select i1 %%list_pair, i64 2, i64 1
-  %%equal = call i64 @scute_seq_equal(i64 %%a, i64 %%b, i64 %%base)
+  %%nextdepth = add i64 %%depth, 1
+  %%equal = call i64 @scute_seq_equal(i64 %%a, i64 %%b, i64 %%base, i64 %%nextdepth)
   ret i64 %%equal
 obj:
   %%ra = call i64 @scute_resolve_boxed(i64 %%a)
@@ -140,20 +162,25 @@ range:
   %%rqual = call i64 @scute_range_equal(i64 %%a, i64 %%b)
   ret i64 %%rqual
 dict:
-  %%dqual = call i64 @scute_dict_equal(i64 %%a, i64 %%b)
+  %%ddepth = add i64 %%depth, 1
+  %%dqual = call i64 @scute_dict_equal(i64 %%a, i64 %%b, i64 %%ddepth)
   ret i64 %%dqual
 set_equal:
-  %%squal = call i64 @scute_set_equal(i64 %%a, i64 %%b)
+  %%sdepth = add i64 %%depth, 1
+  %%squal = call i64 @scute_set_equal(i64 %%a, i64 %%b, i64 %%sdepth)
   ret i64 %%squal
 iter:
   %%same_ptr = icmp eq i64 %%a, %%b
   %%iraw = zext i1 %%same_ptr to i64
   ret i64 %%iraw
+true:
+  ret i64 1
 false:
   ret i64 0
 }
 
-`, containerKindDict, containerKindDict, containerKindSet, containerKindSet)
+`, containerDepthLimit, m.orderRecursion, containerDepthLimit, m.orderRecursion,
+		containerKindDict, containerKindDict, containerKindSet, containerKindSet)
 }
 
 func (e *emitter) emitContainsSupport(m containerMessages) {
@@ -302,7 +329,86 @@ bad:
 }
 
 func (e *emitter) emitCompareSupport(m containerMessages) {
-	fmt.Fprintf(&e.out, `define internal i64 @scute_compare_value(i64 %%op, i64 %%a, i64 %%b) {
+	fmt.Fprintf(&e.out, `define internal i64 @scute_order_cmp(i64 %%a, i64 %%b) {
+entry:
+  %%result = call i64 @scute_order_cmp_depth(i64 %%a, i64 %%b, i64 0)
+  ret i64 %%result
+}
+
+define internal i64 @scute_order_cmp_depth(i64 %%a, i64 %%b, i64 %%depth) {
+entry:
+  %%too_deep = icmp sge i64 %%depth, %d
+  br i1 %%too_deep, label %%deep_error, label %%order_body
+deep_error:
+  call void @scute_rt_error(ptr %s)
+  unreachable
+order_body:
+  %%at = and i64 %%a, 7
+  %%bt = and i64 %%b, 7
+  %%a_list = icmp eq i64 %%at, 6
+  %%b_list = icmp eq i64 %%bt, 6
+  %%a_tuple = icmp eq i64 %%at, 7
+  %%b_tuple = icmp eq i64 %%bt, 7
+  %%both_list = and i1 %%a_list, %%b_list
+  %%both_tuple = and i1 %%a_tuple, %%b_tuple
+  %%both_seq = or i1 %%both_list, %%both_tuple
+  br i1 %%both_seq, label %%seq, label %%scalar
+seq:
+  %%livea = call i64 @scute_list_resolve(i64 %%a)
+  %%liveb = call i64 @scute_list_resolve(i64 %%b)
+  %%apaddr = and i64 %%livea, -8
+  %%ap = inttoptr i64 %%apaddr to ptr
+  %%bpaddr = and i64 %%liveb, -8
+  %%bp = inttoptr i64 %%bpaddr to ptr
+  %%alen = load i64, ptr %%ap
+  %%blen = load i64, ptr %%bp
+  %%base = select i1 %%both_list, i64 2, i64 1
+  br label %%loop
+loop:
+  %%i = phi i64 [ 0, %%seq ], [ %%next, %%next_block ]
+  %%aend = icmp sge i64 %%i, %%alen
+  %%bend = icmp sge i64 %%i, %%blen
+  %%both_end = and i1 %%aend, %%bend
+  br i1 %%both_end, label %%equal, label %%check_end
+check_end:
+  br i1 %%aend, label %%less, label %%check_bend
+check_bend:
+  br i1 %%bend, label %%greater, label %%body
+body:
+  %%aoff = add i64 %%i, %%base
+  %%ap2 = getelementptr i64, ptr %%ap, i64 %%aoff
+  %%aelem = load i64, ptr %%ap2
+  %%boff = add i64 %%i, %%base
+  %%bp2 = getelementptr i64, ptr %%bp, i64 %%boff
+  %%belem = load i64, ptr %%bp2
+  %%nextdepth = add i64 %%depth, 1
+  %%cmp = call i64 @scute_order_cmp_depth(i64 %%aelem, i64 %%belem, i64 %%nextdepth)
+  %%same = icmp eq i64 %%cmp, 0
+  br i1 %%same, label %%next_block, label %%diff
+diff:
+  ret i64 %%cmp
+next_block:
+  %%next = add i64 %%i, 1
+  br label %%loop
+less:
+  ret i64 -1
+greater:
+  ret i64 1
+equal:
+  ret i64 0
+scalar:
+  %%lt = call i64 @scute_rt_compare(i64 2, i64 %%a, i64 %%b)
+  %%ltraw = ashr i64 %%lt, 3
+  %%islt = icmp ne i64 %%ltraw, 0
+  br i1 %%islt, label %%less, label %%check_eq
+check_eq:
+  %%eqt = call i64 @scute_rt_compare(i64 0, i64 %%a, i64 %%b)
+  %%eqraw = ashr i64 %%eqt, 3
+  %%iseq = icmp ne i64 %%eqraw, 0
+  br i1 %%iseq, label %%equal, label %%greater
+}
+
+define internal i64 @scute_compare_value(i64 %%op, i64 %%a, i64 %%b) {
 entry:
   %%is_in = icmp eq i64 %%op, 8
   %%is_notin = icmp eq i64 %%op, 9
@@ -327,12 +433,38 @@ check_order:
   %%b_tuple = icmp eq i64 %%bt, 7
   %%a_obj = icmp eq i64 %%at, 0
   %%b_obj = icmp eq i64 %%bt, 0
+  %%both_list = and i1 %%a_list, %%b_list
+  %%both_tuple = and i1 %%a_tuple, %%b_tuple
+  %%same_seq = or i1 %%both_list, %%both_tuple
+  br i1 %%same_seq, label %%order_seq, label %%check_any
+check_any:
   %%ac0 = or i1 %%a_list, %%a_tuple
   %%ac = or i1 %%ac0, %%a_obj
   %%bc0 = or i1 %%b_list, %%b_tuple
   %%bc = or i1 %%bc0, %%b_obj
   %%any = or i1 %%ac, %%bc
   br i1 %%any, label %%unorderable, label %%delegate
+order_seq:
+  %%cmp = call i64 @scute_order_cmp(i64 %%a, i64 %%b)
+  %%is_lt = icmp eq i64 %%op, 2
+  %%is_le = icmp eq i64 %%op, 3
+  %%is_gt = icmp eq i64 %%op, 4
+  %%is_ge = icmp eq i64 %%op, 5
+  %%neg = icmp slt i64 %%cmp, 0
+  %%le = icmp sle i64 %%cmp, 0
+  %%gt = icmp sgt i64 %%cmp, 0
+  %%ge = icmp sge i64 %%cmp, 0
+  %%rlt = select i1 %%is_lt, i1 %%neg, i1 false
+  %%rle = select i1 %%is_le, i1 %%le, i1 false
+  %%rgt = select i1 %%is_gt, i1 %%gt, i1 false
+  %%rge = select i1 %%is_ge, i1 %%ge, i1 false
+  %%r01 = or i1 %%rlt, %%rle
+  %%r23 = or i1 %%rgt, %%rge
+  %%res = or i1 %%r01, %%r23
+  %%oraw = zext i1 %%res to i64
+  %%oshifted = shl i64 %%oraw, 3
+  %%otagged = or i64 %%oshifted, 2
+  ret i64 %%otagged
 delegate:
   %%result = call i64 @scute_rt_compare(i64 %%op, i64 %%a, i64 %%b)
   ret i64 %%result
@@ -344,6 +476,13 @@ member:
   %%tagged = or i64 %%shifted, 2
   ret i64 %%tagged
 equal:
+  %%eq_at = and i64 %%a, 7
+  %%eq_bt = and i64 %%b, 7
+  %%eq_a_float = icmp eq i64 %%eq_at, 5
+  %%eq_b_float = icmp eq i64 %%eq_bt, 5
+  %%eq_both_float = and i1 %%eq_a_float, %%eq_b_float
+  br i1 %%eq_both_float, label %%delegate, label %%equal_impl
+equal_impl:
   %%equal_raw = call i64 @scute_equal_value(i64 %%a, i64 %%b)
   %%unequal_raw = xor i64 %%equal_raw, 1
   %%eqvalue = select i1 %%is_ne, i64 %%unequal_raw, i64 %%equal_raw
@@ -355,5 +494,5 @@ unorderable:
   unreachable
 }
 
-`, m.unorderable)
+`, containerDepthLimit, m.orderRecursion, m.unorderable)
 }

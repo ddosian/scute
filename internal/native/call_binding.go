@@ -136,7 +136,7 @@ func (e *emitter) bindParameters(fn *ir.Function) error {
 		return argc
 	}
 	for index, param := range layout.positional {
-		slot, ok := slotIndex(fn, param)
+		_, ok := slotIndex(fn, param)
 		if !ok {
 			return fmt.Errorf("native: parameter %q has no slot", param.Name)
 		}
@@ -144,10 +144,12 @@ func (e *emitter) bindParameters(fn *ir.Function) error {
 		e.line("  %s = getelementptr i64, ptr %%argv, i32 %d", address, index)
 		value := e.temp()
 		e.line("  %s = load i64, ptr %s", value, address)
-		e.line("  store i64 %s, ptr %%slot%d", value, slot)
+		if err := e.storeSlotValue(fn, param, value); err != nil {
+			return err
+		}
 	}
 	if layout.varArg != nil {
-		slot, ok := slotIndex(fn, layout.varArg)
+		_, ok := slotIndex(fn, layout.varArg)
 		if !ok {
 			return fmt.Errorf("native: parameter %q has no slot", layout.varArg.Name)
 		}
@@ -178,13 +180,15 @@ func (e *emitter) bindParameters(fn *ir.Function) error {
 		e.line("  %s = add i64 %s, 1", next, indexValue)
 		e.line("  br label %%%s", loop)
 		e.line("%s:", done)
-		e.line("  store i64 %s, ptr %%slot%d", tuple, slot)
+		if err := e.storeSlotValue(fn, layout.varArg, tuple); err != nil {
+			return err
+		}
 	}
 	if len(layout.keywordOnly) > 0 {
 		base := e.temp()
 		e.line("  %s = sub i64 %s, %d", base, needArgc(), len(layout.keywordOnly)+layout.kwArgFlag())
 		for index, param := range layout.keywordOnly {
-			slot, ok := slotIndex(fn, param)
+			_, ok := slotIndex(fn, param)
 			if !ok {
 				return fmt.Errorf("native: parameter %q has no slot", param.Name)
 			}
@@ -194,11 +198,13 @@ func (e *emitter) bindParameters(fn *ir.Function) error {
 			e.line("  %s = getelementptr i64, ptr %%argv, i64 %s", address, at)
 			value := e.temp()
 			e.line("  %s = load i64, ptr %s", value, address)
-			e.line("  store i64 %s, ptr %%slot%d", value, slot)
+			if err := e.storeSlotValue(fn, param, value); err != nil {
+				return err
+			}
 		}
 	}
 	if layout.kwArg != nil {
-		slot, ok := slotIndex(fn, layout.kwArg)
+		_, ok := slotIndex(fn, layout.kwArg)
 		if !ok {
 			return fmt.Errorf("native: parameter %q has no slot", layout.kwArg.Name)
 		}
@@ -208,7 +214,9 @@ func (e *emitter) bindParameters(fn *ir.Function) error {
 		e.line("  %s = getelementptr i64, ptr %%argv, i64 %s", address, at)
 		value := e.temp()
 		e.line("  %s = load i64, ptr %s", value, address)
-		e.line("  store i64 %s, ptr %%slot%d", value, slot)
+		if err := e.storeSlotValue(fn, layout.kwArg, value); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -297,8 +305,12 @@ func (e *emitter) directCall(instr *ir.Instruction, fn *ir.Function) error {
 		e.assign(instr, "i64 0")
 		return nil
 	}
+	closure, err := e.value(instr.Args[0])
+	if err != nil {
+		return err
+	}
 	if len(plans) == 0 {
-		e.assign(instr, fmt.Sprintf("call i64 @scute_fn_%d(i32 0, ptr null)", e.functionIndex(fn)))
+		e.assign(instr, fmt.Sprintf("call i64 @scute_fn_%d(i32 0, ptr null, i64 %s)", e.functionIndex(fn), closure))
 		return nil
 	}
 	array := e.temp()
@@ -324,7 +336,7 @@ func (e *emitter) directCall(instr *ir.Instruction, fn *ir.Function) error {
 		e.line("  %s = getelementptr i64, ptr %s, i32 %d", slot, array, index)
 		e.line("  store i64 %s, ptr %s", value, slot)
 	}
-	e.assign(instr, fmt.Sprintf("call i64 @scute_fn_%d(i32 %d, ptr %s)", e.functionIndex(fn), len(plans), array))
+	e.assign(instr, fmt.Sprintf("call i64 @scute_fn_%d(i32 %d, ptr %s, i64 %s)", e.functionIndex(fn), len(plans), array, closure))
 	return nil
 }
 

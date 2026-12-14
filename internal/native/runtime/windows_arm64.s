@@ -37,6 +37,7 @@
 .extern GetStdHandle
 .extern WriteFile
 .extern ExitProcess
+.extern VirtualAlloc
 
 // Check that \value fits the signed 61-bit integer payload range.
 .macro CHECK_RANGE value, err
@@ -136,6 +137,28 @@ scute_start:
 scute_rt_exit:
     bl ExitProcess
     brk #0
+
+// ---------------------------------------------------------------------------
+// void* scute_rt_map(size_t bytes)
+// Commits a fresh read/write region through VirtualAlloc. Returns null on
+// failure; the allocator reports that as MemoryError.
+// ---------------------------------------------------------------------------
+.globl scute_rt_map
+.def scute_rt_map
+.scl 2
+.type 32
+.endef
+.p2align 2
+scute_rt_map:
+    stp x29, x30, [sp, #-32]!
+    mov x29, sp
+    mov x1, x0                        // dwSize
+    mov x0, #0                        // lpAddress = NULL
+    mov x2, #0x3000                   // MEM_COMMIT | MEM_RESERVE
+    mov x3, #4                        // PAGE_READWRITE
+    bl VirtualAlloc
+    ldp x29, x30, [sp], #32
+    ret
 
 // ---------------------------------------------------------------------------
 // void scute_rt_error(const char* message)

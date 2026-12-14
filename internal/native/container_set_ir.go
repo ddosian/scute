@@ -134,8 +134,14 @@ entry:
   ret i64 %%raw
 }
 
-define internal i64 @scute_set_equal(i64 %%a, i64 %%b) {
+define internal i64 @scute_set_equal(i64 %%a, i64 %%b, i64 %%depth) {
 entry:
+  %%deep = icmp sge i64 %%depth, %d
+  br i1 %%deep, label %%set_deep, label %%set_body
+set_deep:
+  call void @scute_rt_error(ptr %s)
+  unreachable
+set_body:
   %%ra = call i64 @scute_resolve_boxed(i64 %%a)
   %%rb = call i64 @scute_resolve_boxed(i64 %%b)
   %%apaddr = and i64 %%ra, -8
@@ -149,7 +155,7 @@ entry:
   %%different = icmp ne i64 %%alen, %%blen
   br i1 %%different, label %%false, label %%loop
 loop:
-  %%i = phi i64 [ 0, %%entry ], [ %%inext, %%next ]
+  %%i = phi i64 [ 0, %%set_body ], [ %%inext, %%next ]
   %%done = icmp sge i64 %%i, %%alen
   br i1 %%done, label %%true, label %%body
 body:
@@ -355,5 +361,6 @@ deep_error:
 
 `, containerKindSet,
 		containerKindMoved,
+		containerDepthLimit, m.orderRecursion,
 		containerDepthLimit, emptyRepr, open, comma, close, m.recursion)
 }

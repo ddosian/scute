@@ -126,3 +126,15 @@ print(nested)
 print(nested_copy)
 print(len(nested))
 print(len(nested_copy))
+
+sortable = [5, 1, 4, 2, 3]
+sort_result = sortable.sort()
+print(sortable)
+print(sort_result)
+words = ["b", "a", "c", "aa"]
+words.sort()
+print(words)
+nested_sort = [[2], [1, 5], [1]]
+nested_sort.sort()
+print(nested_sort)
+

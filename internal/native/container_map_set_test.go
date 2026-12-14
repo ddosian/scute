@@ -320,11 +320,6 @@ func TestNativeDictAndSetErrors(t *testing.T) {
 			source:  "print({1} < {2})\n",
 			message: "TypeError: unorderable types",
 		},
-		{
-			name:    "dict union",
-			source:  "print({\"a\": 1} | {\"b\": 2})\n",
-			message: "dict union is not supported yet",
-		},
 	}
 
 	for _, test := range cases {

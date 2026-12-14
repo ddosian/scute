@@ -393,6 +393,52 @@ func (s *suite) counts() counts {
 	return c
 }
 
+// areaOf reports the feature area a fixture belongs to, which is the first
+// path segment under tests/fixtures. Root-level fixtures form their own area.
+func areaOf(fixture string) string {
+	if i := strings.IndexByte(fixture, '/'); i >= 0 {
+		return fixture[:i]
+	}
+	return "(root)"
+}
+
+// fixtureAreas lists the distinct feature areas in deterministic order.
+func fixtureAreas(fixtures []string) []string {
+	seen := make(map[string]bool, len(fixtures))
+	var areas []string
+	for _, fixture := range fixtures {
+		area := areaOf(fixture)
+		if seen[area] {
+			continue
+		}
+		seen[area] = true
+		areas = append(areas, area)
+	}
+	sort.Strings(areas)
+	return areas
+}
+
+// areaCounts counts the results for the fixtures in one feature area.
+func (s *suite) areaCounts(fixtures []string, area string) counts {
+	var c counts
+	for _, fixture := range fixtures {
+		if areaOf(fixture) != area {
+			continue
+		}
+		switch s.statusOf(fixture) {
+		case "pass":
+			c.pass++
+		case "fail":
+			c.fail++
+		case "skip":
+			c.skip++
+		default:
+			c.notRun++
+		}
+	}
+	return c
+}
+
 func (s *suite) shortSummary() string {
 	c := s.counts()
 	return fmt.Sprintf("pass=%d fail=%d skip=%d not-run=%d", c.pass, c.fail, c.skip, c.notRun)
@@ -442,6 +488,16 @@ func renderReport(in reportInput) string {
 	writeSuiteRow(w, "Native differential", in.native)
 	w("\n")
 	w("%s\n\n", overallStatement(in.goldens, in.native, in.harnessErr))
+
+	w("## Results by feature area\n\n")
+	w("| Area | Passed | Failed | Skipped | Not run | Total |\n")
+	w("|------|-------:|-------:|--------:|--------:|------:|\n")
+	for _, area := range fixtureAreas(in.fixtures) {
+		c := in.native.areaCounts(in.fixtures, area)
+		w("| %s | %d | %d | %d | %d | %d |\n",
+			area, c.pass, c.fail, c.skip, c.notRun, c.total())
+	}
+	w("\n")
 
 	w("## Per-fixture results\n\n")
 	w("| Fixture | CPython golden | Native differential |\n")

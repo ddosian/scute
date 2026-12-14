@@ -219,16 +219,6 @@ func TestNativeUnpackingAndSlicingErrors(t *testing.T) {
 			message: "ValueError: slice step cannot be zero",
 		},
 		{
-			name:    "range slicing is explicit",
-			source:  "print(range(10)[2:5])\n",
-			message: "TypeError: range slicing is not supported yet",
-		},
-		{
-			name:    "slice assignment is explicit",
-			source:  "numbers = [1, 2, 3]\nnumbers[1:2] = [9]\n",
-			message: "TypeError: slice assignment is not supported yet",
-		},
-		{
 			name:    "slice bound type",
 			source:  "print([1, 2, 3][1.5:])\n",
 			message: "TypeError: slice indices must be integers or None or have an __index__ method",

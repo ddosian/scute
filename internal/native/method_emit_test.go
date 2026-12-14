@@ -30,6 +30,7 @@ func TestEmitMethodHelpersAreDeterministic(t *testing.T) {
 		"define internal i64 @scute_m_list_append(i64 %recv, i64 %a0, i64 %a1, i64 %argc)",
 		"define internal i64 @scute_m_list_extend(i64 %recv, i64 %a0, i64 %a1, i64 %argc)",
 		"define internal i64 @scute_m_list_insert(i64 %recv, i64 %a0, i64 %a1, i64 %argc)",
+		"define internal i64 @scute_m_list_sort(i64 %recv, i64 %a0, i64 %a1, i64 %argc)",
 		"define internal i64 @scute_m_str_split(i64 %recv, i64 %a0, i64 %a1, i64 %argc)",
 		"define internal i64 @scute_m_str_join(i64 %recv, i64 %a0, i64 %a1, i64 %argc)",
 		"define internal i64 @scute_m_str_replace(i64 %recv, i64 %a0, i64 %a1, i64 %argc)",
@@ -53,7 +54,7 @@ func TestNativeMethodRecognition(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{
 		"append", "extend", "insert", "pop", "remove", "index", "count",
-		"reverse", "clear", "copy",
+		"reverse", "sort", "clear", "copy",
 		"upper", "lower", "strip", "split", "join", "startswith", "endswith",
 		"replace", "find",
 		"get", "keys", "values", "items", "update",
@@ -63,7 +64,7 @@ func TestNativeMethodRecognition(t *testing.T) {
 			t.Errorf("nativeMethod(%q) = false, want true", name)
 		}
 	}
-	for _, name := range []string{"foo", "sort", "setdefault", "popitem"} {
+	for _, name := range []string{"foo", "setdefault", "popitem"} {
 		if nativeMethod(name) {
 			t.Errorf("nativeMethod(%q) = true, want false", name)
 		}

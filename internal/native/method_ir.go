@@ -62,6 +62,7 @@ var methodSpecList = []methodSpec{
 	{name: "index", min: 1, max: 1, list: true},
 	{name: "count", min: 1, max: 1, list: true, str: true},
 	{name: "reverse", min: 0, max: 0, list: true},
+	{name: "sort", min: 0, max: 0, list: true},
 	{name: "clear", min: 0, max: 0, list: true, dict: true, set: true},
 	{name: "copy", min: 0, max: 0, list: true, dict: true, set: true},
 	{name: "upper", min: 0, max: 0, str: true},

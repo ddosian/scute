@@ -7,9 +7,9 @@ import "fmt"
 // A string is tag 4 and points at a NUL-terminated UTF-8 byte buffer. Literals
 // live in the module constant pool; every string produced at run time
 // (concatenation, repetition, f-strings, str()/repr()/ascii()) is copied into
-// the container arena and never freed, exactly like every other arena object.
-// The arena raises MemoryError when it is exhausted, so a failed allocation can
-// never corrupt memory or return a truncated string.
+// the general container allocator and never freed, exactly like every other
+// heap object. The allocator raises MemoryError when a mapping fails, so a
+// failed allocation can never corrupt memory or return a truncated string.
 //
 // Byte length and code-point length are distinct: scute_cstr_bytes counts the
 // bytes an allocation needs, while scute_utf8_len counts code points, which is

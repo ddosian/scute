@@ -196,7 +196,7 @@ func TestNativeIterableBuiltinErrors(t *testing.T) {
 		{"max empty", "print(max([]))\n", "ValueError: max() arg is an empty sequence"},
 		{"abs unsupported type", "print(abs(\"x\"))\n", "TypeError: bad operand type for abs()"},
 		{"reversed non-sequence", "print(reversed(5))\n", "TypeError: argument to reversed() must be a sequence"},
-		{"sorted unorderable", "print(sorted([[1], [2]]))\n", "TypeError: unorderable types: container ordering is not supported yet"},
+		{"sorted unorderable", "print(sorted([1, \"a\"]))\n", "TypeError"},
 	}
 
 	for _, test := range cases {
