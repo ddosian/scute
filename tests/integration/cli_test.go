@@ -256,14 +256,14 @@ func TestBinaryReportsEncodingDiagnostics(t *testing.T) {
 func TestBinaryRejectsUnavailableModule(t *testing.T) {
 	dir := t.TempDir()
 	main := filepath.Join(dir, "main.py")
-	if err := os.WriteFile(main, []byte("import math\nprint(math.pi)\n"), 0o644); err != nil {
+	if err := os.WriteFile(main, []byte("import json\nprint(json.dumps({}))\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	_, stderr, exit := runCLI(t, "", "run", main)
 	if exit != 1 {
 		t.Errorf("exit = %d, want 1", exit)
 	}
-	for _, want := range []string{"error[IMP001]", "cannot find local module"} {
+	for _, want := range []string{"error[IMP001]", "cannot find module"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr missing %q:\n%s", want, stderr)
 		}

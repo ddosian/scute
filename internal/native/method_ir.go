@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/ddosian/scute/internal/ir"
+	"github.com/ddosian/scute/internal/stdlib"
 )
 
 // Built-in method calls on lists, dicts, sets and strings.
@@ -175,7 +176,15 @@ func (e *emitter) loadAttr(instr *ir.Instruction) error {
 		return fmt.Errorf("native: LOAD_ATTR has no result")
 	}
 	name := instr.Name
-	if !nativeMethod(name) || e.moduleValues[instr.Args[0].ID] {
+	if moduleName, isModule := e.moduleValues[instr.Args[0].ID]; isModule {
+		if mod, ok := stdlib.Lookup(moduleName); ok {
+			return e.loadStdlibAttr(mod, instr)
+		}
+		// Local module attributes always come from the module dictionary, even
+		// when the name is also a recognised built-in method.
+		return e.loadObjectAttr(instr)
+	}
+	if !nativeMethod(name) {
 		return e.loadObjectAttr(instr)
 	}
 	result := instr.Results[0]

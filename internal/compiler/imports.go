@@ -10,6 +10,7 @@ import (
 	"github.com/ddosian/scute/internal/ast"
 	"github.com/ddosian/scute/internal/semantic"
 	"github.com/ddosian/scute/internal/source"
+	"github.com/ddosian/scute/internal/stdlib"
 	"github.com/ddosian/scute/pkg/diagnostics"
 )
 
@@ -27,12 +28,15 @@ const (
 	CodeImportNameNotFound diagnostics.Code = "IMP004"
 )
 
-// moduleUnit is a compiled local module in the import graph.
+// moduleUnit is a module in the import graph. Built-in modules have no source
+// file or AST and are not lowered into IR; the native emitter provides their
+// objects and functions.
 type moduleUnit struct {
 	name    string
 	file    *source.File
 	mod     *ast.Module
 	info    *semantic.Info
+	builtin bool
 	stars   []string
 	globals map[string]bool
 	exports []string
@@ -178,6 +182,11 @@ func (l *moduleLoader) walk(unit *moduleUnit) {
 			}
 			for _, alias := range n.Names {
 				if alias.Name == "*" {
+					if target.builtin {
+						l.addDiag(unit, alias.Span(), CodeImportUnsupported,
+							"star import from built-in module %q is not supported yet", n.Module)
+						continue
+					}
 					for _, name := range target.exports {
 						if !strings.HasPrefix(name, "_") {
 							unit.stars = append(unit.stars, name)
@@ -186,8 +195,12 @@ func (l *moduleLoader) walk(unit *moduleUnit) {
 					continue
 				}
 				if !target.hasExport(alias.Name) {
+					kind := "local module"
+					if target.builtin {
+						kind = "built-in module"
+					}
 					l.addDiag(unit, alias.Span(), CodeImportNameNotFound,
-						"cannot import name %q from local module %q", alias.Name, n.Module)
+						"cannot import name %q from %s %q", alias.Name, kind, n.Module)
 				}
 			}
 		}
@@ -208,11 +221,22 @@ func (l *moduleLoader) load(from *moduleUnit, name string, span source.Range) *m
 		return l.byName[name]
 	}
 
+	if mod, ok := stdlib.Lookup(name); ok {
+		unit := &moduleUnit{
+			name:    mod.Name,
+			builtin: true,
+			exports: mod.Exports(),
+		}
+		l.byName[name] = unit
+		l.state[name] = importDone
+		return unit
+	}
+
 	path, ok := l.find(name)
 	if !ok {
 		dirs := strings.Join(l.dirs, ", ")
 		l.addDiag(from, span, CodeModuleNotFound,
-			"cannot find local module %q (searched: %s); standard-library modules are not available yet (P7.30)",
+			"cannot find module %q (searched: %s); it is not in the documented standard-library subset (P7.30)",
 			name, dirs)
 		l.state[name] = importDone
 		return nil

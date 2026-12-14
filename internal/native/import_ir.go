@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/ddosian/scute/internal/ir"
+	"github.com/ddosian/scute/internal/stdlib"
 )
 
 // Local module imports.
@@ -34,6 +35,11 @@ func (e *emitter) importValue(instr *ir.Instruction) error {
 		e.assign(instr, "i64 "+module)
 		return nil
 	}
+	if mod, ok := stdlib.Lookup(spec.Module); ok {
+		if entry, ok := mod.Entry(spec.Name); ok && entry.Kind == stdlib.Function && mod.Name == "builtins" {
+			return fmt.Errorf("native: from builtins import %s is not supported yet; use import builtins and call builtins.%s(...)", spec.Name, spec.Name)
+		}
+	}
 	key := e.taggedString(spec.Name)
 	e.assign(instr, fmt.Sprintf("call i64 @scute_attr_get(i64 %s, i64 %s)", module, key))
 	return nil
@@ -42,6 +48,9 @@ func (e *emitter) importValue(instr *ir.Instruction) error {
 func (e *emitter) importStar(fn *ir.Function, instr *ir.Instruction) error {
 	if instr.Int > 0 || strings.Contains(instr.Name, ".") {
 		return fmt.Errorf("native: submodule and relative imports are not supported yet (P7.29)")
+	}
+	if stdlib.IsBuiltin(instr.Name) {
+		return fmt.Errorf("native: star import from built-in module %q is not supported yet", instr.Name)
 	}
 	info := e.modules[instr.Name]
 	if info == nil {
@@ -67,6 +76,9 @@ func (e *emitter) importStar(fn *ir.Function, instr *ir.Instruction) error {
 // ensureModule emits the once-only import sequence for name and returns the
 // tagged module object.
 func (e *emitter) ensureModule(name string) (string, error) {
+	if mod, ok := stdlib.Lookup(name); ok {
+		return e.ensureBuiltinModule(mod)
+	}
 	info := e.modules[name]
 	if info == nil {
 		return "", fmt.Errorf("native: local module %q was not compiled into this artifact", name)

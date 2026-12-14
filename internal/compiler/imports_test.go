@@ -31,7 +31,7 @@ func compileInDir(t *testing.T, dir, mainSource string) (compiler.Result, error)
 func TestMissingLocalModuleIsDiagnosed(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	res, err := compileInDir(t, dir, "import math\nprint(math.pi)\n")
+	res, err := compileInDir(t, dir, "import json\nprint(json.dumps({}))\n")
 	if err != nil {
 		t.Fatalf("Compile returned an operational error: %v", err)
 	}
@@ -45,7 +45,7 @@ func TestMissingLocalModuleIsDiagnosed(t *testing.T) {
 	if got.Code != compiler.CodeModuleNotFound {
 		t.Errorf("code = %s, want %s", got.Code, compiler.CodeModuleNotFound)
 	}
-	if !strings.Contains(got.Message, `cannot find local module "math"`) {
+	if !strings.Contains(got.Message, `cannot find module "json"`) {
 		t.Errorf("message = %q, want an explicit missing-module diagnostic", got.Message)
 	}
 	if res.IR != nil {

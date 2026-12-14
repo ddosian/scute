@@ -52,9 +52,9 @@ type emitter struct {
 	msgs          containerMessages
 	moduleNames   map[*ir.Function]string
 	modules       map[string]*ir.ModuleInfo
-	moduleValues  map[int]bool
-	moduleSlots   map[*ir.Slot]bool
-	moduleGlobals map[string]bool
+	moduleValues  map[int]string
+	moduleSlots   map[*ir.Slot]string
+	moduleGlobals map[string]string
 
 	// genFrame and genSpill switch value storage to the generator heap frame
 	// while a generator resume body is being emitted.
@@ -84,9 +84,9 @@ func emit(program *ir.Program) (string, error) {
 		classAttrs:    make(map[string]bool),
 		moduleNames:   make(map[*ir.Function]string),
 		modules:       make(map[string]*ir.ModuleInfo),
-		moduleValues:  make(map[int]bool),
-		moduleSlots:   make(map[*ir.Slot]bool),
-		moduleGlobals: make(map[string]bool),
+		moduleValues:  make(map[int]string),
+		moduleSlots:   make(map[*ir.Slot]string),
+		moduleGlobals: make(map[string]string),
 	}
 	for i := range program.Modules {
 		info := &program.Modules[i]
@@ -193,7 +193,7 @@ func (e *emitter) scanModuleValues() {
 				if spec.Name != "" || len(instr.Results) == 0 || instr.Results[0] == nil {
 					continue
 				}
-				e.moduleValues[instr.Results[0].ID] = true
+				e.moduleValues[instr.Results[0].ID] = spec.Module
 			}
 		}
 	}
@@ -204,22 +204,22 @@ func (e *emitter) scanModuleValues() {
 				for _, instr := range block.Instructions {
 					switch instr.Op {
 					case ir.OpStoreGlobal:
-						if e.valueIsModule(instr, 0) && !e.moduleGlobals[instr.Name] {
-							e.moduleGlobals[instr.Name] = true
+						if name, ok := e.valueIsModule(instr, 0); ok && e.moduleGlobals[instr.Name] == "" {
+							e.moduleGlobals[instr.Name] = name
 							changed = true
 						}
 					case ir.OpLoadGlobal:
-						if e.moduleGlobals[instr.Name] {
-							changed = e.markResultModule(instr) || changed
+						if name := e.moduleGlobals[instr.Name]; name != "" {
+							changed = e.markResultModule(instr, name) || changed
 						}
 					case ir.OpStoreLocal, ir.OpStoreCell, ir.OpStoreFree:
-						if instr.Slot != nil && e.valueIsModule(instr, 0) && !e.moduleSlots[instr.Slot] {
-							e.moduleSlots[instr.Slot] = true
+						if name, ok := e.valueIsModule(instr, 0); ok && instr.Slot != nil && e.moduleSlots[instr.Slot] == "" {
+							e.moduleSlots[instr.Slot] = name
 							changed = true
 						}
 					case ir.OpLoadLocal, ir.OpLoadCell, ir.OpLoadFree:
-						if instr.Slot != nil && e.moduleSlots[instr.Slot] {
-							changed = e.markResultModule(instr) || changed
+						if name := e.moduleSlots[instr.Slot]; name != "" {
+							changed = e.markResultModule(instr, name) || changed
 						}
 					}
 				}
@@ -228,15 +228,19 @@ func (e *emitter) scanModuleValues() {
 	}
 }
 
-func (e *emitter) valueIsModule(instr *ir.Instruction, index int) bool {
-	return index < len(instr.Args) && instr.Args[index] != nil && e.moduleValues[instr.Args[index].ID]
+func (e *emitter) valueIsModule(instr *ir.Instruction, index int) (string, bool) {
+	if index >= len(instr.Args) || instr.Args[index] == nil {
+		return "", false
+	}
+	name := e.moduleValues[instr.Args[index].ID]
+	return name, name != ""
 }
 
-func (e *emitter) markResultModule(instr *ir.Instruction) bool {
-	if len(instr.Results) == 0 || instr.Results[0] == nil || e.moduleValues[instr.Results[0].ID] {
+func (e *emitter) markResultModule(instr *ir.Instruction, name string) bool {
+	if len(instr.Results) == 0 || instr.Results[0] == nil || e.moduleValues[instr.Results[0].ID] != "" {
 		return false
 	}
-	e.moduleValues[instr.Results[0].ID] = true
+	e.moduleValues[instr.Results[0].ID] = name
 	return true
 }
 

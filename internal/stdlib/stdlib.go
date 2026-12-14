@@ -1,0 +1,170 @@
+// Package stdlib describes the small, pinned standard-library surface that the
+// native backend exposes as built-in modules.
+//
+// The registry is metadata only: the compiler uses it to resolve imports and
+// validate from-import names, and the native emitter uses it to build module
+// objects and dispatch calls. A module not listed here is not available; the
+// compiler reports an explicit missing-module diagnostic instead of falling
+// back to a host Python installation.
+//
+// The policy for growing this list is documented in docs/STDLIB.md. New
+// pure-Python modules must be pinned to CPython 3.12 sources; native modules are
+// reserved for primitives that cannot be expressed in pure Python without a
+// host runtime.
+package stdlib
+
+// EntryKind distinguishes a module constant from a callable.
+type EntryKind uint8
+
+const (
+	// Constant is a module attribute whose value is materialised at runtime.
+	Constant EntryKind = iota
+	// Function is a callable that the emitter lowers directly.
+	Function
+)
+
+// Entry is one exported name in a built-in module.
+type Entry struct {
+	Name string
+	Kind EntryKind
+}
+
+// Module is one built-in module descriptor.
+type Module struct {
+	Name    string
+	Entries []Entry
+}
+
+// Entry returns the descriptor for name, if the module exports it.
+func (m *Module) Entry(name string) (Entry, bool) {
+	for _, entry := range m.Entries {
+		if entry.Name == name {
+			return entry, true
+		}
+	}
+	return Entry{}, false
+}
+
+// Exports returns the module's exported names in declaration order.
+func (m *Module) Exports() []string {
+	names := make([]string, len(m.Entries))
+	for i, entry := range m.Entries {
+		names[i] = entry.Name
+	}
+	return names
+}
+
+// modules is the complete built-in module registry. Iteration order is the
+// declaration order; nothing user-visible depends on map order.
+var modules = []Module{
+	{
+		Name: "sys",
+		Entries: []Entry{
+			{Name: "__name__", Kind: Constant},
+			{Name: "__doc__", Kind: Constant},
+			{Name: "version", Kind: Constant},
+			{Name: "version_info", Kind: Constant},
+			{Name: "platform", Kind: Constant},
+			{Name: "maxsize", Kind: Constant},
+			{Name: "byteorder", Kind: Constant},
+			{Name: "float_repr_style", Kind: Constant},
+		},
+	},
+	{
+		Name: "math",
+		Entries: []Entry{
+			{Name: "__name__", Kind: Constant},
+			{Name: "__doc__", Kind: Constant},
+			{Name: "pi", Kind: Constant},
+			{Name: "e", Kind: Constant},
+			{Name: "tau", Kind: Constant},
+			{Name: "inf", Kind: Constant},
+			{Name: "nan", Kind: Constant},
+			{Name: "sqrt", Kind: Function},
+			{Name: "fabs", Kind: Function},
+			{Name: "floor", Kind: Function},
+			{Name: "ceil", Kind: Function},
+			{Name: "trunc", Kind: Function},
+			{Name: "isnan", Kind: Function},
+			{Name: "isinf", Kind: Function},
+			{Name: "copysign", Kind: Function},
+		},
+	},
+	{
+		Name: "os",
+		Entries: []Entry{
+			{Name: "__name__", Kind: Constant},
+			{Name: "__doc__", Kind: Constant},
+			{Name: "name", Kind: Constant},
+			{Name: "sep", Kind: Constant},
+			{Name: "linesep", Kind: Constant},
+			{Name: "pathsep", Kind: Constant},
+			{Name: "curdir", Kind: Constant},
+			{Name: "pardir", Kind: Constant},
+		},
+	},
+	{
+		Name: "builtins",
+		Entries: []Entry{
+			{Name: "__name__", Kind: Constant},
+			{Name: "__doc__", Kind: Constant},
+			{Name: "print", Kind: Function},
+			{Name: "len", Kind: Function},
+			{Name: "range", Kind: Function},
+			{Name: "dict", Kind: Function},
+			{Name: "set", Kind: Function},
+			{Name: "str", Kind: Function},
+			{Name: "repr", Kind: Function},
+			{Name: "bool", Kind: Function},
+			{Name: "int", Kind: Function},
+			{Name: "float", Kind: Function},
+			{Name: "type", Kind: Function},
+			{Name: "list", Kind: Function},
+			{Name: "tuple", Kind: Function},
+			{Name: "sorted", Kind: Function},
+			{Name: "sum", Kind: Function},
+			{Name: "min", Kind: Function},
+			{Name: "max", Kind: Function},
+			{Name: "enumerate", Kind: Function},
+			{Name: "zip", Kind: Function},
+			{Name: "reversed", Kind: Function},
+			{Name: "abs", Kind: Function},
+			{Name: "all", Kind: Function},
+			{Name: "any", Kind: Function},
+			{Name: "next", Kind: Function},
+		},
+	},
+}
+
+// Lookup returns the built-in module descriptor for name.
+func Lookup(name string) (*Module, bool) {
+	for i := range modules {
+		if modules[i].Name == name {
+			return &modules[i], true
+		}
+	}
+	return nil, false
+}
+
+// IsBuiltin reports whether name is a built-in module.
+func IsBuiltin(name string) bool {
+	_, ok := Lookup(name)
+	return ok
+}
+
+// BuiltinFunctions returns the callable names exposed by the builtins module.
+// The native emitter keeps its own lowering table; this list is the compiler's
+// validation view and must stay in sync with it.
+func BuiltinFunctions() []string {
+	module, ok := Lookup("builtins")
+	if !ok {
+		return nil
+	}
+	var names []string
+	for _, entry := range module.Entries {
+		if entry.Kind == Function {
+			names = append(names, entry.Name)
+		}
+	}
+	return names
+}
