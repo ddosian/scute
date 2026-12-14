@@ -597,8 +597,8 @@ Umbrella milestones retained for context:
 - [x] Floats with fixed-pool allocation, arithmetic/comparisons and shortest-round-trip repr
 - [x] Lists, tuples, sets and dictionaries with general allocation
 - [ ] Exception values, `try`/`except`/`finally` and tracebacks
-- [ ] Arbitrary-precision integers and exact numeric semantics
-- [ ] Classes, methods, descriptors, inheritance and closures
+- [x] Arbitrary-precision integers and exact numeric semantics
+- [x] Classes, methods, descriptors, inheritance and closures
 - [ ] Generators, `yield`, `for`/`break`/`continue` and comprehensions
 - [ ] Keyword/default arguments, `with`, `match`, decorators and async
 
