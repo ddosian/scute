@@ -2,6 +2,7 @@ package optimizer_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -145,6 +146,11 @@ func equivalenceFixtures(t *testing.T) []equivalenceFixture {
 			expected: "42\ninline\n10\n7\nlocal\n5\nfirst\nsecond\nfirst second\n5\n",
 		},
 		equivalenceFixture{
+			name:     "native_loop_rotation.py",
+			path:     filepath.Join("testdata", "native_loop_rotation.py"),
+			expected: "6 4\n108\n",
+		},
+		equivalenceFixture{
 			name:     "hello.py",
 			path:     filepath.Join("..", "..", "examples", "hello.py"),
 			expected: "Hello, Scute!\n",
@@ -189,6 +195,39 @@ func TestOptimizationChangesTheIR(t *testing.T) {
 	}
 	if !strings.Contains(optDump, "CONST Int 45") {
 		t.Errorf("optimised IR does not contain the folded arithmetic result 45:\n%s", optDump)
+	}
+}
+
+// TestLoopRotationFixtureIsRotated proves the runtime equivalence probe actually
+// exercises the loop-rotation pass in both its while and for shapes.
+func TestLoopRotationFixtureIsRotated(t *testing.T) {
+	t.Parallel()
+	source, err := os.ReadFile(filepath.Join("testdata", "native_loop_rotation.py"))
+	if err != nil {
+		t.Fatalf("reading fixture: %v", err)
+	}
+	var trace strings.Builder
+	driver := compiler.New()
+	if _, err := driver.Compile(context.Background(), compiler.Options{
+		Filename:       "native_loop_rotation.py",
+		Source:         source,
+		OptimizerTrace: &trace,
+	}); err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	changes := 0
+	for _, line := range strings.Split(trace.String(), "\n") {
+		if !strings.HasPrefix(line, "pass loop-rotation changes=") {
+			continue
+		}
+		var count int
+		if _, err := fmt.Sscanf(line, "pass loop-rotation changes=%d", &count); err != nil {
+			t.Fatalf("malformed loop-rotation trace line %q: %v", line, err)
+		}
+		changes += count
+	}
+	if changes != 2 {
+		t.Fatalf("loop-rotation changes = %d, want 2 (while + for):\n%s", changes, trace.String())
 	}
 }
 

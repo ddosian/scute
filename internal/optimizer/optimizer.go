@@ -49,6 +49,7 @@ func defaultPipeline() []analysisPass {
 		{name: "local-elimination", run: eliminateLocalsWith},
 		{name: "inline", run: inlineFunctionsWith},
 		{name: "control-flow-simplify", run: simplifyControlFlowWith},
+		{name: "loop-rotation", run: rotateLoopsWith},
 		{name: "dead-code-elimination", run: eliminateDeadCodeWith},
 	}
 }
@@ -61,8 +62,10 @@ func defaultPipeline() []analysisPass {
 // Local elimination then removes dead ordinary-local stores and redundant
 // loads, and exposes single-definition local function values as direct
 // callees. Selective inlining expands bounded, non-raising direct calls;
-// control-flow simplification cleans up the split blocks, and dead code
-// elimination removes unreachable blocks together with unused constants.
+// control-flow simplification cleans up the split blocks, loop rotation moves
+// top-tested loop conditions to the bottom with a guarded first iteration, and
+// dead code elimination removes unreachable blocks together with unused
+// constants.
 func DefaultPasses() []Pass {
 	pipeline := defaultPipeline()
 	passes := make([]Pass, 0, len(pipeline))
@@ -157,8 +160,12 @@ func writeTrace(w io.Writer, format string, args ...any) error {
 // change. Every change either rewrites an instruction once (folding, load
 // propagation, branch simplification), removes an instruction, block or region
 // (dead code and local elimination), consumes one call site through inlining
-// (inlining never creates new call instructions or calls inside a callee), or
-// shortens a jump chain; the quadratic term covers worst-case jump threading.
+// (inlining never creates new call instructions or calls inside a callee),
+// shortens a jump chain, or rotates a loop. Loop rotation duplicates one
+// single-block condition header per rotated loop and may insert one guard block
+// and a slot store/load pair, so instruction and block counts can at most
+// roughly double; the doubled unit budget and the factor-four quadratic term
+// cover worst-case jump threading over the grown CFG.
 func fixedPointLimit(p *ir.Program) int {
 	units := 1
 	blocks := 0
@@ -169,5 +176,5 @@ func fixedPointLimit(p *ir.Program) int {
 			units += len(block.Instructions)
 		}
 	}
-	return units + blocks*blocks + 16
+	return 2*units + 4*blocks*blocks + 16
 }

@@ -50,6 +50,7 @@ func TestOptimizeWithTraceIsDeterministicAndOrdered(t *testing.T) {
 		"local-elimination changes=0",
 		"inline changes=0",
 		"control-flow-simplify changes=0",
+		"loop-rotation changes=0",
 		"dead-code-elimination changes=2",
 		"constant-fold changes=0",
 		"constant-propagation changes=0",
@@ -57,6 +58,7 @@ func TestOptimizeWithTraceIsDeterministicAndOrdered(t *testing.T) {
 		"local-elimination changes=0",
 		"inline changes=0",
 		"control-flow-simplify changes=0",
+		"loop-rotation changes=0",
 		"dead-code-elimination changes=0",
 	}
 	var gotPasses, gotRounds []string
