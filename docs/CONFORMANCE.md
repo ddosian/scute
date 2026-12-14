@@ -89,9 +89,17 @@ readable events, and writes Markdown containing:
 
 - environment metadata (commit, Go version, CPython version, host, clang);
 - pass/fail/skip/not-run counts per suite and per feature area;
+- a "Results by work package" table sourced from the checked-in
+  `scripts/conformance-report/packages.go` manifest, with `no fixtures` rows
+  called out as gaps rather than evidence of support;
 - a per-fixture status table;
 - the diagnostic for every skipped or failing fixture;
 - the command needed to reproduce the run.
+
+Every fixture must be mapped to at least one Phase 7 work package in the
+manifest; an unmapped fixture fails report validation instead of disappearing
+from the package table. Shared fixtures are listed explicitly for the packages
+that legitimately depend on them.
 
 The report intentionally contains **no timestamps or elapsed times**, so two
 runs of the same commit with the same toolchains produce the same file. It does

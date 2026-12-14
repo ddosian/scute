@@ -1170,6 +1170,13 @@ is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       updated only from measured results.
       Done when: the report counts every package's feature area and README
       claims no compatibility level beyond it.
+      Progress: the conformance report now has a checked-in P7.00–P7.34
+      manifest and a "Results by work package" table sourced only from measured
+      harness results; unmapped fixtures fail manifest validation and packages
+      without fixtures render `no fixtures`. All 64 current fixtures are
+      mapped; 10 packages still have no differential family and are listed as
+      gaps. Final aggregation stays open until P7.21–P7.24/P7.32 land and their
+      fixture families are mapped.
 
 - [ ] **P7.34 — Real-world corpus and final Phase 7 report**
       Owner: Testing + Documentation.
