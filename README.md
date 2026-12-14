@@ -64,8 +64,8 @@ What exists today:
 | Native code generation (textual LLVM IR + `clang`) | Working bootstrap subset; Phase 6 complete |
 | Assembly runtime and native ABI | macOS/arm64, macOS/amd64 and Linux/arm64/amd64 executed; Windows shim-tested |
 | CLI (`check`, `build`, `compile`, `run`, `version`, `help`) | Working; `build`/`compile` produce native executables, `run` builds and executes, `check` needs no toolchain |
-| Native differential subset | 31 fixtures (including `native_basics.py`) match CPython 3.12; remaining fixtures are skipped with explicit unsupported diagnostics |
-| Multi-module compilation and imports | Not supported by the native backend |
+| Native differential subset | 59 of 62 fixtures match CPython 3.12; 3 are skipped with explicit unsupported diagnostics |
+| Multi-module compilation and imports | Local modules, packages, relative imports and a pinned stdlib subset compile into the artifact |
 | Memory management | Not implemented; the bootstrap runtime does not reclaim |
 | Bytecode backend, `.scbc` format, VM, IR executor, Go runtime, C runtime | Removed with the native-target decision |
 | AST node model, Walk and deterministic dump | Working, tested |

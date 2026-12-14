@@ -31,10 +31,14 @@ module objects and lower calls.
 6. **Growth is deliberate.** Adding a module or an attribute updates this file,
    `docs/LANGUAGE_SUPPORT.md` and the tests in the same change.
 
-The first pure-Python batches are P7.31 (`collections`, `itertools`,
-`functools`) and P7.32 (`json`, `re`, `pathlib`, `dataclasses`). They depend on
-exceptions and the object model being complete enough to run the vendored
-sources.
+The first pure-Python batch is P7.31 (`collections`, `itertools`,
+`functools`). Its sources live in `internal/stdlib/lib/` and are embedded with
+`//go:embed`; `internal/compiler/imports.go` compiles them through the normal
+frontend and import graph, so they share module caching and diagnostics. They
+are pinned hand-written implementations of the supported subset, not vendored
+CPython files, because CPython's versions delegate to C accelerators or use
+language features the native backend does not support yet. P7.32
+(`json`, `re`, `pathlib`, `dataclasses`) is still open.
 
 ---
 
@@ -147,28 +151,77 @@ not fit a tagged integer raise `OverflowError`. Other format specs, alignment,
 width, grouping, conversions combined with a spec, and dynamic specs remain
 explicit errors.
 
-## 8. Import interaction
+## 8. `functools`
+
+Pinned pure-Python subset. Only these names exist; every other name is a
+missing-attribute diagnostic.
+
+| Name | Behaviour |
+|------|-----------|
+| `reduce(function, iterable[, initial])` | Two- and three-argument forms; folds left to right and raises `TypeError` for an empty iterable without an initial value. |
+| `partial(func, *args, **keywords)` | Returns a callable closure. Call-site keywords override stored keywords; positional and keyword-star forwarding work. It is not a `functools.partial` instance and has no `.func`/`.args`/`.keywords`. |
+| `wraps(wrapped)` | Identity decorator. Scute functions have no writable metadata, so no metadata is copied; `assigned`/`updated` keyword arguments are not accepted. |
+
+`cmp_to_key`, `lru_cache`, `cache`, `update_wrapper` and `singledispatch` are
+absent.
+
+## 9. `itertools`
+
+Pinned pure-Python subset, lazily implemented with generators.
+
+| Name | Behaviour |
+|------|-----------|
+| `count(start=0, step=1)` | Infinite lazy counter. |
+| `repeat(object[, times])` | Lazy repeat; omitted `times` is infinite, `None`/non-int is `TypeError`, negative `times` yields nothing. |
+| `chain(*iterables)` | Lazy concatenation. `chain.from_iterable` is absent. |
+| `islice(iterable, stop)` / `islice(iterable, start, stop[, step])` | Lazy slicing with `None` bounds and eager argument validation. |
+| `zip_longest(*iterables, fillvalue=None)` | Produces tuples. Each input is materialised with `list()` at first iteration because there is no first-class `iter()` builtin, so infinite inputs hang. |
+
+`product`, `permutations`, `combinations`, `accumulate`, `starmap`, `groupby`,
+`tee`, `cycle` and `compress` are absent.
+
+## 10. `collections`
+
+Pinned pure-Python subset.
+
+| Name | Behaviour |
+|------|-----------|
+| `Counter` | Construction from iterable/mapping/`Counter`/`defaultdict`/keywords; `update`, `subtract`, `elements`, `most_common(n=None)`, `total`, `copy`, `clear`, `get`, `keys`, `values`, `items`; `c[key]` (missing → 0), item assignment/deletion, iteration, `len`, `in`; equality with Counter/defaultdict/dict; `+`, `-`, `&`, `|` and in-place forms; unhashable. It is a standalone class, not a dict subclass, so `dict(c)`, `isinstance(c, dict)` and object repr diverge. |
+| `defaultdict` | Constructor/factory/initial mapping plus keyword data; `d[key]` through `__missing__`, assignment/deletion, iteration, `len`, `in`; `get`, `setdefault`, `pop`, `keys`, `values`, `items`, `update`, `copy`, `clear`; equality with dict/defaultdict/Counter; unhashable. Standalone class, not a dict subclass. |
+| `deque` | Iterable/`maxlen` construction; `append`, `appendleft`, `pop`, `popleft`, `extend`, `extendleft` (self-extension safe), `rotate`, `remove`, `count`, `index`, `reverse`, `clear`, `copy`; integer indexing/assignment/deletion, slice reads return a list, iteration, `len`, `in`, equality with deque; unhashable. `maxlen` is writable rather than read-only. |
+
+`namedtuple` is absent: three-argument `type()` and tuple subclass
+construction are not supported, so the import fails with `IMP004`.
+
+## 11. Import interaction
 
 - Local absolute modules/packages (`import helper`, `from pkg import name`,
   `import pkg.mod`) and the built-in modules above share one resolver. The
-  entry directory and `Options.SearchPaths` are searched first; built-in
-  modules take precedence only when no local file or package has that name.
+  entry directory and `Options.SearchPaths` are searched first; built-in and
+  embedded pure-Python modules take precedence only when no local file or
+  package has that name.
 - `__init__.py` packages, submodules/subpackages, relative imports and
   `__path__` are supported after P7.29. Namespace packages use the first
   search-path portion.
 - `from math import *` and other star imports from built-in modules are
-  rejected explicitly. Star imports from local modules remain supported.
+  rejected explicitly. Embedded pure-Python modules keep the built-in
+  no-star-import rule. Star imports from local modules remain supported.
 - A module outside the subset is an `IMP001` diagnostic naming the search path
   and the documented subset; it never falls back to the host interpreter.
 
-## 9. Testing
+## 12. Testing
 
 - Differential fixtures: `native_stdlib.py` compares the documented
   `sys`/`math`/`os`/`builtins` surface with CPython; `native_time.py` checks the
-  time relations; `native_format_specs.py` covers `.Nf` formatting.
+  time relations; `native_format_specs.py` covers `.Nf` formatting;
+  `native_stdlib_batch1.py` covers `collections`/`itertools`/`functools` and
+  `native_instance_protocol.py` covers instance iteration and item hooks.
 - Native tests: `internal/native/stdlib_runtime_test.go` covers real results,
   first-class math functions, wrong arity/type errors, missing modules, missing
   imports, star-import rejection and unknown attributes.
+  `internal/native/stdlib_pure_runtime_test.go` covers the embedded module
+  surface and explicit errors; `internal/stdlib/stdlib_test.go` checks the
+  embedded registry.
   `internal/native/time_format_runtime_test.go` covers clocks, aliases and
   fixed-format specs.
 - The fixtures are part of the per-area conformance report in P7.33.

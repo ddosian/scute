@@ -11,6 +11,35 @@ All notable changes to Scute are recorded here. The format follows
 
 ### Added
 
+- Descriptor-correct class decorators (P7.04b): decorators may replace methods
+  with descriptors, add properties/slots or return a subclass/proxy. Write-only
+  descriptors return the descriptor itself, descriptor/property `AttributeError`
+  falls through to `__getattr__`, and `property`/`member_descriptor` have type
+  objects.
+- Metaclasses and class hooks (P7.09): explicit/inherited metaclass selection,
+  `__prepare__`, metaclass `__new__`/`__init__`, `__init_subclass__`,
+  `__class_getitem__`, dynamic three-argument `type()`, classmethod/staticmethod
+  and starred bases. Metaclass `__call__` and class-header `**kwargs` remain
+  explicit errors.
+- User exception classes and full `try`/`except`/`else` (P7.14): built-in
+  exception classes are now type objects in the C3 MRO model, so
+  `class MyError(Exception)`, multiple exception bases, `__init__` overrides,
+  `super().__init__`, tuple targets and `isinstance`/`issubclass` share the
+  class core. Handler bindings unbind on every exit path and bare re-raise
+  preserves the caught exception.
+- Tracebacks and uncaught reporting (P7.16): IR modules carry display filenames
+  and line tables; generated functions and module entries push/pop a reusable
+  frame stack, captured on raise. Uncaught reports print CPython-shaped
+  `File "...", line N, in name` frames and exit 1. `__traceback__` objects and
+  source-line echo are deferred.
+- Structural `match` runtime semantics (P7.19): literal, singleton, wildcard,
+  capture, value, sequence/star, mapping/rest, class (`__match_args__`), OR and
+  AS patterns with guards and CPython-compatible capture cleanup; pattern errors
+  are explicit `TypeError`s.
+- Pinned pure-Python `collections`, `itertools` and `functools` subsets (P7.31):
+  embedded with `go:embed` and compiled through the normal import graph, with
+  local modules still shadowing them. Instance `__iter__`/`__getitem__`/
+  `__setitem__`/`__delitem__` dispatch was added to support them.
 - Closures, heap cells and `nonlocal` (P7.02): captured names live in
   heap-allocated cells carried by the function object; the calling convention
   gained a closure argument; late binding, nested closures and closures returned

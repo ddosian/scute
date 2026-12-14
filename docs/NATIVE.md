@@ -305,17 +305,32 @@ answer.
 
 ## 9. Error handling
 
-There are three failure classes:
+There are four failure classes:
 
 | Class | Owner | Behaviour |
 |-------|-------|-----------|
 | Source, lexical, parse or semantic error | frontend | spanned diagnostic; no executable; exit 1 |
 | Unsupported construct for the native subset | `internal/native` | explicit `native: ... not supported yet` error; no executable; exit 1 |
-| Runtime error (division by zero, overflow, bad type, missing global, bad index) | assembly runtime and emitted container helpers | `scute_rt_error` writes to stderr and exits non-zero |
+| Python exception | generated IR + runtime helpers | boxed exception value published on the cooperative channel; caught by a matching `try`/`except`/`except*` or reported uncaught at the module boundary with exit 1 |
+| Internal diagnostic with no Python equivalent | assembly runtime | `scute_rt_error` writes a message and exits non-zero |
 
-- Runtime errors are not Python exceptions: there is no `try`/`except`, no
-  exception object and no `finally`. A fixed traceback header and the message
-  are printed, but there are no Python frames or source lines.
+- Python exceptions use ADR-0012's cooperative channel rather than
+  `invoke`/`landingpad`. A raising helper stores the exception in
+  `.scute_pending_exception`; generated code checks the slot after operations
+  that can raise and branches to the block's exception handler or the function
+  unwind edge.
+- Built-in exception classes are type objects in the C3 MRO model. An instance
+  is kind 18 with seven words:
+  `[kind][role = 1][class][args][cause][traceback][dict]`.
+- Every generated function and the module entry push a frame record
+  `[previous][name][file][line]`. On raise the chain is copied into the
+  instance's traceback slot, so recycled live frames cannot rewrite a recorded
+  traceback. The uncaught report prints CPython-shaped
+  `File "...", line N, in name` frames followed by `Type: message` and exits 1.
+  Source-line echo and `__traceback__` objects are not emitted.
+- Explicit `raise ... from` is the only writer of `__cause__`; bare re-raise
+  republishes the caught instance without recapturing frames. Implicit
+  `__context__`, exception groups/`except*` and `add_note` are P7.17.
 - Missing or failing `clang` is an operational error with captured output;
   invalid LLVM IR generated from verified IR is a compiler bug.
 
@@ -351,36 +366,44 @@ The bootstrap native backend supports, on macOS/arm64:
   `**kwargs` parameters, `return` and recursion;
 - closures, cells, indirect calls and function decorators;
 - class and instance namespaces, `__init__`, attribute access, bound methods and
-  one-argument `type()`;
-- descriptors, `property`, `__set_name__`, attribute hooks and `__slots__`;
+  `type()`;
+- descriptors, `property` setters/getters/deleters, `__set_name__`, attribute
+  hooks and `__slots__`, including descriptor-correct class decorators;
 - multiple/diamond inheritance, runtime C3 MRO, `__mro__`, inherited lookup and
   zero-arg/explicit `super()`;
+- metaclass selection, `__prepare__`, `__new__`/`__init__`,
+  `__init_subclass__`, `__class_getitem__`, dynamic three-argument `type()` and
+  classmethod/staticmethod;
 - built-in type objects, `isinstance`/`issubclass`, `getattr`/`setattr`/
   `delattr`, `vars`/`dir`/`__dict__` and `__getattribute__`;
 - rich comparisons, reflected and in-place operator hooks, `NotImplemented` and
   the conversion/truth/len/hash hooks;
 - basic generators (`yield`, `next`, `for` and single-pass exhaustion);
-- exception values, `raise`/`raise ... from`, uncaught reporting, catchable
-  lookup/arithmetic/unpack/iteration failures and minimal
-  `try`/`except`/`finally`;
+- built-in exception classes in the MRO model, user exception subclasses,
+  `raise`/`raise ... from`, bare re-raise, full `try`/`except`/`else`/`finally`,
+  catchable lookup/arithmetic/unpack/iteration failures and CPython-shaped
+  uncaught tracebacks;
+- `match` statements with literal, singleton, wildcard, capture, value,
+  sequence/star, mapping/rest, class, OR and AS patterns and guards;
 - `with` / synchronous context managers, including nested/multiple managers and
   suppression;
 - local absolute modules, packages and relative imports;
 - the pinned `sys`, `math`, `os`, `time` and `builtins` standard-library subset;
+- pinned pure-Python `functools`, `itertools` and `collections` subsets;
 - f-string `.[0-9]f` fixed-point format specs;
 - big-integer arithmetic, bitwise, shifts, power, floor-div/mod, comparisons,
   conversions and exact printing; exact bigint/float mixed numerics and true
   division.
 
-Everything else is unsupported. In particular, the backend rejects metaclasses
-and class hooks, full `try`/`except`/`else` review and user exception classes,
-traceback frames, implicit exception context and groups, `yield from`,
-`send`/`throw`/`close`, generator expressions, the standard library outside the
-documented subset, `match`, async, `int(s, base)`/`hex`/`oct`/`bin`, unary
-operator dunders, some float-power/repr ulp edges, subnormal floor/mod,
-tuple/string item deletion, f-string format specs other than `.[0-9]f`, `%`
-string formatting, star-expanded call arguments, unsupported built-in method
-forms and threads.
+Everything else is unsupported. In particular, the backend rejects implicit
+exception context, exception groups/`except*`, `add_note`, `__traceback__`
+objects, `yield from`, `send`/`throw`/`close`, generator expressions,
+`StopIteration.value`, the standard library outside the documented subset,
+async, metaclass `__call__`/`__getattribute__`, class-header `**kwargs`, callable
+proxy instances, `int(s, base)`/`hex`/`oct`/`bin`, unary operator dunders, some
+float-power/repr ulp edges, subnormal floor/mod, tuple/string item deletion,
+f-string format specs other than `.[0-9]f`, `%` string formatting,
+star-expanded call arguments, unsupported built-in method forms and threads.
 
 Unsupported constructs are rejected with an explicit backend error before
 `clang` runs. There is no silent fallback and no claim of Python compatibility

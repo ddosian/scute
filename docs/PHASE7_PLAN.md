@@ -6,15 +6,16 @@ convention, so the order matters. This plan records the intended design and the
 acceptance evidence for each stage. It is a plan, not a claim of completion.
 
 Status: stages 0 and 1, P7.02 (cells and closures), P7.03 (indirect call
-binding), P7.04a (function decorators and class-decorator application), P7.05
-(type and instance core), P7.06 (bound methods), P7.07 (descriptors,
-properties, hooks and slots), P7.08 (inheritance, C3 MRO and super), P7.10
-(operator overloading), P7.11 (introspection), P7.12 (exception values and
-explicit raise), P7.13a/P7.13b (cooperative channel), P7.15 (finally), P7.18
-(with), P7.20 (basic generators), P7.25–P7.27 (big integers and exact
-numerics), P7.28–P7.30 (local modules, packages and core stdlib) are
-implemented. P7.04b, P7.09, P7.14, P7.16–P7.17, P7.19, P7.21–P7.24 and
-P7.31–P7.34 are not.
+binding), P7.04a/P7.04b (function and descriptor-correct class decorators),
+P7.05 (type and instance core), P7.06 (bound methods), P7.07 (descriptors,
+properties, hooks and slots), P7.08 (inheritance, C3 MRO and super), P7.09
+(metaclasses and class hooks), P7.10 (operator overloading), P7.11
+(introspection), P7.12 (exception values and explicit raise), P7.13a/P7.13b
+(cooperative channel), P7.14 (user exception classes and full try/except/else),
+P7.15 (finally), P7.16 (tracebacks), P7.18 (with), P7.19 (match), P7.20 (basic
+generators), P7.25–P7.27 (big integers and exact numerics), P7.28–P7.31 (local
+modules, packages, core stdlib and the pure-Python batch) are implemented.
+P7.17, P7.21–P7.24 and P7.32–P7.34 are not.
 
 The assignable package IDs live in `ROADMAP.md` Phase 7. Mapping:
 
@@ -122,8 +123,12 @@ reflected/in-place operators, `NotImplemented` and conversion dunders are
 implemented. Runtime C3 MRO, multiple/diamond inheritance, `__mro__`, inherited
 lookup, zero-arg/explicit `super()`, built-in type objects,
 `isinstance`/`issubclass`, `getattr`/`setattr`/`delattr`, `vars`/`dir`,
-`__dict__` and `__getattribute__` work. Metaclasses/class hooks remain P7.09;
-`inspect`, exception-class identity and some reprs remain explicit gaps.
+`__dict__` and `__getattribute__` work. P7.09 adds explicit/inherited
+metaclass selection, `__prepare__`, `__new__`/`__init__`, `__init_subclass__`,
+`__class_getitem__`, dynamic three-argument `type()`, classmethod/staticmethod
+and starred bases. `inspect`, metaclass `__call__`/`__getattribute__`, class-
+header `**kwargs`, bound-method/generator type() and some reprs remain explicit
+gaps.
 
 Acceptance:
 
@@ -153,15 +158,17 @@ Options:
 Recommended: option 2, staged. The decision is recorded as
 [ADR-0012](decisions/0012-cooperative-error-channel.md).
 
-Current status (P7.12, P7.13a/b and P7.15, done): boxed exception values, the
-built-in `BaseException` hierarchy, `raise`, bare `raise E`, `raise ... from`,
-`args`, `str`/`repr` and uncaught reporting are implemented. The cooperative
-channel catches index/key/attribute/call, arithmetic/comparison, unpack and
-iteration errors; minimal CATCH, MATCH_EXCEPTION and RERAISE work, and
-`exceptions/finally.py` matches CPython. Unhashable-key and StopIteration paths
-remain explicit follow-ups. Full `try`/`except`/`else` review (P7.14),
-tracebacks (P7.16) and groups (P7.17) remain. User exception classes still need
-a bridge from built-in exception kind 18 to the P7.08 MRO type model.
+Current status (P7.12, P7.13a/b, P7.14, P7.15 and P7.16, done): built-in
+exception classes are MRO type objects, so user subclasses, multiple exception
+bases, `__init__` overrides, `super().__init__`, `args`, `raise`, bare
+re-raise, `raise ... from`, `str`/`repr` and uncaught reporting are
+implemented. The cooperative channel catches index/key/attribute/call,
+arithmetic/comparison, unpack and iteration errors; CATCH, MATCH_EXCEPTION,
+RERAISE and full `try`/`except`/`else` work, handler bindings unbind on every
+exit path, and `exceptions/custom.py`/`exceptions/finally.py` match CPython.
+P7.16 adds a reusable frame stack, display file/line metadata and CPython-shaped
+uncaught tracebacks. Implicit context, exception groups/`except*`, `add_note`
+and `__traceback__` objects remain P7.17/follow-ups.
 
 Design:
 
@@ -228,13 +235,16 @@ Depends on stages 1–5.
   the Stage 3 object model.
 - Decorators: function, class and parameterised decorators, including stateful
   decorators and decorators that return closures, are implemented (P7.04a).
-  Descriptor-correct class decorators follow the descriptor work (P7.04b,
-  after P7.07).
+  Descriptor-correct class decorators that add/rewrite methods, properties or
+  slots are implemented (P7.04b).
 
-Current status (P7.18, done): `WITH_ENTER`/`WITH_EXIT`, multiple/nested
-managers, suppression and cleanup on return/break/continue work, and
-`context_managers.py` matches CPython. `match` (P7.19) and descriptor-aware
-class decorators (P7.04b) remain.
+Current status (P7.18 and P7.19, done; P7.04a/P7.04b, done):
+`WITH_ENTER`/`WITH_EXIT`, multiple/nested managers, suppression and cleanup on
+return/break/continue work, and `context_managers.py` matches CPython.
+`match` supports literal, singleton, wildcard, capture, value, sequence/star,
+mapping/rest, class (including inherited `__match_args__`), OR and AS patterns
+with guards; `control_flow.py` and `native_match.py` match CPython.
+Descriptor-correct class decorators landed in P7.04b.
 
 Acceptance: `context_managers.py`, the `match` fixtures, decorator fixtures.
 
@@ -257,12 +267,14 @@ imports. P7.29 adds `__init__.py` packages, submodules/subpackages, relative
 imports, `__path__` and namespace packages, with `IMP005` for no-parent/beyond-
 top-level errors. Missing modules and cycles are explicit diagnostics.
 
-Current status (P7.30, done): [STDLIB.md](STDLIB.md) pins the subset and policy.
-`sys`, `math`, `os`, `time` and an importable `builtins` are native built-in
-modules; `math`/`time` functions are first-class values; unavailable modules,
-names, attributes and built-in star imports are explicit diagnostics. Simple
-`.[0-9]f` f-string specs are supported. The pure-Python batches remain
-P7.31/P7.32; `sys.path`/`sys.modules` objects remain open.
+Current status (P7.30/P7.31, done): [STDLIB.md](STDLIB.md) pins the subset and
+policy. `sys`, `math`, `os`, `time` and an importable `builtins` are native
+built-in modules; `math`/`time` functions are first-class values; unavailable
+modules, names, attributes and built-in star imports are explicit diagnostics.
+P7.31 adds pinned pure-Python `functools`, `itertools` and `collections`
+subsets embedded with `go:embed` and compiled through the import graph; local
+files shadow them. Simple `.[0-9]f` f-string specs are supported. The P7.32
+batch and `sys.path`/`sys.modules` objects remain open.
 
 Acceptance: multi-module programs, package imports and the documented subset.
 

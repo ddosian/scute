@@ -649,8 +649,8 @@ expressions, async, `match`, `%` formatting, the pure-Python stdlib batches and
 the remaining tasks are still open. Sets iterate in insertion order rather than
 CPython hash order (`docs/COMPATIBILITY.md`).
 
-The remaining work is split into assignable packages **P7.04b, P7.09, P7.14,
-P7.16–P7.17, P7.19, P7.21–P7.24 and P7.31–P7.34** below; the design rationale
+The remaining work is split into assignable packages **P7.17, P7.21–P7.24 and
+P7.32–P7.34** below; the design rationale
 is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 ### Work packages
@@ -716,12 +716,19 @@ is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       Positional-only parameters now bind correctly through indirect calls,
       which decorated functions require.
 
-- [ ] **P7.04b — Descriptor-correct class decorators**
+- [x] **P7.04b — Descriptor-correct class decorators**
       Owner: Codegen.
       Depends: P7.07.
       Deliverable: class decorators that return descriptors or proxies and
       interact correctly with method and property binding.
       Done when: descriptor-aware decorator fixtures match CPython.
+      Evidence: `decorator_descriptor_runtime_test.go`,
+      `native_decorator_descriptors.py`. Write-only descriptors now return the
+      descriptor itself, descriptor/property AttributeError falls through to
+      `__getattr__`, and `property`/`member_descriptor` type objects exist.
+      Proxy classes work via `__getattr__`; proxy infrastructure that needs
+      `object.__getattribute__` and callable proxy instances remain explicit
+      gaps (tracked in LANGUAGE_SUPPORT.md).
 
 ---
 
@@ -792,12 +799,15 @@ is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       the built-in exception class kind to the MRO model is a follow-up and
       blocks `exceptions/custom.py`. `isinstance`/`issubclass` are P7.11.
 
-- [ ] **P7.09 — Metaclasses and class hooks**
+- [x] **P7.09 — Metaclasses and class hooks**
       Owner: Codegen.
       Depends: P7.08.
       Deliverable: metaclass selection, `__prepare__`/`__new__`/`__init__`,
       `__init_subclass__`, `__class_getitem__`, dynamic three-argument `type()`.
       Done when: metaclass fixtures pass.
+      Evidence: `metaclass_runtime_test.go`, `native_metaclasses.py`.
+      Metaclass `__call__`, class-header `**kwargs`, custom `__prepare__`
+      mappings and indirect calls through a `type` alias stay explicit errors.
 
 - [x] **P7.10 — Operator overloading and conversions**
       Owner: Codegen.
@@ -884,19 +894,22 @@ is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       and exhausted `next()`/StopIteration still exit and remain explicit
       follow-ups.
 
-- [ ] **P7.14 — `try`/`except`/`else`**
+- [x] **P7.14 — `try`/`except`/`else`**
       Owner: Codegen; IR review.
       Depends: P7.13a/b.
       Deliverable: `CATCH`, `MATCH_EXCEPTION`, `RERAISE`; matching by MRO;
       tuple targets; handler binding; re-raise.
       Done when: `exceptions/custom.py`-style fixtures match CPython.
-      Note: built-in class matching, tuple targets, handler binding and
-      re-raise work, and `exceptions/finally.py` passes. `exceptions/custom.py`
-      still needs user exception classes; P7.08 inheritance is available but
-      `class MyError(Exception)` remains an explicit error because built-in
-      exception classes are not yet MRO type objects. `exceptions/groups.py`
-      needs P7.17. `try`/`except`/`else` ordering remains to be reviewed and
-      pinned by a dedicated fixture.
+      Evidence: `try_except_runtime_test.go`, `native_try_except.py`,
+      `exceptions/custom.py`, `exceptions/finally.py`. Built-in exception
+      classes are type objects in the MRO model, so user exception subclasses,
+      `super().__init__`, tuple targets and isinstance/issubclass share one
+      class core. Binding names unbind on every exit path; bare re-raise keeps
+      the caught exception and its frames. `exceptions/groups.py` needs P7.17.
+      Known gaps: `__str__`/`__repr__` overrides on exception subclasses and
+      `__slots__` on exception subclasses are not honored; a bare raise outside
+      the directly enclosing handler still reads the single active-exception
+      slot.
 
 - [x] **P7.15 — `finally` and cleanup on transfer**
       Owner: Codegen.
@@ -908,13 +921,19 @@ is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       matches CPython. Nested-handler edge cases beyond that fixture stay with
       P7.14/P7.16.
 
-- [ ] **P7.16 — Tracebacks and uncaught reporting**
+- [x] **P7.16 — Tracebacks and uncaught reporting**
       Owner: Runtime + Codegen.
       Depends: P7.15.
       Deliverable: frame metadata (file, line, function), traceback chain,
       uncaught-exception text, exit status 1.
       Done when: uncaught fixtures match CPython's stdout/stderr/exit contract
       for the documented traceback scope.
+      Evidence: `traceback_runtime_test.go`, `testdata/traceback_nested.*`.
+      Modules carry display filename and line tables; generated functions and
+      module entries push/pop a reusable frame stack and capture it on raise.
+      Gaps: `__traceback__` objects, source-line echo/column markers, generator
+      frames (P7.21), and explicit re-raise of an existing instance appends only
+      the new raise site.
 
 - [ ] **P7.17 — Chaining, exception groups and `add_note`**
       Owner: Codegen.
@@ -941,12 +960,17 @@ is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       explicit (P7.24); traceback is `None` until P7.16; inherited hooks need
       P7.08 (now available at integration).
 
-- [ ] **P7.19 — `match` runtime semantics**
+- [x] **P7.19 — `match` runtime semantics**
       Owner: Codegen.
       Depends: P7.07.
       Deliverable: literal/singleton/wildcard/capture/value/sequence/mapping/
       class/OR/AS patterns, guards, capture binding.
       Done when: the `match` fixtures match CPython.
+      Evidence: `match_runtime_test.go`, `native_match.py`;
+      `semantics/control_flow.py` now matches CPython. Sequence patterns cover
+      list/tuple/range and mapping patterns cover dict; custom
+      Sequence/Mapping protocols and descriptor-provided `__match_args__` are
+      explicit limits.
 
 ---
 
@@ -1101,11 +1125,18 @@ is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       file/process APIs, other time helpers and broader format specs are not in
       this package.
 
-- [ ] **P7.31 — Standard-library batch 1**
+- [x] **P7.31 — Standard-library batch 1**
       Owner: Codegen.
       Depends: P7.30.
       Deliverable: `collections`, `itertools`, `functools` on the pinned subset.
       Done when: module fixtures pass.
+      Evidence: `internal/stdlib/lib/`, `stdlib_test.go`,
+      `stdlib_pure_runtime_test.go`, `native_stdlib_batch1.py`,
+      `native_instance_protocol.py`. Supported: functools.reduce/partial/wraps;
+      itertools.count/repeat/chain/islice/zip_longest;
+      collections.Counter/defaultdict/deque. namedtuple, wraps metadata copying,
+      CPython partial introspection and container repr/dict-subclass identity
+      remain explicit gaps.
 
 - [ ] **P7.32 — Standard-library batch 2**
       Owner: Codegen.
@@ -1139,31 +1170,25 @@ is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 ### Suggested parallel lanes
 
-P7.00–P7.13b, P7.15, P7.18, P7.20, P7.25–P7.30 and the P7.04a decorator slice
-are done. The current frontier is P7.09 (metaclasses), P7.14 (`try`/`except`
-review and custom exception bridge), P7.16 (tracebacks), P7.19 (`match`),
-P7.31 (stdlib batch 1) and the small P7.04b decorator slice. Those can start now
-in separate worktrees.
+P7.00–P7.16, P7.18–P7.20, P7.25–P7.31 and the P7.04b decorator slice are done.
+The current frontier is P7.17 (chaining, groups and `add_note`). It is the gate
+for the remaining runtime packages.
 
 Sequential because they change the same value/call model:
 
-- P7.08 is done; P7.09
-- P7.13a/b are done; P7.14 → P7.16 → P7.17
+- P7.14 and P7.16 are done; P7.17
 - P7.20 is done; P7.21 → P7.22 (P7.21 also needs P7.17)
 - P7.23 → P7.24 (P7.23 also needs P7.17)
 - P7.25–P7.27 are done
-- P7.28–P7.30 are done; P7.31 and P7.32 (P7.32 also needs P7.17)
+- P7.28–P7.31 are done; P7.32 (needs P7.17)
+- P7.33 → P7.34 after P7.24/P7.32
 
 Can run concurrently with those chains once their own dependencies are green:
 
-- **[parallel]** P7.04b descriptor-correct class decorators now (P7.07 done).
-- **[parallel]** P7.09 metaclasses now (P7.08 done).
-- **[parallel]** P7.14 now for built-in matching/else review (P7.13b done).
-- **[parallel]** P7.16 tracebacks now (P7.15 done).
-- **[parallel]** P7.19 `match` now (P7.07 done).
-- **[parallel]** P7.31 stdlib batch 1 now (P7.30 done).
-- **[parallel]** P7.33 fixtures may be written ahead of a package, but the
-  golden is merged only with the implementation.
+- **[parallel]** P7.17 exception chaining/groups now (P7.14/P7.16 done).
+- **[parallel]** P7.33 fixture families may be written ahead of a package, but
+  the golden is merged only with the implementation; final aggregation waits
+  for P7.24/P7.32.
 
 Shared-file conflict points that must be owned or serialized:
 
