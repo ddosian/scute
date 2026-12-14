@@ -45,6 +45,7 @@ func defaultPipeline() []analysisPass {
 		{name: "constant-fold", run: foldConstantsWith},
 		{name: "constant-propagation", run: propagateConstantsWith},
 		{name: "constant-fold-again", run: foldConstantsWith},
+		{name: "local-elimination", run: eliminateLocalsWith},
 		{name: "control-flow-simplify", run: simplifyControlFlowWith},
 		{name: "dead-code-elimination", run: eliminateDeadCodeWith},
 	}
@@ -55,7 +56,8 @@ func defaultPipeline() []analysisPass {
 //
 // Constant propagation runs after folding and is followed by another folding
 // pass so constants discovered through local slots participate in folding.
-// Control-flow simplification then exposes unreachable blocks, and dead code
+// Local elimination then removes dead ordinary-local stores and redundant
+// loads. Control-flow simplification exposes unreachable blocks, and dead code
 // elimination removes them together with unused constants.
 func DefaultPasses() []Pass {
 	pipeline := defaultPipeline()
@@ -149,8 +151,9 @@ func writeTrace(w io.Writer, format string, args ...any) error {
 
 // fixedPointLimit bounds pipeline rounds by the number of IR units a pass can
 // change. Every change either rewrites an instruction once (folding, load
-// propagation, branch simplification), removes a block or region, or shortens
-// a jump chain; the quadratic term covers worst-case jump threading.
+// propagation, branch simplification), removes an instruction, block or region
+// (dead code and local elimination), or shortens a jump chain; the quadratic
+// term covers worst-case jump threading.
 func fixedPointLimit(p *ir.Program) int {
 	units := 1
 	blocks := 0

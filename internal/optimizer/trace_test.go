@@ -47,11 +47,13 @@ func TestOptimizeWithTraceIsDeterministicAndOrdered(t *testing.T) {
 		"constant-fold changes=1",
 		"constant-propagation changes=0",
 		"constant-fold-again changes=0",
+		"local-elimination changes=0",
 		"control-flow-simplify changes=0",
 		"dead-code-elimination changes=2",
 		"constant-fold changes=0",
 		"constant-propagation changes=0",
 		"constant-fold-again changes=0",
+		"local-elimination changes=0",
 		"control-flow-simplify changes=0",
 		"dead-code-elimination changes=0",
 	}

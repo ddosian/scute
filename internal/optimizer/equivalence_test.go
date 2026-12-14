@@ -149,8 +149,8 @@ func TestOptimizationChangesTheIR(t *testing.T) {
 	if optDump == plainDump {
 		t.Fatal("optimised and unoptimised IR are identical; the fixture does not exercise the optimiser")
 	}
-	if !strings.Contains(optDump, "CONST Int 14") {
-		t.Errorf("optimised IR does not contain the folded loop constant 14:\n%s", optDump)
+	if !strings.Contains(optDump, "CONST Int 45") {
+		t.Errorf("optimised IR does not contain the folded arithmetic result 45:\n%s", optDump)
 	}
 }
 
