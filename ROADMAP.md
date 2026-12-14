@@ -1010,6 +1010,16 @@ is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       injection via `throw`; `close` running `finally`.
       Done when: `iterators/generators.py` and `iterators/throw.py` match
       CPython.
+      Progress: implementation and runtime tests are complete;
+      `iterators/throw.py` and the new `iterators/generator_delegation.py`
+      match CPython. `iterators/generators.py` still skips at its generator
+      expression (`sum(x * x for x in counter(4))`), which is P7.22, so this
+      checkbox stays open until that fixture passes. Delegation forwards
+      `next`/`send`, forwards `throw`, closes the delegate on `GeneratorExit`,
+      propagates the delegate's `StopIteration.value`, preserves generator
+      return values, and joins generator frames to uncaught tracebacks. Gaps:
+      `gi_frame`/`gi_code`/`gi_yieldfrom`, real traceback objects, and a minor
+      close-after-ignored-GeneratorExit state difference.
 
 - [ ] **P7.22 — Generator expressions**
       Owner: Codegen.
@@ -1163,11 +1173,26 @@ is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       CPython partial introspection and container repr/dict-subclass identity
       remain explicit gaps.
 
-- [ ] **P7.32 — Standard-library batch 2**
+- [x] **P7.32 — Standard-library batch 2**
       Owner: Codegen.
       Depends: P7.30, P7.17 (JSON/re errors), P7.08 (dataclasses).
       Deliverable: `json`, `re` (documented subset), `pathlib`, `dataclasses`.
       Done when: module fixtures pass.
+      Evidence: `internal/stdlib/lib/{json,re,pathlib,dataclasses}.py`,
+      `stdlib_batch2_runtime_test.go`, `native_stdlib_batch2.py`.
+      `json` covers dumps/loads for the supported value types with
+      indent/separators/sort_keys/skipkeys/allow_nan and JSONDecodeError;
+      `re` covers compile/match/search/fullmatch/findall/finditer/sub/subn/
+      split/escape with classes, anchors, groups, alternation and
+      greedy/lazy quantifiers; `pathlib` exposes a POSIX pure path
+      (`PurePosixPath`/`Path`) with joining, parts and name/suffix helpers but
+      no filesystem calls; `dataclasses` generates `__init__`/`__repr__`/`__eq__`
+      with defaults/default_factory plus asdict/astuple/replace. Instance
+      `__repr__`/`__str__` now feed repr/str/print/f-strings/containers. Gaps:
+      json dump/load file I/O, `default=`/`cls=`, full `\u`/surrogate escapes;
+      re flags/lookaround/backreferences/Unicode classes; pathlib filesystem
+      methods; dataclasses `frozen`/`slots`/`order`/`kw_only` and explicit
+      `__annotations__` requirement.
 
 ---
 
@@ -1185,10 +1210,10 @@ is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       Progress: the conformance report now has a checked-in P7.00–P7.34
       manifest and a "Results by work package" table sourced only from measured
       harness results; unmapped fixtures fail manifest validation and packages
-      without fixtures render `no fixtures`. All 64 current fixtures are
-      mapped; 10 packages still have no differential family and are listed as
-      gaps. Final aggregation stays open until P7.21–P7.24/P7.32 land and their
-      fixture families are mapped.
+      without fixtures render `no fixtures`. All 67 current fixtures are
+      mapped; P7.12/P7.13b/P7.16/P7.24/P7.28/P7.29/P7.33/P7.34 still have no
+      differential family and are listed as gaps. Final aggregation stays open
+      until P7.22/P7.24 land and their fixture families are mapped.
 
 - [ ] **P7.34 — Real-world corpus and final Phase 7 report**
       Owner: Testing + Documentation.

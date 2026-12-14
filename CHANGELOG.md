@@ -45,6 +45,20 @@ All notable changes to Scute are recorded here. The format follows
   exceptions. A `send(None)`/`StopIteration.value` driver keeps fixtures
   CPython-compatible. The current slice is single-shot; custom `__await__`,
   async generators and the event loop remain P7.21/P7.24.
+- Generator delegation and control (P7.21): `yield from` forwards `next`/`send`
+  and thrown exceptions, closes the delegate on `GeneratorExit`, and propagates
+  the delegate's `StopIteration.value`. Generators preserve their own return
+  value, support `send`/`throw`/`close`, expose `gi_suspended`/`gi_running`, and
+  join the frame stack for uncaught tracebacks. Generator expressions remain
+  P7.22.
+- Standard-library batch 2 (P7.32): pinned pure-Python `json` (dumps/loads,
+  indent/separators/sort_keys, JSONDecodeError), `re` (compile/match/search/
+  fullmatch/findall/finditer/sub/subn/split/escape with groups, anchors,
+  classes and greedy/lazy quantifiers), `pathlib` (POSIX pure paths and their
+  name/suffix/join helpers, no filesystem calls) and `dataclasses`
+  (`__init__`/`__repr__`/`__eq__`, defaults/default_factory,
+  asdict/astuple/replace). Instance `__repr__`/`__str__` now feed
+  repr/str/print/f-strings/containers.
 - Structural `match` runtime semantics (P7.19): literal, singleton, wildcard,
   capture, value, sequence/star, mapping/rest, class (`__match_args__`), OR and
   AS patterns with guards and CPython-compatible capture cleanup; pattern errors

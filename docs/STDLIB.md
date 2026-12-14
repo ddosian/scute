@@ -31,14 +31,14 @@ module objects and lower calls.
 6. **Growth is deliberate.** Adding a module or an attribute updates this file,
    `docs/LANGUAGE_SUPPORT.md` and the tests in the same change.
 
-The first pure-Python batch is P7.31 (`collections`, `itertools`,
-`functools`). Its sources live in `internal/stdlib/lib/` and are embedded with
-`//go:embed`; `internal/compiler/imports.go` compiles them through the normal
-frontend and import graph, so they share module caching and diagnostics. They
-are pinned hand-written implementations of the supported subset, not vendored
-CPython files, because CPython's versions delegate to C accelerators or use
-language features the native backend does not support yet. P7.32
-(`json`, `re`, `pathlib`, `dataclasses`) is still open.
+The pure-Python batches are P7.31 (`collections`, `itertools`, `functools`)
+and P7.32 (`json`, `re`, `pathlib`, `dataclasses`). Their sources live in
+`internal/stdlib/lib/` and are embedded with `//go:embed`;
+`internal/compiler/imports.go` compiles them through the normal frontend and
+import graph, so they share module caching and diagnostics. They are pinned
+hand-written implementations of the supported subset, not vendored CPython
+files, because CPython's versions delegate to C accelerators or use language
+features the native backend does not support yet.
 
 ---
 
@@ -193,7 +193,65 @@ Pinned pure-Python subset.
 `namedtuple` is absent: three-argument `type()` and tuple subclass
 construction are not supported, so the import fails with `IMP004`.
 
-## 11. Import interaction
+## 11. `json`
+
+Pinned pure-Python subset, built on the supported value types.
+
+| Name | Behaviour |
+|------|-----------|
+| `dumps(obj, *, skipkeys, ensure_ascii, check_circular, allow_nan, indent, separators, sort_keys, **unsupported)` | Serialises dict/list/tuple/str/int/float/bool/None. `indent` (None/int/str), `separators`, `sort_keys`, `skipkeys` and `allow_nan` work; special floats emit `NaN`/`Infinity`/`-Infinity`. `default=`/`cls=` are rejected. Non-ASCII is always emitted as UTF-8 even when `ensure_ascii` is true. |
+| `loads(s, *, **unsupported)` | Parses the same types; `\uXXXX` escapes up to U+00FF, with larger escapes/surrogates/unknown escapes raising `JSONDecodeError`. `object_hook`/`parse_*` are rejected. |
+| `JSONDecodeError` | Exception with `msg`, `doc`, `pos`. |
+
+`dump`/`load` are absent because there are no file objects. Circular detection
+is a 200-level nesting cap; float parsing inherits the documented `float()`
+limits. Rejected keyword arguments raise explicitly rather than being ignored.
+
+## 12. `re`
+
+Pinned pure-Python backtracking engine. Patterns are re-parsed per call.
+
+| Name | Behaviour |
+|------|-----------|
+| `compile`, `match`, `search`, `fullmatch`, `findall`, `finditer`, `sub`, `subn`, `split`, `escape` | `compile` returns a `Pattern`; match operations return `Match` or `None`. |
+| Syntax | Literals, `.`, character classes/ranges/negation, `^`, `$`, `\A`, `\Z`, `\b`, `\d`/`\D`, `\w`/`\W`, `\s`/`\S`, capturing/non-capturing/named groups, alternation, greedy/lazy `*`, `+`, `?`, `{m}`, `{m,}`, `{m,n}`. |
+| `Match` | `group`, `groups`, `groupdict`, `start`, `end`, `span`. |
+| `error` | Raised for unsupported syntax. |
+
+ASCII-only classes; no flags/case-insensitivity, lookaround, backreferences,
+conditional groups, inline flags or possessive quantifiers. Empty matches
+advance one code point. Quantifier/alternation ordering follows the engine's
+leftmost-backtracking order.
+
+## 13. `pathlib`
+
+Pinned pure-Python POSIX path type.
+
+| Name | Behaviour |
+|------|-----------|
+| `PurePosixPath`, `PurePath`, `PosixPath`, `Path` | Constructor joining, `joinpath`, `/` and right-hand `/`. |
+| Properties | `name`, `suffix`, `suffixes`, `stem`, `parent`, `parents`, `parts`, `anchor`, `drive`, `root`, `is_absolute`. |
+| Methods | `with_name`, `with_suffix`, `with_stem`, `as_posix`, `str`, `repr`, equality and hashing. |
+
+POSIX-only; `parents` is a tuple, leading `//` collapses to `/`, and `repr`
+prints `PurePosixPath(...)`. Filesystem methods (`cwd`, `home`, `exists`,
+`open`, `read_text`, `glob`, `resolve`, `stat`, ...) are absent.
+
+## 14. `dataclasses`
+
+Pinned pure-Python decorator subset.
+
+| Name | Behaviour |
+|------|-----------|
+| `dataclass`, `field`, `Field`, `fields`, `asdict`, `astuple`, `replace`, `is_dataclass`, `MISSING` | Generates `__init__`, `__repr__` and `__eq__`; supports defaults and `field(default=...)`/`field(default_factory=...)`. Nested dataclasses and containers format correctly. |
+
+Requires an explicit `__annotations__` mapping because executable annotation
+storage is not available. `frozen`, `slots`, `order`, `unsafe_hash`, `kw_only`
+and `weakref_slot` raise explicit `TypeError`. The generated `__init__` uses
+`*args/**kwargs` rather than a real signature, `default_factory` supports the
+common builtin types, and generated repr uses `__name__`.
+
+## 15. Import interaction
 
 - Local absolute modules/packages (`import helper`, `from pkg import name`,
   `import pkg.mod`) and the built-in modules above share one resolver. The
@@ -209,19 +267,21 @@ construction are not supported, so the import fails with `IMP004`.
 - A module outside the subset is an `IMP001` diagnostic naming the search path
   and the documented subset; it never falls back to the host interpreter.
 
-## 12. Testing
+## 16. Testing
 
 - Differential fixtures: `native_stdlib.py` compares the documented
   `sys`/`math`/`os`/`builtins` surface with CPython; `native_time.py` checks the
   time relations; `native_format_specs.py` covers `.Nf` formatting;
   `native_stdlib_batch1.py` covers `collections`/`itertools`/`functools` and
-  `native_instance_protocol.py` covers instance iteration and item hooks.
+  `native_instance_protocol.py` covers instance iteration and item hooks;
+  `native_stdlib_batch2.py` covers `json`/`re`/`pathlib`/`dataclasses`.
 - Native tests: `internal/native/stdlib_runtime_test.go` covers real results,
   first-class math functions, wrong arity/type errors, missing modules, missing
   imports, star-import rejection and unknown attributes.
   `internal/native/stdlib_pure_runtime_test.go` covers the embedded module
   surface and explicit errors; `internal/stdlib/stdlib_test.go` checks the
-  embedded registry.
+  embedded registry; `internal/native/stdlib_batch2_runtime_test.go` covers the
+  batch-2 surface and repr/str hooks.
   `internal/native/time_format_runtime_test.go` covers clocks, aliases and
   fixed-format specs.
 - The fixtures are part of the per-area conformance report in P7.33.

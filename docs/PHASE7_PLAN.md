@@ -13,11 +13,11 @@ properties, hooks and slots), P7.08 (inheritance, C3 MRO and super), P7.09
 (introspection), P7.12 (exception values and explicit raise), P7.13a/P7.13b
 (cooperative channel), P7.14 (user exception classes and full try/except/else),
 P7.15 (finally), P7.16 (tracebacks), P7.17 (chaining, groups and add_note),
-P7.18 (with), P7.19 (match), P7.20 (basic generators), P7.23 (single-shot
+P7.18 (with), P7.19 (match), P7.20 (basic generators), P7.21 (delegation,
+send/throw/close; acceptance fixture still needs P7.22), P7.23 (single-shot
 coroutines and await), P7.25–P7.27 (big integers and exact numerics),
-P7.28–P7.31 (local modules, packages, core stdlib
-and the pure-Python batch) are implemented. P7.21, P7.22, P7.24 and
-P7.32–P7.34 are not.
+P7.28–P7.32 (local modules, packages, core stdlib and both pure-Python batches)
+are implemented. P7.22, P7.24 and P7.33–P7.34 are not.
 
 The assignable package IDs live in `ROADMAP.md` Phase 7. Mapping:
 
@@ -218,11 +218,14 @@ state machine: it keeps the ABI under project control and works on every target
 without a coroutine runtime. `yield from` delegates through the iterator
 protocol; `throw`/`close` inject exceptions once Stage 4 exists.
 
-Current status (P7.20, done): basic generators use an emitter-level resume state
-machine with a heap frame, lazy start, preserved slots/parameters/closures,
-`next`, `for` iteration and single-pass exhaustion. `yield from`, `send`,
-`throw`, `close`, generator expressions and the final `StopIteration.value` are
-P7.21/P7.22.
+Current status (P7.20/P7.21, done except the P7.22 fixture line): basic
+generators use an emitter-level resume state machine with a heap frame, lazy
+start, preserved slots/parameters/closures, `next`, `for` iteration and
+single-pass exhaustion. P7.21 adds delegation, sent values, return values,
+`send`/`throw`/`close`, `GeneratorExit`, `StopIteration.value` and generator
+frames in uncaught tracebacks. `iterators/throw.py` and
+`iterators/generator_delegation.py` match CPython; `iterators/generators.py`
+still skips at its generator expression, which is P7.22.
 
 Acceptance: `iterators/generators.py`, `iterators/throw.py` pass; generator
 expressions are lazy and single-pass; `StopIteration.value` is preserved.
@@ -272,14 +275,16 @@ imports. P7.29 adds `__init__.py` packages, submodules/subpackages, relative
 imports, `__path__` and namespace packages, with `IMP005` for no-parent/beyond-
 top-level errors. Missing modules and cycles are explicit diagnostics.
 
-Current status (P7.30/P7.31, done): [STDLIB.md](STDLIB.md) pins the subset and
-policy. `sys`, `math`, `os`, `time` and an importable `builtins` are native
-built-in modules; `math`/`time` functions are first-class values; unavailable
-modules, names, attributes and built-in star imports are explicit diagnostics.
-P7.31 adds pinned pure-Python `functools`, `itertools` and `collections`
-subsets embedded with `go:embed` and compiled through the import graph; local
-files shadow them. Simple `.[0-9]f` f-string specs are supported. The P7.32
-batch and `sys.path`/`sys.modules` objects remain open.
+Current status (P7.30/P7.31/P7.32, done): [STDLIB.md](STDLIB.md) pins the
+subset and policy. `sys`, `math`, `os`, `time` and an importable `builtins` are
+native built-in modules; `math`/`time` functions are first-class values;
+unavailable modules, names, attributes and built-in star imports are explicit
+diagnostics. P7.31 adds pinned pure-Python `functools`, `itertools` and
+`collections`; P7.32 adds `json`, `re`, `pathlib` and `dataclasses`. All are
+embedded with `go:embed` and compiled through the import graph; local files
+shadow them. Simple `.[0-9]f` f-string specs are supported. Documented module
+gaps (file I/O, regex flags/lookaround, filesystem pathlib, frozen/slots
+dataclasses) and `sys.path`/`sys.modules` objects remain open.
 
 Acceptance: multi-module programs, package imports and the documented subset.
 

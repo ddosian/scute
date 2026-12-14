@@ -40,11 +40,11 @@ descriptor-correct class decorators, metaclasses and class hooks, structural
 tracebacks and exact mixed numeric semantics work. Implicit exception context,
 explicit-cause suppression, `ExceptionGroup`/`BaseExceptionGroup`, `except*`
 splitting/merging and `add_note` work. Single-shot coroutines and `await`
-chaining work under a documented driver. `yield from`/`send`/`throw`/`close`,
-generator expressions, async generators/`async for`/`async with`/event loops,
-`%` formatting, the second pure-Python stdlib
-batch and unlisted standard-library modules are unsupported and produce
-explicit errors.
+chaining work under a documented driver. Generator delegation (`yield from`),
+`send`/`throw`/`close`, `StopIteration.value` and pinned pure-Python
+`json`/`re`/`pathlib`/`dataclasses` subsets work. Generator expressions, async
+generators/`async for`/`async with`/event loops, `%` formatting and unlisted
+standard-library modules are unsupported and produce explicit errors.
 
 The target matrix is macOS/arm64, Linux/arm64, Linux/amd64, Windows/amd64 and
 Windows/arm64; only macOS/arm64 is currently validated. Linux and Windows
@@ -94,7 +94,7 @@ not tested claims.
 | `dict` | Tested (limited) | Literals, insertion-order repr, get/set/delete, `len`, truthiness, key membership, iteration over keys, equality, union (`\|`, `\|=`), size changes during iteration raise `RuntimeError`; `get`, `keys`, `values`, `items`, `pop`, `update`, `clear`, `copy` (views are lists); `\|=` rebinds rather than mutating, so aliases are unaffected (documented divergence); no ordering |
 | `set` | Tested (limited) | Literals, `set()`, `len`, truthiness, membership, equality, `\|`/`&`/`-`/`^`, iteration and repr, size changes during iteration raise `RuntimeError`; `add`, `discard`, `remove`, `clear`, `copy`; iteration/repr use insertion order (deliberate divergence); no ordering |
 | Methods | Tested (limited) | Built-in list/dict/set/str methods are bound at a direct `obj.method(...)` call; method values that escape a call are an explicit error. User-defined functions in a class dictionary bind to instances as first-class bound methods, including stored/passed/returned methods; class access returns the raw function. Built-in method names that a class also defines dispatch by receiver type |
-| Classes and instances | Tested (limited) | Class bodies with namespace isolation and global/builtin fallback, class and instance attributes, `__init__` with full argument binding, attribute get/set/delete, `type()`, `__name__`/`__qualname__`, bound methods, descriptors/properties/slots, inheritance/C3 MRO/`super`, `__mro__`, metaclasses/`__prepare__`/`__new__`/`__init__`, `__init_subclass__`, dynamic three-argument `type()` and `__class_getitem__`; metaclass `__call__` and class-header `**kwargs` remain explicit errors |
+| Classes and instances | Tested (limited) | Class bodies with namespace isolation and global/builtin fallback, class and instance attributes, `__init__` with full argument binding, attribute get/set/delete, `type()`, `__name__`/`__qualname__`, user `__repr__`/`__str__` dispatch into repr/str/print/f-strings/containers, bound methods, descriptors/properties/slots, inheritance/C3 MRO/`super`, `__mro__`, metaclasses/`__prepare__`/`__new__`/`__init__`, `__init_subclass__`, dynamic three-argument `type()` and `__class_getitem__`; metaclass `__call__` and class-header `**kwargs` remain explicit errors |
 | Inheritance, MRO and `super` | Tested (limited) | Multiple/diamond inheritance, runtime C3 MRO, `__mro__`, inherited attribute/method/descriptor/property/slot/`__init__` lookup, slot layout across bases, zero-argument and explicit `super()`, `object` root. `semantics/classes.py` matches CPython. Built-in exception classes are MRO type objects, so `class MyError(Exception)` and multiple exception bases work |
 | Introspection and dynamic attributes | Tested (limited) | Built-in type objects, `type()` identity, `isinstance`/`issubclass` over the MRO, `getattr`/`setattr`/`delattr`, `vars`, sorted `dir`, instance/class/module `__dict__`, monkey patching and `__getattribute__`; `property`/`member_descriptor` type objects. `inspect`, bound-method/generator/module type() and class `__dict__` assignment remain explicit gaps |
 | Descriptors, properties and slots | Tested (limited) | Data/non-data precedence over the MRO, user `__get__`/`__set__`/`__delete__`, write-only descriptors, property getters/setters/deleters (including decorator forms), descriptor/property AttributeError falling through to `__getattr__`, `__set_name__`, `__getattr__`/`__setattr__`/`__delattr__` with a recursion guard, `__slots__` with slot descriptors and no instance dict. Descriptor `repr` is limited |
@@ -102,7 +102,7 @@ not tested claims.
 | `with` / context managers | Tested | `WITH_ENTER`/`WITH_EXIT`, multiple/nested managers, suppression, cleanup on return/break/continue and failed-entry cleanup; `context_managers.py` matches CPython. `async with` is P7.24 |
 | Decorators | Tested (limited) | Function decorators (single, stacked, parameterised, stateful, closure-returning), class decorators that mutate or replace the class value, and descriptor-correct class decorators that add/rewrite methods, properties or slots. Proxy classes work via `__getattr__`; proxies needing `object.__getattribute__` and callable proxy instances remain explicit gaps |
 | Exceptions | Tested (limited) | Built-in exception classes are type objects in the MRO model, so user subclasses, multiple exception bases, `__init__` overrides, `super().__init__`, `args`, `raise`, bare re-raise, `raise ... from`, `from None`/`__suppress_context__`, `str`/`repr`, `except` with MRO/tuple matching and `else` work; lookup/call, arithmetic/comparison, unpack and iteration errors are catchable. Implicit `__context__`, `ExceptionGroup`/`BaseExceptionGroup`, `except*` splitting/merging and `add_note` work; `exceptions/groups.py` passes. Uncaught exceptions print CPython-shaped file/line/function frames and exit 1. `exceptions/custom.py` and `exceptions/finally.py` match CPython. Gaps: an uncaught group prints one summary line rather than CPython's nested tree; `__traceback__` objects and source-line echo are not implemented; `__str__`/`__repr__` and `__slots__` overrides on exception subclasses are ignored |
-| Generators | Tested (limited) | Lazy single-pass generators with `yield`, `next`, `for` iteration, multiple yields in loops/conditionals, and preserved locals/parameters/closures; no `yield from`, `send`/`throw`/`close`, generator expressions or `StopIteration.value` |
+| Generators | Tested (limited) | Lazy single-pass generators with `yield`, `next`, `for` iteration, multiple yields in loops/conditionals, preserved locals/parameters/closures, `yield from` delegation (forwarding `send`/`throw`, closing on `GeneratorExit`), `send`, `throw`, `close`, `StopIteration.value`, `gi_suspended`/`gi_running` and generator frames in uncaught tracebacks. Generator expressions are P7.22; `gi_frame`/`gi_code`/`gi_yieldfrom` and traceback objects remain gaps |
 | Imports | Tested (limited) | Local absolute modules compile into the artifact, execute once, cache, and support `import m`, `from m import x` and star imports; explicit missing-module/circular-import diagnostics. No `sys.path`/`sys.modules` objects |
 | Packages and relative imports | Tested (limited) | `__init__.py` packages, submodules/subpackages, `from . import`, relative imports, `__path__` and namespace packages; `IMP005` reports no-parent/beyond-top-level errors. Namespace `__path__` uses the first search-path portion; a mid-initialization missing name reports AttributeError rather than CPython’s ImportError |
 | `sys`/`math`/`os` modules | Tested (limited) | `sys` exposes version/version_info/platform/maxsize/byteorder/float_repr_style; `math` exposes pi/e/tau/inf/nan and sqrt/fabs/floor/ceil/trunc/isnan/isinf/copysign as first-class functions; `os` exposes name/sep/linesep/pathsep/curdir/pardir. The subset and policy are in [STDLIB.md](STDLIB.md) |
@@ -122,9 +122,8 @@ not tested claims.
 | Unsupported constructs | Explicit error | `native: ... not supported yet`; no fallback |
 
 Unsupported in the native backend: `__traceback__` objects and source-line
-echo, class/instance/bound-method/module `repr` and `str`, `yield from`,
-`send`/`throw`/`close`, generator expressions, `StopIteration.value` for
-generators, custom `__await__`/generator-based coroutines, async generators/
+echo, class/instance/bound-method/module `repr` and `str` beyond the supported
+user `__repr__`/`__str__` hooks, generator expressions, async generators/
 `async for`/`async with`/event loops, `%` string formatting, metaclass
 `__call__`/`__getattribute__`, class-header
 `**kwargs`, callable proxy instances, standard-library modules and attributes
@@ -367,7 +366,7 @@ not current claims. The native matrix above is authoritative for execution.
 | Pure-Python stdlib compilation | Yes | Yes | Yes | Tested (limited) | Pinned sources under `internal/stdlib/lib/` are embedded and compiled through the import graph |
 | `sys`, `os`, `math` | Yes | Yes | Yes | Tested (limited) | Pinned subsets of `sys`, `math`, `os` and `time`; see [STDLIB.md](STDLIB.md). |
 | `collections`, `itertools`, `functools` | Yes | Yes | Yes | Tested (limited) | Pinned pure-Python subsets embedded in the artifact; see the module rows in [STDLIB.md](STDLIB.md). |
-| `json`, `re`, `pathlib`, `dataclasses` | No | No | No | Not started | |
+| `json`, `re`, `pathlib`, `dataclasses` | Yes | Yes | Yes | Tested (limited) | Pinned pure-Python subsets embedded in the artifact; see [STDLIB.md](STDLIB.md). File I/O, regex flags/lookaround, filesystem pathlib methods and frozen/slots dataclasses are explicit gaps. |
 | `typing` | No | No | No | Not started | Runtime typing behaviour only |
 | Native C extensions | — | No | No | Unsupported | Out of scope until proven otherwise |
 

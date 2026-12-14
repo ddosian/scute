@@ -148,6 +148,12 @@ iterate in insertion order, a deliberate divergence from CPython's hash order.
   their parent package through `scute_module_set_attr`.
 - Generator functions return a generator object (kind 19) with a heap frame and
   resume state. The body starts on the first `next`/iteration, not at call time.
+  The object also carries the sent value, return value and running flag, so
+  `send`, `throw` and `close` inject into the suspended yield and a generator
+  `return` surfaces as `StopIteration.value`. `YIELD_FROM` is an explicit
+  delegation loop that forwards `next`/`send`/thrown exceptions, closes the
+  delegate on `GeneratorExit` and propagates its return value. Generator resumes
+  join the frame stack for uncaught tracebacks.
 - Coroutine functions return a coroutine object (kind 29) with a heap frame.
   The body starts only when awaited or driven with `send(None)`; `await` drives
   nested coroutines and propagates values and pending exceptions. The current
@@ -395,7 +401,10 @@ The bootstrap native backend supports, on macOS/arm64:
   `delattr`, `vars`/`dir`/`__dict__` and `__getattribute__`;
 - rich comparisons, reflected and in-place operator hooks, `NotImplemented` and
   the conversion/truth/len/hash hooks;
-- basic generators (`yield`, `next`, `for` and single-pass exhaustion);
+- generators, `yield from` delegation, `send`/`throw`/`close`,
+  `StopIteration.value` and generator frames in uncaught tracebacks
+  (generator expressions are P7.22; `gi_frame`/`gi_code`/`gi_yieldfrom` are
+  explicit gaps);
 - single-shot coroutines (`async def`/`await`, nested await chaining, result and
   exception propagation under a documented `send(None)` driver);
 - built-in exception classes in the MRO model, user exception subclasses,
@@ -410,15 +419,17 @@ The bootstrap native backend supports, on macOS/arm64:
   suppression;
 - local absolute modules, packages and relative imports;
 - the pinned `sys`, `math`, `os`, `time` and `builtins` standard-library subset;
-- pinned pure-Python `functools`, `itertools` and `collections` subsets;
+- pinned pure-Python `functools`, `itertools`, `collections`, `json`, `re`,
+  `pathlib` and `dataclasses` subsets;
+- user `__repr__`/`__str__` dispatch through repr/str/print/f-strings and
+  container formatting;
 - f-string `.[0-9]f` fixed-point format specs;
 - big-integer arithmetic, bitwise, shifts, power, floor-div/mod, comparisons,
   conversions and exact printing; exact bigint/float mixed numerics and true
   division.
 
 Everything else is unsupported. In particular, the backend rejects
-`__traceback__` objects, `yield from`, `send`/`throw`/`close`, generator
-expressions, `StopIteration.value` for generators, custom
+`__traceback__` objects, generator expressions, custom
 `__await__`/generator-based coroutines, async generators/`async for`/`async
 with`/event loops, the standard library outside the documented
 subset, metaclass `__call__`/`__getattribute__`, class-header `**kwargs`,
