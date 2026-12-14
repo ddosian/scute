@@ -198,8 +198,8 @@ var phase7Packages = []workPackage{
 	{
 		ID:       "P7.21",
 		Title:    "yield from, send, throw, close",
-		Fixtures: []string{"iterators/generators.py", "iterators/throw.py"},
-		Evidence: "generator delegation and throw fixtures; skipped until this package lands",
+		Fixtures: []string{"iterators/generators.py", "iterators/throw.py", "iterators/generator_delegation.py"},
+		Evidence: "delegation/throw/send/close fixtures and generator runtime tests; `iterators/generators.py` still needs a P7.22 generator expression",
 	},
 	{
 		ID:       "P7.22",
@@ -265,7 +265,8 @@ var phase7Packages = []workPackage{
 	{
 		ID:       "P7.32",
 		Title:    "Standard-library batch 2",
-		Evidence: "no differential fixture: json, re, pathlib and dataclasses are not implemented yet",
+		Fixtures: []string{"semantics/native_stdlib_batch2.py"},
+		Evidence: "`native_stdlib_batch2.py`; json/re/pathlib/dataclasses unit tests. File I/O, regex flags/lookaround, filesystem pathlib methods and frozen/slots dataclasses remain gaps",
 	},
 	{
 		ID:       "P7.33",

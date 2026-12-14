@@ -36,8 +36,9 @@ import (
 //
 // Source-line echoes, precise column markers and traceback objects are not
 // emitted: the artifact carries no source text, and `__traceback__` needs
-// frame/code objects (P7.16 scope is the uncaught text). Generator bodies do
-// not join the frame stack yet because generator unwinding is P7.21.
+// frame/code objects (P7.16 scope is the uncaught text). A generator resume
+// pushes its frame for the duration of the resume, so exceptions raised inside
+// generators report the generator frame alongside its callers.
 //
 // There is no Python frame object; frames exist only for reporting. Frames do
 // not survive a caught-and-re-raised exception incorrectly: explicit `raise`

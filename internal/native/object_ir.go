@@ -596,6 +596,37 @@ missing_attr:
   call void @scute_raise(ptr %s)
   ret i64 3
 gen_attr:
+  ; Generators expose the two state introspection attributes that do not need
+  ; frame or code objects. gi_suspended is true only while paused at a yield;
+  ; gi_running is true while the resume body is executing.
+  %%gsstatep = getelementptr i64, ptr %%ptr, i64 1
+  %%gsstate = load i64, ptr %%gsstatep
+  %%gsrunp = getelementptr i64, ptr %%ptr, i64 6
+  %%gsrun = load i64, ptr %%gsrunp
+  %%gsuspkeyptr = ptrtoint ptr %s to i64
+  %%gsuspkey = or i64 %%gsuspkeyptr, %d
+  %%issusp = icmp eq i64 %%key, %%gsuspkey
+  br i1 %%issusp, label %%gen_suspended, label %%gen_running_check
+gen_suspended:
+  %%gsstarted = icmp sgt i64 %%gsstate, 0
+  %%gsidle = icmp eq i64 %%gsrun, 0
+  %%gssusp = and i1 %%gsstarted, %%gsidle
+  %%gssuspval = zext i1 %%gssusp to i64
+  %%gssuspshift = shl i64 %%gssuspval, 3
+  %%gssuspbool = or i64 %%gssuspshift, %d
+  ret i64 %%gssuspbool
+gen_running_check:
+  %%gsrunkeyptr = ptrtoint ptr %s to i64
+  %%gsrunkey = or i64 %%gsrunkeyptr, %d
+  %%isrun = icmp eq i64 %%key, %%gsrunkey
+  br i1 %%isrun, label %%gen_running_value, label %%gen_missing
+gen_running_value:
+  %%gsrunbool = icmp ne i64 %%gsrun, 0
+  %%gsrunval = zext i1 %%gsrunbool to i64
+  %%gsrunshift = shl i64 %%gsrunval, 3
+  %%gsrunres = or i64 %%gsrunshift, %d
+  ret i64 %%gsrunres
+gen_missing:
   call void @scute_raise(ptr %s)
   ret i64 3
 coro_attr:
@@ -636,7 +667,10 @@ bad:
 		containerKindProperty, containerKindSuper,
 		e.str("__mro__"), tagStr,
 		tagNone, m.attrMissing,
-		m.genAttr, e.str("send"), tagStr,
+		e.str("gi_suspended"), tagStr, tagBool,
+		e.str("gi_running"), tagStr, tagBool,
+		m.genAttr,
+		e.str("send"), tagStr,
 		e.str("AttributeError: coroutine object has no attribute"), m.attrMissing)
 }
 

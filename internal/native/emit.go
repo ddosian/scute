@@ -63,10 +63,10 @@ type emitter struct {
 	genFrame *generatorFrame
 	genSpill bool
 
-	// frameReg is the current plain function's frame-stack record, a ptr SSA
-	// value defined before the entry block and updated before each
-	// possibly-raising instruction. It is empty inside generator bodies, which
-	// do not join the frame stack until P7.21 gives them exception support.
+	// frameReg is the current function's frame-stack record, a ptr SSA value
+	// defined before the entry block and updated before each possibly-raising
+	// instruction. Generator resumes push a frame for the duration of the
+	// resume, so an exception raised inside a generator reports its frame.
 	// frameLines is the current module's source line table (nil when the
 	// program carries no metadata, as in emitter unit tests).
 	frameReg   string
@@ -511,16 +511,7 @@ func (e *emitter) loadLocal(block *ir.Block, fn *ir.Function, instr *ir.Instruct
 	e.line("  br i1 %s, label %%%s, label %%%s", unbound, fail, bound)
 	e.line("%s:", fail)
 	e.line("  call void @scute_raise(ptr %s)", e.str(localUnboundMessage(instr.Slot.Name)))
-	if e.genSpill && len(block.ExceptionRegions) == 0 {
-		// Generator bodies do not participate in the cooperative channel yet
-		// (P7.21); report immediately instead of branching to a function
-		// unwind label that generator resumption does not emit.
-		pending := e.temp()
-		e.line("  %s = load i64, ptr @.scute_pending_exception", pending)
-		e.emitUncaughtReport(pending)
-	} else {
-		e.line("  br label %%%s", e.pendingTarget(block))
-	}
+	e.line("  br label %%%s", e.pendingTarget(block))
 	e.line("%s:", bound)
 	e.assign(instr, "i64 "+value)
 	return nil
@@ -1048,9 +1039,8 @@ func (e *emitter) main() {
 }
 
 // emitUncaughtReport renders and reports the exception in the given register
-// through scute_rt_uncaught, which writes the report and exits 1. The list form
-// of `raise` still reaches this path inside generator bodies; everything else
-// lets the pending slot travel to the module boundary in main.
+// through scute_rt_uncaught, which writes the report and exits 1. main uses it
+// when a pending exception reaches the module boundary.
 func (e *emitter) emitUncaughtReport(value string) {
 	report := e.temp()
 	e.line("  %s = call i64 @scute_uncaught_report(i64 %s, ptr %s, ptr %s, ptr %s)",

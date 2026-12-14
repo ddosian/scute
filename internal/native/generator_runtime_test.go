@@ -185,15 +185,6 @@ func TestNativeGeneratorUnsupportedForms(t *testing.T) {
 		message string
 	}{
 		{
-			name: "yield from",
-			source: `def outer():
-    yield from [1, 2]
-
-outer()
-`,
-			message: "yield from is not supported yet",
-		},
-		{
 			name: "generator expression",
 			source: `def outer():
     yield (x for x in [1, 2])
@@ -213,7 +204,7 @@ outer()
 	}
 }
 
-func TestNativeGeneratorSendIsExplicitlyUnsupported(t *testing.T) {
+func TestNativeGeneratorSendPrimingRule(t *testing.T) {
 	requireNativeRuntime(t)
 	t.Parallel()
 
@@ -221,12 +212,17 @@ func TestNativeGeneratorSendIsExplicitlyUnsupported(t *testing.T) {
     yield 1
 
 gen = one()
-gen.send(2)
+try:
+    gen.send(2)
+except TypeError as exc:
+    print(type(exc).__name__, exc)
+print(gen.gi_suspended)
 `)
-	if !strings.Contains(run.stderr, "send/throw/close are not supported yet") {
-		t.Errorf("stderr = %q, want an explicit unsupported message", run.stderr)
+	want := "TypeError can't send non-None value to a just-started generator\nFalse\n"
+	if run.stdout != want {
+		t.Errorf("stdout = %q, want %q (stderr: %s)", run.stdout, want, run.stderr)
 	}
-	if run.status == 0 {
-		t.Errorf("exit status = 0, want a non-zero status")
+	if run.status != 0 {
+		t.Errorf("exit status = %d, want 0 (stderr: %s)", run.status, run.stderr)
 	}
 }

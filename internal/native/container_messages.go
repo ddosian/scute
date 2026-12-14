@@ -147,8 +147,7 @@ type containerMessages struct {
 	withExitProtocol   string
 	withEnterProtocol  string
 
-	stopIteration string
-	genAttr       string
+	genAttr string
 
 	bigOperand       string
 	bigDivZero       string
@@ -330,8 +329,7 @@ func (e *emitter) containerMessages() containerMessages {
 		withExitProtocol:   e.str("TypeError: object does not support the context manager protocol (missed __exit__ method)"),
 		withEnterProtocol:  e.str("TypeError: object does not support the context manager protocol (missed __enter__ method)"),
 
-		stopIteration: e.str("StopIteration"),
-		genAttr:       e.str("TypeError: generator send/throw/close are not supported yet (P7.21)"),
+		genAttr: e.str("AttributeError: generator attribute is not supported yet"),
 
 		bigOperand:          e.str("TypeError: unsupported operand type for big integer arithmetic"),
 		bigDivZero:          e.str("ZeroDivisionError: integer division or modulo by zero"),

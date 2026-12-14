@@ -45,10 +45,12 @@ import (
 // ignored): slicing and string-format errors, container repr limits, allocator
 // exhaustion, unhashable keys, operator-hook result validation, conversions
 // outside the bigint helpers, and unsupported stdlib/method targets. They
-// terminate the process with their historical message. A generator body
-// reports a converted helper's pending exception immediately because generator
-// unwinding is P7.21. Matrix multiplication and integer true division stay
-// explicit unsupported-construct diagnostics in the assembly runtimes.
+// terminate the process with their historical message. Generator bodies use
+// the same channel as ordinary functions: a pending exception goes to the
+// innermost handler or leaves the resume entry point, where next()/send()/
+// throw() propagate it to the caller. Matrix multiplication and integer true
+// division stay explicit unsupported-construct diagnostics in the assembly
+// runtimes.
 //
 // scute_raise accepts the interned "TypeName: message" diagnostics used by the
 // existing helpers and splits them at run time, so every message stays exactly

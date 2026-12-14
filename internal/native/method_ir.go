@@ -50,13 +50,14 @@ type valueUse struct {
 
 // methodSpec describes one recognised method name.
 type methodSpec struct {
-	name string
-	min  int
-	max  int
-	list bool
-	str  bool
-	dict bool
-	set  bool
+	name      string
+	min       int
+	max       int
+	list      bool
+	str       bool
+	dict      bool
+	set       bool
+	generator bool
 }
 
 // methodSpecList is the fixed emission order for every method helper and
@@ -90,6 +91,9 @@ var methodSpecList = []methodSpec{
 	{name: "update", min: 1, max: 1, dict: true},
 	{name: "add", min: 1, max: 1, set: true},
 	{name: "discard", min: 1, max: 1, set: true},
+	{name: "send", min: 1, max: 1, generator: true},
+	{name: "throw", min: 1, max: 3, generator: true},
+	{name: "close", min: 0, max: 0, generator: true},
 }
 
 // methodSpecByName indexes methodSpecList for lookup during emission.
@@ -244,6 +248,9 @@ func (e *emitter) methodCall(instr *ir.Instruction, binding methodBinding) error
 	if !ok {
 		return fmt.Errorf("native: method %q is not supported yet", binding.name)
 	}
+	if spec.generator {
+		return e.generatorMethodCall(instr, binding, spec)
+	}
 	if !e.classAttrs[binding.name] {
 		return e.builtinMethodCall(instr, binding, spec)
 	}
@@ -273,6 +280,107 @@ func (e *emitter) builtinMethodCall(instr *ir.Instruction, binding methodBinding
 	}
 	e.assign(instr, fmt.Sprintf("call i64 @scute_method_%s(i64 %s, i64 %s, i64 %s, i64 %d)",
 		spec.name, binding.receiver, args[0], args[1], count))
+	return nil
+}
+
+// generatorMethodCall lowers send/throw/close. When a class body defines the
+// same name, the receiver decides at run time: generators use the generator
+// helpers, every other object goes through the ordinary attribute protocol.
+// Without such a class the call is statically a generator method.
+func (e *emitter) generatorMethodCall(instr *ir.Instruction, binding methodBinding, spec methodSpec) error {
+	// The receiver decides at run time. A generator uses the control helpers;
+	// every other object keeps the ordinary attribute protocol, so a class that
+	// defines send/throw/close still binds its own method and a plain value
+	// reports a normal missing-attribute failure.
+	return e.dispatchedGeneratorMethodCall(instr, binding, spec)
+}
+
+func (e *emitter) dispatchedGeneratorMethodCall(instr *ir.Instruction, binding methodBinding, spec methodSpec) error {
+	argv, argc, err := e.positionalArgs(instr.Call)
+	if err != nil {
+		return err
+	}
+	kwdict, err := e.keywordArgs(instr.Call)
+	if err != nil {
+		return err
+	}
+	key := e.taggedString(binding.name)
+	hasKeyword := false
+	for _, arg := range instr.Call {
+		if arg.Kind == ir.KeywordArg || arg.Kind == ir.DoubleStarArg {
+			hasKeyword = true
+			break
+		}
+	}
+	tag := e.temp()
+	e.line("  %s = and i64 %s, 7", tag, binding.receiver)
+	isObject := e.temp()
+	e.line("  %s = icmp eq i64 %s, 0", isObject, tag)
+	kindCheck := e.label("genmethod_kind")
+	user := e.label("genmethod_user")
+	generator := e.label("genmethod_generator")
+	done := e.label("genmethod_done")
+	e.line("  br i1 %s, label %%%s, label %%%s", isObject, kindCheck, user)
+	e.line("%s:", kindCheck)
+	resolved := e.temp()
+	e.line("  %s = call i64 @scute_resolve_boxed(i64 %s)", resolved, binding.receiver)
+	address := e.temp()
+	e.line("  %s = and i64 %s, -8", address, resolved)
+	pointer := e.temp()
+	e.line("  %s = inttoptr i64 %s to ptr", pointer, address)
+	kind := e.temp()
+	e.line("  %s = load i64, ptr %s", kind, pointer)
+	isGenerator := e.temp()
+	e.line("  %s = icmp eq i64 %s, %d", isGenerator, kind, containerKindGenerator)
+	e.line("  br i1 %s, label %%%s, label %%%s", isGenerator, generator, user)
+
+	e.line("%s:", user)
+	bound := e.temp()
+	e.line("  %s = call i64 @scute_attr_get(i64 %s, i64 %s)", bound, binding.receiver, key)
+	userResult := e.temp()
+	e.line("  %s = call i64 @scute_call_value(i64 %s, i32 %s, ptr %s, i64 %s)",
+		userResult, bound, argc, argv, kwdict)
+	e.line("  br label %%%s", done)
+
+	e.line("%s:", generator)
+	if hasKeyword {
+		message := e.str(fmt.Sprintf("TypeError: %s() takes no keyword arguments", spec.name))
+		e.line("  call void @scute_rt_error(ptr %s)", message)
+		e.line("  unreachable")
+	}
+	count := e.temp()
+	e.line("  %s = sext i32 %s to i64", count, argc)
+	tooFew := e.temp()
+	e.line("  %s = icmp slt i64 %s, %d", tooFew, count, spec.min)
+	tooMany := e.temp()
+	e.line("  %s = icmp sgt i64 %s, %d", tooMany, count, spec.max)
+	bad := e.temp()
+	e.line("  %s = or i1 %s, %s", bad, tooFew, tooMany)
+	badArity := e.label("genmethod_arity")
+	arityOK := e.label("genmethod_arity_ok")
+	e.line("  br i1 %s, label %%%s, label %%%s", bad, badArity, arityOK)
+	e.line("%s:", badArity)
+	message := e.str(fmt.Sprintf("TypeError: %s() takes %d to %d arguments", spec.name, spec.min, spec.max))
+	e.line("  call void @scute_rt_error(ptr %s)", message)
+	e.line("  unreachable")
+	e.line("%s:", arityOK)
+	arg0 := e.temp()
+	e.line("  %s = call i64 @scute_method_arg(ptr %s, i32 %s, i32 0)", arg0, argv, argc)
+	builtinResult := e.temp()
+	switch spec.name {
+	case "send":
+		e.line("  %s = call i64 @scute_generator_send(i64 %s, i64 %s)", builtinResult, binding.receiver, arg0)
+	case "close":
+		e.line("  %s = call i64 @scute_generator_close(i64 %s)", builtinResult, binding.receiver)
+	case "throw":
+		e.line("  %s = call i64 @scute_generator_throw(i64 %s, i32 %s, ptr %s)",
+			builtinResult, binding.receiver, argc, argv)
+	default:
+		return fmt.Errorf("native: generator method %q is not supported yet", spec.name)
+	}
+	e.line("  br label %%%s", done)
+	e.line("%s:", done)
+	e.assign(instr, fmt.Sprintf("phi i64 [ %s, %%%s ], [ %s, %%%s ]", userResult, user, builtinResult, arityOK))
 	return nil
 }
 
@@ -409,6 +517,9 @@ func (e *emitter) emitMethodSupport() {
 	e.emitDictMethodSupport()
 	e.emitSetMethodSupport()
 	for _, spec := range methodSpecList {
+		if spec.generator {
+			continue
+		}
 		e.emitMethodDispatcher(spec)
 	}
 }

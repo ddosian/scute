@@ -676,6 +676,9 @@ check_generator:
   %%is_gen = icmp eq i64 %%kind, %d
   br i1 %%is_gen, label %%gen_resume, label %%bad
 gen_resume:
+  ; next() sends None; send() writes its operand into the same word.
+  %%gen_inputp = getelementptr i64, ptr %%ptr, i64 %d
+  store i64 3, ptr %%gen_inputp
   %%gen_codep = getelementptr i64, ptr %%ptr, i64 3
   %%gen_code = load i64, ptr %%gen_codep
   %%gen_fn = inttoptr i64 %%gen_code to ptr
@@ -834,5 +837,5 @@ bad_done:
 `, containerKindDict, containerKindSet, containerKindDict, containerKindSet,
 		m.dictChanged, m.setChanged,
 		containerKindGenerator, containerKindDict, containerKindSet, containerKindInstance, m.notIterable,
-		containerKindGenerator, containerKindDict, containerKindSet, m.notIterator)
+		containerKindGenerator, generatorInputWord, containerKindDict, containerKindSet, m.notIterator)
 }

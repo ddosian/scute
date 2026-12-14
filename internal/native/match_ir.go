@@ -484,16 +484,9 @@ func (e *emitter) matchPendingCheck(ctx *matchContext) {
 	e.line("%s:", ready)
 }
 
-// matchPropagate ends an error path. Ordinary functions branch to the innermost
-// handler or the function unwind edge; generator bodies report immediately,
-// matching the rest of the generator bootstrap (P7.21).
+// matchPropagate ends an error path. Ordinary functions and generator bodies
+// branch to the innermost handler or the function/resume unwind edge.
 func (e *emitter) matchPropagate(ctx *matchContext) {
-	if e.genSpill {
-		pending := e.temp()
-		e.line("  %s = load i64, ptr @.scute_pending_exception", pending)
-		e.emitUncaughtReport(pending)
-		return
-	}
 	if n := len(ctx.block.ExceptionRegions); n > 0 {
 		e.line("  br label %%b%d", ctx.block.ExceptionRegions[n-1].Handler.ID)
 		return

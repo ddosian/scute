@@ -63,13 +63,7 @@ func (e *emitter) loadGlobalValue(block *ir.Block, label, name string) string {
 	e.line("  br i1 %s, label %%%s, label %%%s", unbound, fail, bound)
 	e.line("%s:", fail)
 	e.line("  call void @scute_raise(ptr %s)", e.str(nameErrorMessage(name)))
-	if e.genSpill && len(block.ExceptionRegions) == 0 {
-		pending := e.temp()
-		e.line("  %s = load i64, ptr @.scute_pending_exception", pending)
-		e.emitUncaughtReport(pending)
-	} else {
-		e.line("  br label %%%s", e.pendingTarget(block))
-	}
+	e.line("  br label %%%s", e.pendingTarget(block))
 	e.line("%s:", bound)
 	return value
 }

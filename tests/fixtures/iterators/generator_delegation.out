@@ -1,0 +1,14 @@
+start 0 1
+stopped done
+ready
+received 7
+second
+result 42
+end
+outer closed
+1 True
+caught boom
+throw done False
+1
+cleanup
+closed False

@@ -100,6 +100,7 @@ var builtinExceptions = [...]builtinException{
 	{"NotImplementedError", "RuntimeError"},
 	{"RecursionError", "RuntimeError"},
 	{"StopIteration", "Exception"},
+	{"GeneratorExit", "BaseException"},
 	{"ImportError", "Exception"},
 	{"ModuleNotFoundError", "ImportError"},
 	{"SystemExit", "BaseException"},
@@ -301,13 +302,6 @@ func (e *emitter) raise(block *ir.Block, instr *ir.Instruction) error {
 		e.line("  call void @scute_exception_chain(i64 %s)", finalTarget)
 	}
 	e.line("  call void @scute_frame_capture(i64 %s)", finalTarget)
-	if e.genSpill {
-		// Generator bodies do not participate in the cooperative channel yet
-		// (P7.21); keep the immediate uncaught report so they cannot emit a
-		// return of the wrong shape.
-		e.emitUncaughtReport(finalTarget)
-		return nil
-	}
 	e.line("  store i64 %s, ptr @.scute_pending_exception", finalTarget)
 	e.emitPropagate(block)
 	return nil
@@ -634,6 +628,31 @@ define internal i64 @scute_exception_attr_get(i64 %exc, i64 %key) {
 entry:
   %addr = and i64 %exc, -8
   %ptr = inttoptr i64 %addr to ptr
+  ; StopIteration.value is the generator return value carried in args[0].
+  %valuekeyptr = ptrtoint ptr @@VALUEKEY@@ to i64
+  %valuekey = or i64 %valuekeyptr, @@STRTAG@@
+  %isvaluekey = icmp eq i64 %key, %valuekey
+  br i1 %isvaluekey, label %check_value, label %value_done
+check_value:
+  %stopclass = call i64 @@@STOPCLASS@@()
+  %isstop = call i64 @scute_exception_matches(i64 %exc, i64 %stopclass)
+  %isstopb = icmp ne i64 %isstop, 0
+  br i1 %isstopb, label %value_read, label %value_done
+value_read:
+  %valueargs = getelementptr i64, ptr %ptr, i64 3
+  %valueargsval = load i64, ptr %valueargs
+  %valueargsaddr = and i64 %valueargsval, -8
+  %valueargsptr = inttoptr i64 %valueargsaddr to ptr
+  %valuecount = load i64, ptr %valueargsptr
+  %valueempty = icmp eq i64 %valuecount, 0
+  br i1 %valueempty, label %value_none, label %value_first
+value_none:
+  ret i64 3
+value_first:
+  %valuefirstp = getelementptr i64, ptr %valueargsptr, i64 1
+  %valuefirst = load i64, ptr %valuefirstp
+  ret i64 %valuefirst
+value_done:
   %classp = getelementptr i64, ptr %ptr, i64 2
   %class = load i64, ptr %classp
   %pair = call { i64, i64 } @scute_type_lookup_optional(i64 %class, i64 %key)
@@ -681,6 +700,9 @@ hook:
 		"@@SEP@@", e.str(": "),
 		"@@COMMA@@", e.str(", "),
 		"@@EMPTY@@", e.str(""),
+		"@@VALUEKEY@@", e.str("value"),
+		"@@STRTAG@@", fmt.Sprintf("%d", tagStr),
+		"@@STOPCLASS@@", exceptionClassAccessor("StopIteration"),
 	)
 	e.out.WriteString(replacer.Replace(text))
 }
