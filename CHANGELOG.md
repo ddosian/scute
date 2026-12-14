@@ -55,15 +55,14 @@ All notable changes to Scute are recorded here. The format follows
   machine as generator functions; the outermost iterable has `iter()` called in
   the enclosing scope at creation time, and the body stays lazy and
   single-pass. Nested `for` clauses, filters, tuple targets and closure capture
-  work. All 68 differential fixtures now pass with no skips.
+  work. The generator fixtures passed with no skips.
 - Async generators and async iteration (P7.24): kind-30 async generators share
   the generator resume machine and expose
   `__aiter__`/`__anext__`/`asend(None)`/`aclose`/limited `athrow`; `async for`
   (with `else`/`break`/`continue`), async comprehensions and `async with`
   (ordering, nesting, suppression, awaited `__aenter__`/`__aexit__`) work.
   There is no scheduler: every await completes synchronously under the
-  documented `send(None)`/`StopIteration.value` driver. All 71 differential
-  fixtures now pass with no skips.
+  documented `send(None)`/`StopIteration.value` driver.
 - Standard-library batch 2 (P7.32): pinned pure-Python `json` (dumps/loads,
   indent/separators/sort_keys, JSONDecodeError), `re` (compile/match/search/
   fullmatch/findall/finditer/sub/subn/split/escape with groups, anchors,
@@ -149,16 +148,39 @@ All notable changes to Scute are recorded here. The format follows
   to reproduce a report, and its limitations.
 - CI shell-script syntax check.
 
+### Fixed
+
+- Triple-quoted and implicitly concatenated string literals now decode to their
+  correct values; f-string literal chunks decode escapes and preserve embedded
+  quote characters. Evidence: `string_literal_test.go`,
+  `native_string_literals.py`, `native_fstring_literals.py` and the corpus
+  string regression programs.
+- A dict or set mutated after creation now keeps its type identity:
+  `type()`, `isinstance`, class patterns, `json.dumps` and
+  `dataclasses.asdict` resolve the live container through superseded growth
+  records. Evidence: `container_identity_runtime_test.go`,
+  `native_container_identity.py`, `native_mutated_mapping_json.py`.
+- `%` string formatting and `open()` now fail with explicit unsupported-feature
+  diagnostics instead of misleading arithmetic/`NameError` messages; numeric
+  modulo and undefined names are unchanged.
+- Phase 7 closed with 77/77 differential fixtures passing, a 20-program corpus
+  (16 exact matches, 4 documented boundaries, 0 defects) and
+  `docs/PHASE7_REPORT.md`.
+
 ### Changed
 
 - `README.md` and the Phase 9 section of `ROADMAP.md` now describe the
   production-readiness scaffolding accurately: Phase 9 remains in progress and
-  blocked on Phases 7 and 8, and no Windows support claim is made.
+  blocked on Phase 8, and no Windows support claim is made.
+- `ROADMAP.md`, `AGENTS.md`, `LANGUAGE_SUPPORT.md` and `README.md` record Phase 7
+  as Complete for the measured native subset and Phase 8 as the current
+  milestone.
 
 ### Known limitations at this point
 
-- The native backend executes only the bootstrap subset; most differential
-  fixtures are skipped with explicit unsupported diagnostics.
+- The native backend executes the measured Phase 7 subset; unsupported features
+  fail explicitly. Known gaps are listed in `docs/COMPATIBILITY.md` and
+  `docs/PHASE7_REPORT.md`.
 - No release has been built, published or verified end to end.
 - Windows PE linking and execution remain unvalidated.
 - There is no benchmark suite or historical performance baseline (Phase 8).

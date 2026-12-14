@@ -16,33 +16,30 @@ interpreter, a VM or a C runtime.
 
 ## Status
 
-**Phases 0–6 complete. Phase 7 (Python compatibility) is in progress. Phase 8
-has not started. Phase 9 is in progress only as scaffolding.** Scute builds a
-native backend that emits textual LLVM IR and links a per-target assembly
-runtime with `clang`. The bytecode backend, `.scbc` format, bytecode VM, IR
-reference executor and Go runtime were deleted. Bytecode is not part of the
-compiler or the product.
+**Phases 0–7 complete. Phase 8 (optimisation) is the current milestone. Phase 9
+is in progress only as scaffolding.** Scute builds a native backend that emits
+textual LLVM IR and links a per-target assembly runtime with `clang`. The
+bytecode backend, `.scbc` format, bytecode VM, IR reference executor and Go
+runtime were deleted. Bytecode is not part of the compiler or the product.
 
 Production-readiness scaffolding exists: reproducible conformance reports, a
 tag-driven release procedure, issue templates and performance-report tooling.
 None of the Phase 9 acceptance criteria are met, and there are no tagged
 releases yet.
 
-Phase 6 is complete as the native code-generation milestone. The backend
-supports a bootstrap subset: integers, floats, booleans, `None`, strings, lists,
-tuples, dicts, sets, `range`, `for` loops, unpacking, slicing, slice assignment,
-sequence ordering, dict union, comprehensions, f-strings, string operations,
-conversion builtins, core builtins (`sorted`, `sum`, `min`, `max`, `enumerate`,
-`zip`, ...), built-in list/dict/set/string methods, keyword/default arguments,
-`len`, membership, multiple-argument `print`, arithmetic/comparisons,
-assignment, `if`/`while`, functions with `return`, and recursion. Container
-storage uses a general allocator that maps fresh chunks on demand. macOS/arm64,
-macOS/amd64 (Rosetta) and Linux/arm64/amd64 are executed targets; Windows
-runtimes are implemented and behavior-tested through kernel32 shims, with PE
-execution pending CI. Classes, exceptions, generators, imports, `match`, `with`,
-descriptors, f-string format specs, `%` formatting and big integers are Phase 7
-work and fail explicitly today. Do not assume that a
-program which ran on the old VM runs natively.
+Phase 7 closed the compatibility milestone for the measured native subset:
+classes, inheritance and metaclasses; descriptors/properties/slots;
+exceptions with `try`/`except`/`finally`, chaining, groups and CPython-shaped
+tracebacks; generators and generator expressions; single-shot coroutines and
+async iteration; `match`; decorators; imports, packages and pinned pure-Python
+stdlib batches; big integers and exact numeric semantics. The final evidence is
+the 77/77 differential fixture suite, the 20-program real-world corpus in
+`tests/corpus/` (16 exact matches, 4 documented boundaries, 0 defects) and
+[docs/PHASE7_REPORT.md](docs/PHASE7_REPORT.md). macOS/arm64, macOS/amd64
+(Rosetta) and Linux/arm64/amd64 are executed targets; Windows runtimes are
+implemented and behavior-tested through kernel32 shims, with PE execution
+pending CI. Compatibility is a measured property of the tested subset, not a
+claim about Python as a whole.
 
 The earlier C prototype files were removed. Generated code is textual LLVM IR;
 the runtime is hand-written assembly with raw syscalls and no libc calls.
@@ -64,7 +61,8 @@ What exists today:
 | Native code generation (textual LLVM IR + `clang`) | Working bootstrap subset; Phase 6 complete |
 | Assembly runtime and native ABI | macOS/arm64, macOS/amd64 and Linux/arm64/amd64 executed; Windows shim-tested |
 | CLI (`check`, `build`, `compile`, `run`, `version`, `help`) | Working; `build`/`compile` produce native executables, `run` builds and executes, `check` needs no toolchain |
-| Native differential subset | all 71 fixtures match CPython 3.12; none are skipped |
+| Native differential subset | all 77 fixtures match CPython 3.12; none are skipped |
+| Real-world corpus | 20 deterministic programs: 16 exact CPython matches, 4 documented boundaries, 0 defects; see [docs/PHASE7_REPORT.md](docs/PHASE7_REPORT.md) |
 | Multi-module compilation and imports | Local modules, packages, relative imports and a pinned stdlib subset compile into the artifact |
 | Memory management | Not implemented; the bootstrap runtime does not reclaim |
 | Bytecode backend, `.scbc` format, VM, IR executor, Go runtime, C runtime | Removed with the native-target decision |

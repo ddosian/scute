@@ -18,8 +18,10 @@ send/throw/close), P7.22 (lazy generator expressions), P7.23 (single-shot
 coroutines and await), P7.24 (async generators, async for/with and the
 synchronous driver), P7.25–P7.27 (big integers and exact numerics),
 P7.28–P7.33 (local modules, packages, core stdlib, both pure-Python batches and
-per-package conformance counts) are implemented. P7.34 is the only open
-package.
+per-package conformance counts), and P7.34 (real-world corpus and close-out
+report) are implemented. **Phase 7 is Complete for the measured native
+subset.** See [PHASE7_REPORT.md](PHASE7_REPORT.md) for the final evidence,
+residual gaps and the acceptance audit.
 
 The assignable package IDs live in `ROADMAP.md` Phase 7. Mapping:
 

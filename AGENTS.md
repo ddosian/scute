@@ -41,39 +41,37 @@ integrated behaviour, not by lines of code or aspirational documentation.
 
 The frontend and typed CFG IR exist: source loading and encoding validation,
 structured diagnostics, a complete Python 3.12 tokenizer, parser and AST,
-semantic analysis, and a verified IR. Phases 0–6 are complete. The native
+semantic analysis, and a verified IR. Phases 0–7 are complete. The native
 backend emits textual LLVM IR and links hand-written assembly runtimes for
 macOS/arm64, macOS/amd64 and Linux/arm64/amd64; Windows runtimes are implemented
 but PE execution is pending CI.
 
-Phase 7 (Python compatibility) is the current milestone. Native execution
-covers a growing subset: module code, integers, floats, booleans, `None`,
-strings, lists, tuples, dicts, sets, `range`, slicing and unpacking,
-comprehensions, f-strings, string operations, core builtins and container
-methods, functions with keyword/default/varargs parameter binding, closures,
-decorators, a class/instance core, bound method values, descriptors,
-properties, attribute hooks and `__slots__`, multiple/diamond inheritance with
-C3 MRO and `super()`, introspection (`isinstance`, `issubclass`, `getattr`,
-`vars`, `dir`, `__dict__`, `__getattribute__`), operator overloading with
-`NotImplemented` and in-place hooks, basic generators (`yield`, `next`, `for`
-iteration and single-pass exhaustion), explicit `raise` / `raise ... from`
-with uncaught reporting, catchable lookup/arithmetic/unpack/iteration failures
-with minimal `try`/`except`/`finally`, `with` context managers, local
-modules/packages/relative imports that execute once and cache,
-arbitrary-precision integer arithmetic, bitwise, shifts, power, floor-div/mod,
-comparisons, conversions and printing, exact mixed bigint/float numeric
-semantics, a pinned `sys`/`math`/`os`/`time`/`builtins` standard-library
-subset, and simple `.[0-9]f` f-string format specs.
+Phase 7 (Python compatibility) closed the measured native subset: module code,
+containers and slicing, comprehensions and lazy generator expressions,
+f-strings and string operations, core builtins and container methods, functions
+with full parameter binding, closures, decorators, classes/instances, bound
+methods, descriptors/properties/`__slots__`, C3 MRO and `super()`, metaclasses
+and class hooks, introspection, operator overloading, `match`, `with`,
+generators with `yield from`/`send`/`throw`/`close`, single-shot coroutines and
+async iteration, exceptions with `try`/`except`/`else`/`finally`, chaining,
+groups, `add_note` and CPython-shaped uncaught tracebacks, local
+modules/packages/relative imports, arbitrary-precision integers and exact mixed
+numeric semantics, pinned native `sys`/`math`/`os`/`time`/`builtins`, and
+pinned pure-Python `collections`/`itertools`/`functools`/`json`/`re`/`pathlib`/
+`dataclasses` subsets.
 
-Not yet supported, and rejected with explicit errors: metaclasses and class
-hooks, full `try`/`except`/`else` review and user exception classes, traceback
-frames, exception groups, standard-library modules outside the documented
-subset, `match`, async, `yield from`, `send`/`throw`/`close`, generator
-expressions, unary operator dunders, `int(s, base)`/`hex`/`oct`/`bin`, some
-float-power/repr ulp edges and subnormal float floor/mod. Phase 8 has a deterministic IR
-optimiser pipeline (constant folding, dead-code elimination, control-flow
-simplification and equivalence tests) in progress, with broader coverage
-blocked by Phase 7. Phase 9 is production-readiness scaffolding only.
+Phase 8 (optimisation) is the current milestone: the deterministic IR optimiser
+pipeline (constant folding, dead-code elimination, control-flow simplification
+and equivalence tests) is in progress and is now unblocked. Phase 9 is
+production-readiness scaffolding only.
+
+Not yet supported, and rejected with explicit errors where possible:
+`__traceback__` objects and source-line echo, custom `__await__`, a scheduler/
+`asyncio`/timers/threads, async-generator exception handling limits, unary
+operator dunders, `%` string formatting, f-string specs beyond `.[0-9]f`, file
+I/O and other standard-library modules outside the documented subset,
+`int(s, base)`/`hex`/`oct`/`bin`, metaclass `__call__`, class-header `**kwargs`
+and some float-power/repr ulp edges.
 
 The former bytecode backend, `.scbc` format, bytecode VM, IR reference executor
 and Go runtime were deleted; bytecode is not part of the compiler or the
@@ -81,6 +79,7 @@ product. Unsupported constructs are reported explicitly and never silently
 accepted.
 
 `ROADMAP.md` is the source of truth for what is done and what is next.
+`docs/PHASE7_REPORT.md` is the Phase 7 close-out evidence.
 `docs/LANGUAGE_SUPPORT.md` is the source of truth for per-feature compatibility.
 
 ---
