@@ -10,14 +10,18 @@ import (
 //
 // Type and instance values are boxed objects (tag 0). The layouts are:
 //
-//	type:     [kind = 15][name][bases][dict][slot count or -1]
+//	type:     [kind = 15][name][bases][dict][total slots][mro][flags][slot base][layout root]
 //	instance: [kind = 16][type][dict or 0][slot0]...[slotN]
 //
-// `name` is a tagged string; `bases` is a tagged list (empty in P7.05 because
-// inheritance is P7.08); `dict` is a tagged dictionary holding the class or
-// instance namespace. Dictionaries may grow by leaving a superseded record at
-// the old address, so every helper resolves the pointer before use and the
-// stable tagged alias may be kept anywhere.
+// `name` is a tagged string; `bases` is a tagged list; `dict` is a tagged
+// dictionary holding the class or instance namespace; `mro` is an internal
+// tagged list of types (see inheritance_ir.go); `flags` bit 0 records whether
+// instances carry a general dictionary; `slot base` is the number of slot words
+// inherited from the bases; `layout root` identifies the class that owns the
+// current slot layout, which is what detects incompatible multiple-inheritance
+// slot layouts. Dictionaries may grow by leaving a superseded record at the old
+// address, so every helper resolves the pointer before use and the stable
+// tagged alias may be kept anywhere.
 //
 // P7.06 added method binding: reading a function-valued class attribute through
 // an instance returns a bound method (kind 17, see bound_method_ir.go), while
@@ -30,10 +34,11 @@ import (
 // __setattr__/__delattr__ when the class defines them, then a data descriptor
 // __set__/__delete__, then the instance dictionary. Classes with __slots__ have
 // a slot count in the type object; their instances carry fixed slot words and
-// no general dictionary. Inherited lookup is P7.08, so only the class's own
-// dictionary participates.
+// no general dictionary. P7.08 makes every class lookup walk the C3 MRO, so the
+// attribute, descriptor, operator and __init__ protocols inherit as in CPython.
 
 func (e *emitter) emitObjectSupport(m containerMessages) {
+	e.emitInheritanceSupport(m)
 	e.emitTypeSupport(m)
 	e.emitDescriptorSupport(m)
 }
@@ -123,11 +128,12 @@ bad:
   unreachable
 }
 
-; scute_type_new allocates a type with an empty MRO slot count (-1). A class
-; body's __slots__ later replaces the count through scute_type_apply_slots.
+; scute_type_new allocates a standalone type with no bases and an MRO of just
+; itself. BUILD_CLASS uses scute_type_build instead; this constructor serves the
+; synthetic "type" and "object" singletons.
 define internal i64 @scute_type_new(i64 %%name, i64 %%bases, i64 %%dict) {
 entry:
-  %%ptr = call ptr @scute_alloc_words(i64 5)
+  %%ptr = call ptr @scute_alloc_words(i64 9)
   store i64 %d, ptr %%ptr
   %%namep = getelementptr i64, ptr %%ptr, i64 1
   store i64 %%name, ptr %%namep
@@ -136,39 +142,52 @@ entry:
   %%dictp = getelementptr i64, ptr %%ptr, i64 3
   store i64 %%dict, ptr %%dictp
   %%slotsp = getelementptr i64, ptr %%ptr, i64 4
-  store i64 -1, ptr %%slotsp
+  store i64 0, ptr %%slotsp
+  %%flagsp = getelementptr i64, ptr %%ptr, i64 6
+  store i64 1, ptr %%flagsp
+  %%basep = getelementptr i64, ptr %%ptr, i64 7
+  store i64 0, ptr %%basep
+  %%rootp = getelementptr i64, ptr %%ptr, i64 8
+  store i64 0, ptr %%rootp
   %%addr = ptrtoint ptr %%ptr to i64
+  %%mro = call i64 @scute_mro_one(i64 %%addr)
+  %%mrop = getelementptr i64, ptr %%ptr, i64 5
+  store i64 %%mro, ptr %%mrop
   ret i64 %%addr
 }
 
-; scute_instance_new allocates an instance. A class with __slots__ has a
-; non-negative slot count in the fifth type word; its instances then carry that
-; many slot words and no general dictionary. An unset slot is the -1 sentinel.
+; scute_instance_new allocates an instance. Type word 4 is the total number of
+; trailing slot words (inherited plus own); type word 6 bit 0 records whether the
+; instance also carries a general dictionary. An unset slot is the -1 sentinel.
 define internal i64 @scute_instance_new(i64 %%type) {
 entry:
   %%taddr = and i64 %%type, -8
   %%tptr = inttoptr i64 %%taddr to ptr
   %%slotsp = getelementptr i64, ptr %%tptr, i64 4
   %%slots = load i64, ptr %%slotsp
-  %%hasslots = icmp sge i64 %%slots, 0
-  %%zero = select i1 %%hasslots, i64 %%slots, i64 0
-  %%words = add i64 %%zero, 3
+  %%flagsp = getelementptr i64, ptr %%tptr, i64 6
+  %%flags = load i64, ptr %%flagsp
+  %%dictbit = and i64 %%flags, 1
+  %%hasdict = icmp ne i64 %%dictbit, 0
+  %%words = add i64 %%slots, 3
   %%ptr = call ptr @scute_alloc_words(i64 %%words)
   store i64 %d, ptr %%ptr
   %%typep = getelementptr i64, ptr %%ptr, i64 1
   store i64 %%type, ptr %%typep
   %%dictp = getelementptr i64, ptr %%ptr, i64 2
-  br i1 %%hasslots, label %%init_slots, label %%make_dict
+  br i1 %%hasdict, label %%make_dict, label %%init_slots
 make_dict:
   %%dict = call i64 @scute_dict_new(i64 0)
   store i64 %%dict, ptr %%dictp
-  br label %%built
+  br label %%slots_ready
 init_slots:
   store i64 0, ptr %%dictp
+  br label %%slots_ready
+slots_ready:
   br label %%slot_loop
 slot_loop:
-  %%i = phi i64 [ 0, %%init_slots ], [ %%next, %%slot_body ]
-  %%done = icmp sge i64 %%i, %%zero
+  %%i = phi i64 [ 0, %%slots_ready ], [ %%next, %%slot_body ]
+  %%done = icmp sge i64 %%i, %%slots
   br i1 %%done, label %%built, label %%slot_body
 slot_body:
   %%off = add i64 %%i, 3
@@ -181,9 +200,10 @@ built:
   ret i64 %%addr
 }
 
-; scute_type_lookup_optional searches a type's own namespace. The first result
-; word is 1 when the key was found, 0 otherwise; the second is the value (None
-; when absent). Inheritance (P7.08) will extend this to the bases list.
+; scute_type_lookup_optional searches a type's C3 MRO for a key. The first
+; result word is 1 when the key was found, 0 otherwise; the second is the value
+; (None when absent). The MRO starts with the type itself, so own-class entries
+; win exactly as before P7.08.
 define internal { i64, i64 } @scute_type_lookup_optional(i64 %%type, i64 %%key) {
 entry:
   %%tag = and i64 %%type, 7
@@ -194,14 +214,29 @@ check:
   %%ptr = inttoptr i64 %%addr to ptr
   %%kind = load i64, ptr %%ptr
   %%istype = icmp eq i64 %%kind, %d
-  br i1 %%istype, label %%lookup, label %%bad
-lookup:
-  %%dp = getelementptr i64, ptr %%ptr, i64 3
+  br i1 %%istype, label %%walk, label %%bad
+walk:
+  %%mrop = getelementptr i64, ptr %%ptr, i64 5
+  %%mro = load i64, ptr %%mrop
+  %%len = call i64 @scute_list_len_raw(i64 %%mro)
+  br label %%loop
+loop:
+  %%i = phi i64 [ 0, %%walk ], [ %%next, %%continue ]
+  %%done = icmp sge i64 %%i, %%len
+  br i1 %%done, label %%absent, label %%body
+body:
+  %%class = call i64 @scute_list_get_raw(i64 %%mro, i64 %%i)
+  %%caddr = and i64 %%class, -8
+  %%cptr = inttoptr i64 %%caddr to ptr
+  %%dp = getelementptr i64, ptr %%cptr, i64 3
   %%dict = load i64, ptr %%dp
   %%live = call i64 @scute_resolve_boxed(i64 %%dict)
   %%index = call i64 @scute_dict_find_index(i64 %%live, i64 %%key)
   %%missing = icmp slt i64 %%index, 0
-  br i1 %%missing, label %%absent, label %%found
+  br i1 %%missing, label %%continue, label %%found
+continue:
+  %%next = add i64 %%i, 1
+  br label %%loop
 found:
   %%value = call i64 @scute_dict_get(i64 %%live, i64 %%key)
   %%p0 = insertvalue { i64, i64 } undef, i64 1, 0
@@ -295,7 +330,13 @@ exc_name_ok:
   ret i64 %%classname
 checkproperty:
   %%isprop = icmp eq i64 %%kind, %d
-  br i1 %%isprop, label %%property_attr, label %%bad
+  br i1 %%isprop, label %%property_attr, label %%checksuper
+checksuper:
+  %%issuper = icmp eq i64 %%kind, %d
+  br i1 %%issuper, label %%super_attr, label %%bad
+super_attr:
+  %%superresult = call i64 @scute_super_attr(i64 %%obj, i64 %%key)
+  ret i64 %%superresult
 property_attr:
   %%presult = call i64 @scute_prop_attr(i64 %%obj, i64 %%key)
   ret i64 %%presult
@@ -343,6 +384,14 @@ fallback:
   %%hook = call i64 @scute_instance_getattr_hook(i64 %%obj, i64 %%type, i64 %%key)
   ret i64 %%hook
 type_lookup:
+  %%mrokeyptr = ptrtoint ptr %s to i64
+  %%mrokey = or i64 %%mrokeyptr, %d
+  %%ismro = icmp eq i64 %%key, %%mrokey
+  br i1 %%ismro, label %%type_mro_value, label %%type_lookup_body
+type_mro_value:
+  %%mrovalue = call i64 @scute_type_mro_tuple(i64 %%obj)
+  ret i64 %%mrovalue
+type_lookup_body:
   %%pair2 = call { i64, i64 } @scute_type_lookup_optional(i64 %%obj, i64 %%key)
   %%found2 = extractvalue { i64, i64 } %%pair2, 0
   %%value2 = extractvalue { i64, i64 } %%pair2, 1
@@ -373,7 +422,9 @@ bad:
 		e.str(exceptionArgsName), tagStr,
 		e.str("__cause__"), tagStr,
 		e.str("__name__"), tagStr,
-		containerKindProperty, tagNone, m.attrMissing,
+		containerKindProperty, containerKindSuper,
+		e.str("__mro__"), tagStr,
+		tagNone, m.attrMissing,
 		m.genAttr, m.attrMissing)
 }
 

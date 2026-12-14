@@ -47,6 +47,7 @@ type emitter struct {
 	zipNames      map[int]string
 	zipList       []int
 	methods       map[int]methodBinding
+	superValues   map[int]bool
 	uses          map[int]*valueUse
 	classAttrs    map[string]bool
 	msgs          containerMessages
@@ -86,6 +87,7 @@ func emit(program *ir.Program) (string, error) {
 		unpackNames:   make(map[unpackShape]string),
 		zipNames:      make(map[int]string),
 		methods:       make(map[int]methodBinding),
+		superValues:   make(map[int]bool),
 		uses:          make(map[int]*valueUse),
 		classAttrs:    make(map[string]bool),
 		moduleNames:   make(map[*ir.Function]string),
@@ -346,6 +348,16 @@ func (e *emitter) function(index int, fn *ir.Function, m containerMessages) erro
 		switch slot.Kind {
 		case ir.CellSlot:
 			e.line("  %%cell%d = alloca i64", i)
+			if fn.Kind == ir.ClassBodyUnit && slot.Name == "__class__" {
+				// BUILD_CLASS owns the implicit class cell and passes it as
+				// argv[1], so methods created by the body capture the same cell.
+				address := e.temp()
+				e.line("  %s = getelementptr i64, ptr %%argv, i64 1", address)
+				cell := e.temp()
+				e.line("  %s = load i64, ptr %s", cell, address)
+				e.line("  store i64 %s, ptr %%cell%d", cell, i)
+				continue
+			}
 			cell := e.temp()
 			e.line("  %s = call i64 @scute_cell_new()", cell)
 			e.line("  store i64 %s, ptr %%cell%d", cell, i)
@@ -543,7 +555,7 @@ func (e *emitter) instruction(fn *ir.Function, block *ir.Block, instr *ir.Instru
 	case ir.OpImportStar:
 		return e.importStar(fn, instr)
 	case ir.OpCall:
-		return e.call(instr)
+		return e.call(fn, instr)
 	case ir.OpLoadAttr:
 		return e.loadAttr(instr)
 	case ir.OpStoreAttr:
@@ -706,7 +718,7 @@ func (e *emitter) constValue(instr *ir.Instruction) error {
 	return nil
 }
 
-func (e *emitter) call(instr *ir.Instruction) error {
+func (e *emitter) call(fn *ir.Function, instr *ir.Instruction) error {
 	callee := instr.Args[0]
 	if callee == nil {
 		return fmt.Errorf("native: CALL has no callee")
@@ -772,6 +784,12 @@ func (e *emitter) call(instr *ir.Instruction) error {
 			return e.emitAllAnyBuiltin(instr, "any", 0)
 		case "next":
 			return e.emitNextBuiltin(instr)
+		case "super":
+			return e.emitSuperCall(fn, instr)
+		case "object":
+			return fmt.Errorf("native: calling object() is not supported yet")
+		case "isinstance", "issubclass":
+			return fmt.Errorf("native: %s is not supported yet (P7.11 introspection)", name)
 		}
 	}
 	return e.indirectCall(instr)

@@ -30,7 +30,20 @@ func nativeBuiltin(name string) bool {
 		"str", "repr", "bool", "int", "float", "type",
 		"list", "tuple", "sorted", "sum", "min", "max",
 		"enumerate", "zip", "reversed", "abs", "all", "any", "next",
-		"property", "NotImplemented":
+		"property", "NotImplemented", "super", "object",
+		"isinstance", "issubclass":
+		return true
+	default:
+		return false
+	}
+}
+
+// nativeUnsupportedBuiltin reports builtins the native backend recognises but
+// deliberately refuses until a later package implements them. Keeping them
+// known turns a silent zero value into an explicit unsupported diagnostic.
+func nativeUnsupportedBuiltin(name string) bool {
+	switch name {
+	case "isinstance", "issubclass":
 		return true
 	default:
 		return false

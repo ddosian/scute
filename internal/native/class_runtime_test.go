@@ -246,19 +246,34 @@ func TestNativeClassCompileRejections(t *testing.T) {
 		message string
 	}{
 		{
-			name:    "inheritance",
-			source:  "class Base:\n    pass\nclass Child(Base):\n    pass\n",
-			message: "class inheritance is not supported yet",
-		},
-		{
 			name:    "class keyword",
 			source:  "class C(metaclass=type):\n    pass\n",
 			message: "class keywords are not supported yet",
 		},
 		{
-			name:    "implicit class cell",
-			source:  "class C:\n    def m(self):\n        return super().m()\n",
-			message: "__class__ cell is not supported yet",
+			name:    "super as a value",
+			source:  "s = super\n",
+			message: "super as a value is not supported",
+		},
+		{
+			name:    "calling object",
+			source:  "object()\n",
+			message: "calling object() is not supported yet",
+		},
+		{
+			name:    "zero-argument super outside a method",
+			source:  "super()\n",
+			message: "zero-argument super() outside a method is not supported",
+		},
+		{
+			name:    "super with one argument",
+			source:  "super(1)\n",
+			message: "super() with this many arguments is not supported yet",
+		},
+		{
+			name:    "isinstance",
+			source:  "isinstance(1, object)\n",
+			message: "isinstance is not supported yet",
 		},
 	}
 

@@ -1,0 +1,23 @@
+base:1
+child(child:6)
+6
+Child>Base
+['Base', 'object']
+['Child', 'Base', 'object']
+Both>Left only-left only-right
+['Both', 'Left', 'Right', 'object']
+['Diamond', 'LeftPath', 'RightPath', 'Root']
+Diamond>LeftPath>RightPath>Root
+['Diamond', 'LeftPath', 'RightPath', 'Root', 'object']
+Explicit>LeftPath>Root
+5 11
+shared shared
+instance shared
+1 2 3
+12
+1 2 9
+tracked:n missing:unknown
+8 celsius=8
+7
+['WithObject', 'object']
+True

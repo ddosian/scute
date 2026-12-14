@@ -118,6 +118,12 @@ type containerMessages struct {
 	descriptorGet     string
 	descriptorSet     string
 	hookRecursion     string
+	mroConflict       string
+	layoutConflict    string
+	superType         string
+	superObject       string
+	superNoArgs       string
+	superNoCell       string
 	boundMethodTarget string
 	boundMethodRepr   string
 	classInitValue    string
@@ -264,6 +270,12 @@ func (e *emitter) containerMessages() containerMessages {
 		descriptorGet:     e.str("TypeError: descriptor __get__ is not callable"),
 		descriptorSet:     e.str("AttributeError: attribute is read-only"),
 		hookRecursion:     e.str("RecursionError: maximum recursion depth exceeded in attribute hooks"),
+		mroConflict:       e.str("TypeError: cannot create a consistent method resolution order (MRO) for bases"),
+		layoutConflict:    e.str("TypeError: multiple bases have instance lay-out conflict"),
+		superType:         e.str("TypeError: super() argument 1 must be a type"),
+		superObject:       e.str("TypeError: super(type, obj): obj must be an instance or subtype of type"),
+		superNoArgs:       e.str("RuntimeError: super(): no arguments"),
+		superNoCell:       e.str("RuntimeError: super(): __class__ cell not found"),
 		boundMethodTarget: e.str("TypeError: bound method target is not a function"),
 		boundMethodRepr:   e.str("TypeError: repr of a bound method is not supported yet (P7.11)"),
 		classInitValue:    e.str("TypeError: __init__() should return None, not another value"),

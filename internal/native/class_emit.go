@@ -23,6 +23,12 @@ func (e *emitter) loadGlobal(fn *ir.Function, instr *ir.Instruction) error {
 		return nil
 	}
 	if nativeBuiltin(instr.Name) && !e.builtinShadowed(fn, instr.Name) {
+		if instr.Name == "super" && e.otherUse(instr) {
+			return fmt.Errorf("native: super as a value is not supported; call super() directly")
+		}
+		if nativeUnsupportedBuiltin(instr.Name) && e.otherUse(instr) {
+			return fmt.Errorf("native: %s is not supported yet (P7.11 introspection)", instr.Name)
+		}
 		if len(instr.Results) > 0 && instr.Results[0] != nil {
 			e.builtin[instr.Results[0].ID] = instr.Name
 		}
@@ -31,6 +37,8 @@ func (e *emitter) loadGlobal(fn *ir.Function, instr *ir.Instruction) error {
 			e.assign(instr, "i64 "+e.exceptionClassValue(instr.Name))
 		case instr.Name == "NotImplemented":
 			e.assign(instr, "call i64 @scute_notimplemented_value()")
+		case instr.Name == "object":
+			e.assign(instr, "call i64 @scute_object_type()")
 		default:
 			e.assign(instr, "i64 0")
 		}
@@ -45,6 +53,16 @@ func (e *emitter) loadGlobal(fn *ir.Function, instr *ir.Instruction) error {
 // another.
 func (e *emitter) builtinShadowed(fn *ir.Function, name string) bool {
 	return e.shadowed[ir.ModuleGlobalName(e.moduleNameOf(fn), name)]
+}
+
+// otherUse reports whether an instruction result is consumed by anything
+// besides a direct call, which is how super is kept a callable-only builtin.
+func (e *emitter) otherUse(instr *ir.Instruction) bool {
+	if len(instr.Results) == 0 || instr.Results[0] == nil {
+		return false
+	}
+	use := e.uses[instr.Results[0].ID]
+	return use != nil && use.other > 0
 }
 
 func (e *emitter) storeGlobal(fn *ir.Function, instr *ir.Instruction) error {
@@ -144,6 +162,11 @@ func (e *emitter) loadGlobalFallback(fn *ir.Function, instr *ir.Instruction) str
 		if instr.Name == "NotImplemented" {
 			return e.notImplementedValue()
 		}
+		if instr.Name == "object" {
+			value := e.temp()
+			e.line("  %s = call i64 @scute_object_type()", value)
+			return value
+		}
 		return "0"
 	}
 	value := e.temp()
@@ -195,8 +218,9 @@ func (e *emitter) deleteAttr(instr *ir.Instruction) error {
 }
 
 // buildClass executes the class body with a fresh namespace and creates the
-// type object. P7.05 supports the no-base, no-keyword form; inheritance is
-// P7.08 and metaclass keywords are P7.09.
+// type object. P7.08 accepts bases, computes the runtime C3 MRO and fills the
+// implicit __class__ cell used by zero-argument super(); class keywords stay
+// P7.09.
 func (e *emitter) buildClass(fn *ir.Function, instr *ir.Instruction) error {
 	if instr.Func == nil {
 		return fmt.Errorf("native: BUILD_CLASS has no class body")
@@ -204,16 +228,8 @@ func (e *emitter) buildClass(fn *ir.Function, instr *ir.Instruction) error {
 	if instr.Func.Kind != ir.ClassBodyUnit {
 		return fmt.Errorf("native: BUILD_CLASS body is not a class body")
 	}
-	if len(instr.Args) > 0 {
-		return fmt.Errorf("native: class inheritance is not supported yet (P7.08)")
-	}
 	if len(instr.Call) > 0 {
 		return fmt.Errorf("native: class keywords are not supported yet (P7.09)")
-	}
-	for _, slot := range instr.Func.Slots {
-		if slot.Kind == ir.CellSlot && slot.Name == "__class__" {
-			return fmt.Errorf("native: the implicit __class__ cell is not supported yet (P7.08)")
-		}
 	}
 	for _, block := range instr.Func.Blocks {
 		for _, body := range block.Instructions {
@@ -221,6 +237,29 @@ func (e *emitter) buildClass(fn *ir.Function, instr *ir.Instruction) error {
 				return fmt.Errorf("native: __getattribute__ is not supported yet (P7.11)")
 			}
 		}
+	}
+
+	for _, arg := range instr.Args {
+		if arg == nil || arg.Def == nil {
+			continue
+		}
+		def := arg.Def
+		if (def.Op != ir.OpLoadGlobal && def.Op != ir.OpLoadName) || !nativeException(def.Name) {
+			continue
+		}
+		if def.Op == ir.OpLoadGlobal && e.builtinShadowed(fn, def.Name) {
+			continue
+		}
+		return fmt.Errorf("native: inheriting from built-in exception classes is not supported yet")
+	}
+	bases := e.temp()
+	e.line("  %s = call i64 @scute_list_new(i64 %d)", bases, len(instr.Args))
+	for index, arg := range instr.Args {
+		base, err := e.value(arg)
+		if err != nil {
+			return err
+		}
+		e.line("  call void @scute_list_init(i64 %s, i64 %d, i64 %s)", bases, index, base)
 	}
 
 	name := e.taggedString(instr.Name)
@@ -270,16 +309,27 @@ func (e *emitter) buildClass(fn *ir.Function, instr *ir.Instruction) error {
 		closure = function
 	}
 
+	// The implicit __class__ cell is created before the body runs and passed as
+	// argv[1]; methods created by the body capture the same cell. Filling it
+	// after type creation therefore updates every closure that captured it.
+	classCell := e.temp()
+	e.line("  %s = call i64 @scute_cell_new()", classCell)
 	argv := e.temp()
-	e.line("  %s = alloca i64", argv)
+	e.line("  %s = alloca i64, i64 2", argv)
 	e.line("  store i64 %s, ptr %s", namespace, argv)
-	e.line("  call i64 @scute_fn_%d(i32 1, ptr %s, i64 %s)",
+	cellAddress := e.temp()
+	e.line("  %s = getelementptr i64, ptr %s, i64 1", cellAddress, argv)
+	e.line("  store i64 %s, ptr %s", classCell, cellAddress)
+	e.line("  call i64 @scute_fn_%d(i32 2, ptr %s, i64 %s)",
 		e.functionIndex(instr.Func), argv, closure)
 
-	bases := e.temp()
-	e.line("  %s = call i64 @scute_list_new(i64 0)", bases)
 	created := e.temp()
-	e.line("  %s = call i64 @scute_type_new(i64 %s, i64 %s, i64 %s)", created, name, bases, namespace)
+	e.line("  %s = call i64 @scute_type_build(i64 %s, i64 %s, i64 %s)", created, name, bases, namespace)
+	cellAddr := e.temp()
+	e.line("  %s = and i64 %s, -8", cellAddr, classCell)
+	cellPtr := e.temp()
+	e.line("  %s = inttoptr i64 %s to ptr", cellPtr, cellAddr)
+	e.line("  store i64 %s, ptr %s", created, cellPtr)
 	e.line("  call i64 @scute_type_apply_slots(i64 %s)", created)
 	e.line("  call void @scute_type_set_names(i64 %s)", created)
 	e.assign(instr, fmt.Sprintf("add i64 0, %s", created))

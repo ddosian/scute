@@ -458,9 +458,13 @@ entry:
   %%absent = icmp slt i64 %%index, 0
   br i1 %%absent, label %%none, label %%present
 none:
+  %%noflagp = getelementptr i64, ptr %%tptr, i64 6
+  store i64 1, ptr %%noflagp
   ret i64 0
 present:
   %%slots = call i64 @scute_dict_get(i64 %%live, i64 %%slotskey)
+  %%sbp = getelementptr i64, ptr %%tptr, i64 4
+  %%slotbase = load i64, ptr %%sbp
   %%stag = and i64 %%slots, 7
   %%islist = icmp eq i64 %%stag, 6
   br i1 %%islist, label %%list_count, label %%check_tuple
@@ -513,7 +517,8 @@ check_conflict:
   %%conflict = icmp sge i64 %%existing, 0
   br i1 %%conflict, label %%name_conflict, label %%install
 install:
-  %%slot = call i64 @scute_slot_new(i64 %%item, i64 %%i)
+  %%slotindex = add i64 %%slotbase, %%i
+  %%slot = call i64 @scute_slot_new(i64 %%item, i64 %%slotindex)
   %%dictnext = call i64 @scute_dict_put(i64 %%dict, i64 %%item, i64 %%slot)
   br label %%cont
 cont:
@@ -521,8 +526,15 @@ cont:
   br label %%loop
 finish:
   store i64 %%dict, ptr %%dp
+  %%total = add i64 %%slotbase, %%count
   %%sp = getelementptr i64, ptr %%tptr, i64 4
-  store i64 %%count, ptr %%sp
+  store i64 %%total, ptr %%sp
+  %%basep = getelementptr i64, ptr %%tptr, i64 7
+  store i64 %%slotbase, ptr %%basep
+  %%rootp = getelementptr i64, ptr %%tptr, i64 8
+  store i64 %%type, ptr %%rootp
+  %%flagp = getelementptr i64, ptr %%tptr, i64 6
+  store i64 0, ptr %%flagp
   ret i64 %%count
 bad_type:
   call void @scute_rt_error(ptr %s)

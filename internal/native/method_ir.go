@@ -176,6 +176,11 @@ func (e *emitter) loadAttr(instr *ir.Instruction) error {
 		return fmt.Errorf("native: LOAD_ATTR has no result")
 	}
 	name := instr.Name
+	// A super proxy answers every attribute through the object protocol, even
+	// when the name is also a built-in method name such as append or add.
+	if e.superValues[instr.Args[0].ID] {
+		return e.loadObjectAttr(instr)
+	}
 	if moduleName, isModule := e.moduleValues[instr.Args[0].ID]; isModule {
 		if e.modules[moduleName] == nil {
 			if mod, ok := stdlib.Lookup(moduleName); ok {

@@ -254,7 +254,7 @@ func TestNativeExceptionCompileRejections(t *testing.T) {
 		{
 			name:    "custom exception class",
 			source:  "class MyError(Exception):\n    pass\n",
-			message: "class inheritance is not supported yet",
+			message: "inheriting from built-in exception classes is not supported yet",
 		},
 	}
 

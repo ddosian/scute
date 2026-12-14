@@ -16,7 +16,7 @@ import "fmt"
 //	tag 0: boxed object pointer; its first word holds the logical kind
 //	       (8 iterator, 9 range, 10 slice, 11 dict, 12 set, 13 superseded,
 //	       14 function, 15 type, 16 instance, 17 bound method, 20 big integer,
-//	       25 the NotImplemented singleton)
+//	       25 the NotImplemented singleton, 26 the super proxy)
 //
 // The tag occupies the low three bits, so only physical tags 0..7 are
 // representable. The requested iterator (8) and range (9) logical tags are
@@ -86,6 +86,7 @@ const (
 	containerKindSlotDescriptor = 23 // P7.07
 	containerKindTraceback      = 24 // P7.16
 	containerKindNotImplemented = 25 // P7.10
+	containerKindSuper          = 26 // P7.08
 	containerDepthLimit         = 100
 	containerMaxIntValue        = (1 << 60) - 1
 	containerMinIntValue        = -(1 << 60)
