@@ -247,6 +247,61 @@ done:
   ret double %truncated
 }
 
+define internal double @scute_float_ceil(double %value) {
+entry:
+  %truncated = call double @scute_float_trunc(double %value)
+  %integral = fcmp oeq double %truncated, %value
+  br i1 %integral, label %done, label %round_up
+round_up:
+  %positive = fcmp ogt double %value, 0.0
+  %plus_one = fadd double %truncated, 1.0
+  %result = select i1 %positive, double %plus_one, double %truncated
+  ret double %result
+done:
+  ret double %truncated
+}
+
+; Round to nearest integer with ties to even, implemented in IR so x86-64
+; targets do not emit a libm call for llvm.roundeven.
+define internal double @scute_float_roundeven(double %value) {
+entry:
+  %bits = bitcast double %value to i64
+  %sign_bit = and i64 %bits, -9223372036854775808
+  %magnitude_bits = and i64 %bits, 9223372036854775807
+  %magnitude = bitcast i64 %magnitude_bits to double
+  %exponent = lshr i64 %magnitude_bits, 52
+  %special = icmp eq i64 %exponent, 2047
+  br i1 %special, label %return_value, label %finite
+finite:
+  %truncated = call double @scute_float_trunc(double %magnitude)
+  %fraction = fsub double %magnitude, %truncated
+  %below_half = fcmp olt double %fraction, 0.5
+  br i1 %below_half, label %use_truncated, label %check_half
+check_half:
+  %above_half = fcmp ogt double %fraction, 0.5
+  br i1 %above_half, label %increment, label %exact_half
+increment:
+  %incremented = fadd double %truncated, 1.0
+  br label %apply_sign
+exact_half:
+  %whole = fptosi double %truncated to i64
+  %odd_bit = and i64 %whole, 1
+  %is_odd = icmp ne i64 %odd_bit, 0
+  %half_up = fadd double %truncated, 1.0
+  %half_result = select i1 %is_odd, double %half_up, double %truncated
+  br label %apply_sign
+use_truncated:
+  br label %apply_sign
+apply_sign:
+  %unsigned = phi double [ %truncated, %use_truncated ], [ %incremented, %increment ], [ %half_result, %exact_half ]
+  %unsigned_bits = bitcast double %unsigned to i64
+  %signed_bits = or i64 %unsigned_bits, %sign_bit
+  %result = bitcast i64 %signed_bits to double
+  ret double %result
+return_value:
+  ret double %value
+}
+
 ; Exact IEEE remainder with truncation (C fmod), implemented by repeated
 ; subtraction of the divisor scaled to the dividend's binary exponent. Both
 ; operands must be finite and the divisor normal.

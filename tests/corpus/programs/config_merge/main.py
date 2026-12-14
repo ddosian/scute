@@ -2,12 +2,12 @@
 
 Default and override settings are Python dictionaries; a recursive merge
 produces fresh dictionaries so the JSON encoder sees plain mappings. Required
-settings are validated with a custom exception, and `pathlib` derives the file
-name used by the deployment.
+settings are validated with a custom exception, and `pathlib`'s portable
+PurePosixPath derives the file name used by the deployment.
 """
 
 import json
-from pathlib import Path
+from pathlib import PurePosixPath as Path
 
 
 def merge(base, override):

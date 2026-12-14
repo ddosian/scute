@@ -57,6 +57,12 @@ type Options struct {
 	// is enabled by default; this flag exists for differential tests and for
 	// inspecting unoptimised IR.
 	DisableOptimization bool
+	// DisableImportResolution lowers only the entry module and leaves import
+	// statements as IR operations instead of loading local modules and
+	// packages. Built-in module validation is skipped too. This is for
+	// single-module acceptance scans such as the standard-library lowering
+	// corpus.
+	DisableImportResolution bool
 	// OptimizerTrace, when non-nil, receives the optimiser's deterministic
 	// per-pass trace during Compile, Build and Run. It is off by default and
 	// unused when DisableOptimization is set.
@@ -152,6 +158,12 @@ func (d *Driver) Compile(ctx context.Context, opts Options) (Result, error) {
 	if err != nil || res.HasErrors() {
 		return res, err
 	}
+	if opts.DisableImportResolution {
+		if err := d.lowerSingle(ctx, opts, &res); err != nil {
+			return res, err
+		}
+		return res, nil
+	}
 	units, importDiags, err := d.loadModuleGraph(ctx, opts, res)
 	res.Diagnostics = append(res.Diagnostics, importDiags...)
 	diagnostics.Sort(res.Diagnostics)
@@ -211,12 +223,25 @@ func (d *Driver) Run(ctx context.Context, opts Options, stdin io.Reader, stdout,
 
 // lower lowers the frontend result to IR, optimises it and verifies the result.
 func (d *Driver) lower(ctx context.Context, opts Options, res *Result, modules []moduleSource) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	program, err := lowerProgramModules(modules)
 	if err != nil {
+		return err
+	}
+	return d.finishLowering(ctx, opts, res, program)
+}
+
+// lowerSingle lowers only the entry module without resolving imports.
+func (d *Driver) lowerSingle(ctx context.Context, opts Options, res *Result) error {
+	program, err := lowerProgram(res.File, res.AST, res.Semantic)
+	if err != nil {
 		return fmt.Errorf("internal compiler error: %w", err)
+	}
+	return d.finishLowering(ctx, opts, res, program)
+}
+
+func (d *Driver) finishLowering(ctx context.Context, opts Options, res *Result, program *ir.Program) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := ir.Verify(program); err != nil {
 		return fmt.Errorf("internal compiler error: generated IR failed verification: %w", err)

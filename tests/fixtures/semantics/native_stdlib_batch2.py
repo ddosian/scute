@@ -6,7 +6,7 @@ modules are embedded in the compiler, so no sibling files are required.
 
 import json
 import re
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 
 from dataclasses import (
     MISSING,
@@ -84,28 +84,28 @@ for found in re.finditer(r"[a-z]+", "ab 12 cd"):
 
 # pathlib ------------------------------------------------------------
 
-path = Path("a/b/c.txt")
+path = PurePosixPath("a/b/c.txt")
 print(path.as_posix(), path.name, path.suffix, path.stem)
 print(path.parent.as_posix(), path.parent.parent.as_posix())
 print(path.parts)
-print((Path("a") / "b" / "c").as_posix())
-print(Path("a").joinpath("b", "c").as_posix())
-print(Path("/x/y").is_absolute(), Path("x").is_absolute())
-print(Path("/x/y").parent.as_posix())
-print(Path("a/b").with_suffix(".md").as_posix())
-print(Path("a/b.txt").with_name("c.md").as_posix())
-print(Path("a/b.txt").with_stem("z").as_posix())
-print(Path("a//b/./c/").as_posix())
-print(Path("a/b") == Path("a") / "b")
-print(Path("a.b.c").suffixes)
-print(Path(".").as_posix(), Path("/").as_posix())
-print(str(Path("a/b")))
-print(Path("a/b").parents[0].as_posix(), len(Path("a/b").parents))
-print(Path("a/b").parts, Path(".").parts, Path("/").parts)
-print((Path("x") / Path("y")).as_posix())
-print((Path("a") / "/b").as_posix())
-print(Path("/a/b").anchor, Path("a/b").anchor, Path("/a/b").drive, Path("/a/b").root)
-print(Path("/a").parent.as_posix(), Path("a").parent.as_posix())
+print((PurePosixPath("a") / "b" / "c").as_posix())
+print(PurePosixPath("a").joinpath("b", "c").as_posix())
+print(PurePosixPath("/x/y").is_absolute(), PurePosixPath("x").is_absolute())
+print(PurePosixPath("/x/y").parent.as_posix())
+print(PurePosixPath("a/b").with_suffix(".md").as_posix())
+print(PurePosixPath("a/b.txt").with_name("c.md").as_posix())
+print(PurePosixPath("a/b.txt").with_stem("z").as_posix())
+print(PurePosixPath("a//b/./c/").as_posix())
+print(PurePosixPath("a/b") == PurePosixPath("a") / "b")
+print(PurePosixPath("a.b.c").suffixes)
+print(PurePosixPath(".").as_posix(), PurePosixPath("/").as_posix())
+print(str(PurePosixPath("a/b")))
+print(PurePosixPath("a/b").parents[0].as_posix(), len(PurePosixPath("a/b").parents))
+print(PurePosixPath("a/b").parts, PurePosixPath(".").parts, PurePosixPath("/").parts)
+print((PurePosixPath("x") / PurePosixPath("y")).as_posix())
+print((PurePosixPath("a") / "/b").as_posix())
+print(PurePosixPath("/a/b").anchor, PurePosixPath("a/b").anchor, PurePosixPath("/a/b").drive, PurePosixPath("/a/b").root)
+print(PurePosixPath("/a").parent.as_posix(), PurePosixPath("a").parent.as_posix())
 print(PurePosixPath("p/q").as_posix())
 
 # dataclasses --------------------------------------------------------

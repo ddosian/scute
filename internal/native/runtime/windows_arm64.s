@@ -147,6 +147,28 @@ scute_start:
     brk #0
 
 // ---------------------------------------------------------------------------
+// Stack probe used by MSVC-style code generation for large or dynamic stack
+// allocations. x15 holds the frame size in 16-byte units; the caller subtracts
+// the same size from sp after this returns. Touch each page and clobber only
+// x16/x17.
+// ---------------------------------------------------------------------------
+.globl __chkstk
+.def __chkstk
+.scl 2
+.type 32
+.endef
+.p2align 2
+__chkstk:
+    lsl x16, x15, #4
+    mov x17, sp
+.Lchkstk_loop:
+    sub x17, x17, #4096
+    subs x16, x16, #4096
+    ldr xzr, [x17]
+    b.gt .Lchkstk_loop
+    ret
+
+// ---------------------------------------------------------------------------
 // void scute_rt_exit(int status)
 // status in w0. Never returns.
 // ---------------------------------------------------------------------------

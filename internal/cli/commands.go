@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -137,7 +138,10 @@ func defaultOutputPath(source string) string {
 		base = source + ".out"
 	}
 	if filepath.Base(base) == "." || filepath.Base(base) == string(filepath.Separator) {
-		return "a.out"
+		base = "a.out"
+	}
+	if runtime.GOOS == "windows" && !strings.HasSuffix(strings.ToLower(base), ".exe") {
+		base += ".exe"
 	}
 	return base
 }

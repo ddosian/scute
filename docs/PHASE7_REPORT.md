@@ -125,7 +125,7 @@ corpus summary: total=20 pass=16 expected-failure=4 (boundary=4 defect=0) unexpe
 | `inventory_dataclass` | classes and standard library | `@dataclass`, `asdict`, `Counter`, dict comprehensions, `json.dumps`/`loads` |
 | `transactions` | exceptions and context managers | custom exception hierarchy, `with` rollback, `__exit__` exception type, `try`/`except`/`finally` |
 | `generator_pipeline` | generators and iterators | lazy generator stages, `yield from`, single-pass exhaustion, generator expressions, `itertools.chain`/`islice` |
-| `config_merge` | standard library | recursive dict merge, `json.dumps`/`loads`, `indent`/`sort_keys`, `Path` pure path operations |
+| `config_merge` | standard library | recursive dict merge, `json.dumps`/`loads`, `indent`/`sort_keys`, `PurePosixPath` pure path operations |
 | `task_board` | imports and packages | package `__init__`, relative imports, nested `util` subpackage, re-exports, custom exceptions, sorting/truncation |
 | `defect_triple_quote` | regression | triple-quoted literal values |
 | `defect_adjacent_strings` | regression | implicitly concatenated literals across lines |

@@ -175,6 +175,13 @@ All notable changes to Scute are recorded here. The format follows
 
 ### Fixed
 
+- CI portability: the Linux/amd64 link no longer depends on libm symbols for
+  `math.floor`/`ceil`/`trunc` or fixed-point formatting rounding (the helpers
+  are emitted as LLVM IR), Windows runtime objects provide the `__chkstk` stack
+  probe needed by PE linking and stage `.exe` outputs explicitly, platform
+  dependent fixtures use portable checks and `PurePosixPath`, Windows tests skip
+  POSIX-only mode-bit and shell-script checks, and the CPython standard-library
+  lowering scan compiles single modules without resolving their import graphs.
 - Triple-quoted and implicitly concatenated string literals now decode to their
   correct values; f-string literal chunks decode escapes and preserve embedded
   quote characters. Evidence: `string_literal_test.go`,

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/ddosian/scute/internal/ir"
 )
@@ -86,6 +87,12 @@ func Compile(ctx context.Context, program *ir.Program, opts Options) (Artifact, 
 	output := opts.Output
 	if output == "" {
 		output = filepath.Join(dir, "program")
+	}
+	// Windows linkers conventionally produce .exe files. Pass an explicit
+	// .exe name so the path we report is the file that was actually written,
+	// regardless of how the local linker treats extensionless /OUT paths.
+	if runtime.GOOS == "windows" && !strings.HasSuffix(strings.ToLower(output), ".exe") {
+		output += ".exe"
 	}
 	clang := opts.Clang
 	if clang == "" {

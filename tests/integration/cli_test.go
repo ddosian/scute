@@ -117,6 +117,9 @@ func TestBinaryCheckExample(t *testing.T) {
 func TestBinaryCompileWritesNativeExecutable(t *testing.T) {
 	example := filepath.Join(repoRoot, "examples", "hello.py")
 	output := filepath.Join(t.TempDir(), "hello")
+	if runtime.GOOS == "windows" {
+		output += ".exe"
+	}
 	stdout, stderr, exit := runCLI(t, "", "compile", example, "-o", output)
 	if exit != 0 {
 		t.Fatalf("compile exit = %d, stderr = %q", exit, stderr)
@@ -128,7 +131,7 @@ func TestBinaryCompileWritesNativeExecutable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat executable: %v", err)
 	}
-	if info.Mode()&0o111 == 0 {
+	if runtime.GOOS != "windows" && info.Mode()&0o111 == 0 {
 		t.Errorf("output mode %v is not executable", info.Mode())
 	}
 	cmd := exec.Command(output)

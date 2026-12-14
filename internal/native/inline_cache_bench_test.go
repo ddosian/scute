@@ -41,12 +41,13 @@ print(total)
 		b.Fatalf("Compile: %v", err)
 	}
 	output := filepath.Join(b.TempDir(), "program")
-	if _, err := native.Compile(ctx, res.IR, native.Options{Output: output}); err != nil {
+	artifact, err := native.Compile(ctx, res.IR, native.Options{Output: output})
+	if err != nil {
 		b.Skipf("native toolchain unavailable: %v", err)
 	}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		cmd := exec.Command(output)
+		cmd := exec.Command(artifact.Path)
 		cmd.Stdout = io.Discard
 		cmd.Stderr = io.Discard
 		if err := cmd.Run(); err != nil {

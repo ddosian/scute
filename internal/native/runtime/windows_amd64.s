@@ -127,6 +127,37 @@ scute_start:
     int3
 
 // ---------------------------------------------------------------------------
+// Stack probe used by MSVC-style code generation for large or dynamic stack
+// allocations. The caller passes the frame size in rax, calls __chkstk, then
+// subtracts rax from rsp. Probe each page below the current stack pointer,
+// preserve rax and rcx, and leave rsp unchanged.
+// ---------------------------------------------------------------------------
+.globl __chkstk
+.def __chkstk
+.scl 2
+.type 32
+.endef
+.p2align 4
+__chkstk:
+    push rcx
+    push rax
+    cmp rax, 4096
+    lea rcx, [rsp + 24]
+    jb .Lchkstk_last
+.Lchkstk_loop:
+    sub rcx, 4096
+    test qword ptr [rcx], rcx
+    sub rax, 4096
+    cmp rax, 4096
+    ja .Lchkstk_loop
+.Lchkstk_last:
+    sub rcx, rax
+    test qword ptr [rcx], rcx
+    pop rax
+    pop rcx
+    ret
+
+// ---------------------------------------------------------------------------
 // void scute_rt_exit(int status)
 // status in ecx. Never returns.
 // ---------------------------------------------------------------------------

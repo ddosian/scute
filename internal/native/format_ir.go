@@ -5,8 +5,9 @@ import "fmt"
 // Fixed-point f-string formatting.
 //
 // The first format-spec slice supports `.[0-9]f` on numeric values. A value is
-// converted to double, scaled by 10^N, rounded with llvm.roundeven (round half
-// to even), split into whole and fractional integer parts, and printed with
+// converted to double, scaled by 10^N, rounded with the hand-written
+// scute_float_roundeven helper (round half to even, no libm call), split into
+// whole and fractional integer parts, and printed with
 // zero padding. This is deliberately narrower than Python's format
 // mini-language; unsupported specs remain explicit errors.
 //
@@ -33,9 +34,7 @@ func (e *emitter) emitFormatSupport(m containerMessages) {
 	e.out.WriteString(powInt)
 	e.line("")
 
-	fmt.Fprintf(&e.out, `declare double @llvm.roundeven.f64(double)
-
-define internal i64 @scute_fixed_strlen(ptr %%text) {
+	fmt.Fprintf(&e.out, `define internal i64 @scute_fixed_strlen(ptr %%text) {
 entry:
   br label %%loop
 loop:
@@ -75,7 +74,7 @@ convert:
   %%scale_ptr = getelementptr [10 x double], ptr @.fixed_pow10, i64 0, i64 %%decimals
   %%scale = load double, ptr %%scale_ptr
   %%scaled = fmul double %%abs_number, %%scale
-  %%rounded = call double @llvm.roundeven.f64(double %%scaled)
+  %%rounded = call double @scute_float_roundeven(double %%scaled)
   %%too_big = fcmp oge double %%rounded, 9223372036854775808.0
   br i1 %%too_big, label %%bad, label %%split
 split:

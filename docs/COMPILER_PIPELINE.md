@@ -537,7 +537,8 @@ scute run FILE [--json]                build a temporary executable and run it
 
 - `build` compiles the entry module, links the assembly runtime and writes the
   executable. The default output is `FILE` without the `.py` suffix, or
-  `FILE.out` when the name has no `.py` suffix.
+  `FILE.out` when the name has no `.py` suffix. On Windows the output path gets
+  a `.exe` suffix if it does not already have one.
 - `compile` is an alias for `build`: same pipeline, same output rules, native
   executable only.
 - `FILE` may be `-` to read standard input, displayed as `<stdin>`. `build` and

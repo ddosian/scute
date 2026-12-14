@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -332,6 +333,10 @@ func TestBuildProducesExecutable(t *testing.T) {
 	t.Parallel()
 	d := compiler.New()
 	output := filepath.Join(t.TempDir(), "hello")
+	wantOutput := output
+	if runtime.GOOS == "windows" {
+		wantOutput += ".exe"
+	}
 	res, err := d.Build(context.Background(), compiler.Options{
 		Filename: "hello.py",
 		Source:   []byte("print('native')\n"),
@@ -339,17 +344,17 @@ func TestBuildProducesExecutable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Build = %v", err)
 	}
-	if res.OutputPath != output {
-		t.Errorf("OutputPath = %q, want %q", res.OutputPath, output)
+	if res.OutputPath != wantOutput {
+		t.Errorf("OutputPath = %q, want %q", res.OutputPath, wantOutput)
 	}
-	info, err := os.Stat(output)
+	info, err := os.Stat(res.OutputPath)
 	if err != nil {
 		t.Fatalf("stat executable: %v", err)
 	}
-	if info.Mode()&0o111 == 0 {
+	if runtime.GOOS != "windows" && info.Mode()&0o111 == 0 {
 		t.Errorf("output mode %v is not executable", info.Mode())
 	}
-	cmd := exec.Command(output)
+	cmd := exec.Command(res.OutputPath)
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("running executable: %v", err)

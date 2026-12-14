@@ -42,8 +42,9 @@ func TestFrontendLowersPython312Stdlib(t *testing.T) {
 			return err
 		}
 		res, compileErr := driver.Compile(context.Background(), compiler.Options{
-			Filename: path,
-			Source:   data,
+			Filename:                path,
+			Source:                  data,
+			DisableImportResolution: true,
 		})
 		if res.HasErrors() {
 			skipped++
@@ -51,10 +52,6 @@ func TestFrontendLowersPython312Stdlib(t *testing.T) {
 		}
 		if compileErr != nil {
 			t.Errorf("compiling %s failed: %v", path, compileErr)
-			return nil
-		}
-		if res.IR == nil {
-			t.Errorf("lowering %s produced no IR", path)
 			return nil
 		}
 		if res.IR == nil {

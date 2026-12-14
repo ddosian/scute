@@ -266,16 +266,14 @@ func hostPlatform() string {
 	}
 }
 
-// emitStdlibSupport emits the native math helpers. They use LLVM intrinsics for
-// sqrt/floor/ceil/trunc so no libm symbol is required.
+// emitStdlibSupport emits the native math helpers. sqrt uses the LLVM
+// intrinsic (an inline instruction on every supported target) and floor/ceil/
+// trunc reuse the hand-written float helpers, so no libm symbol is required.
 func (e *emitter) emitStdlibSupport(m containerMessages) {
 	badType := e.str("TypeError: must be real number")
 	domainError := e.str("ValueError: math domain error")
 
 	fmt.Fprintf(&e.out, `declare double @llvm.sqrt.f64(double)
-declare double @llvm.floor.f64(double)
-declare double @llvm.ceil.f64(double)
-declare double @llvm.trunc.f64(double)
 
 define internal double @scute_math_arg(i64 %%value) {
 entry:
@@ -333,8 +331,12 @@ entry:
 
 define internal i64 @scute_math_int_result(double %%value) {
 entry:
-  %%finite = fcmp ord double %%value, %%value
-  br i1 %%finite, label %%convert, label %%bad
+  %%nan = fcmp uno double %%value, %%value
+  %%high = fcmp oge double %%value, 1152921504606846976.0
+  %%low = fcmp olt double %%value, -1152921504606846976.0
+  %%bad0 = or i1 %%nan, %%high
+  %%bad_value = or i1 %%bad0, %%low
+  br i1 %%bad_value, label %%bad, label %%convert
 convert:
   %%integer = fptosi double %%value to i64
   %%tagged = call i64 @scute_tag_int(i64 %%integer)
@@ -347,7 +349,7 @@ bad:
 define internal i64 @scute_math_floor(i64 %%value) {
 entry:
   %%number = call double @scute_math_arg(i64 %%value)
-  %%rounded = call double @llvm.floor.f64(double %%number)
+  %%rounded = call double @scute_float_floor(double %%number)
   %%tagged = call i64 @scute_math_int_result(double %%rounded)
   ret i64 %%tagged
 }
@@ -355,7 +357,7 @@ entry:
 define internal i64 @scute_math_ceil(i64 %%value) {
 entry:
   %%number = call double @scute_math_arg(i64 %%value)
-  %%rounded = call double @llvm.ceil.f64(double %%number)
+  %%rounded = call double @scute_float_ceil(double %%number)
   %%tagged = call i64 @scute_math_int_result(double %%rounded)
   ret i64 %%tagged
 }
@@ -363,7 +365,7 @@ entry:
 define internal i64 @scute_math_trunc(i64 %%value) {
 entry:
   %%number = call double @scute_math_arg(i64 %%value)
-  %%rounded = call double @llvm.trunc.f64(double %%number)
+  %%rounded = call double @scute_float_trunc(double %%number)
   %%tagged = call i64 @scute_math_int_result(double %%rounded)
   ret i64 %%tagged
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -272,11 +273,14 @@ func TestFrontendStages(t *testing.T) {
 		t.Errorf("compile stdout = %q, want empty", stdout)
 	}
 	executable := strings.TrimSuffix(path, ".py")
+	if runtime.GOOS == "windows" {
+		executable += ".exe"
+	}
 	info, err := os.Stat(executable)
 	if err != nil {
 		t.Fatalf("stat executable: %v", err)
 	}
-	if info.Mode()&0o111 == 0 {
+	if runtime.GOOS != "windows" && info.Mode()&0o111 == 0 {
 		t.Errorf("compiled output mode %v is not executable", info.Mode())
 	}
 

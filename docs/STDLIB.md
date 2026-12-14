@@ -83,8 +83,9 @@ aliased, stored, passed and imported with `from math import sqrt`.
 
 Not available: trigonometric, logarithmic and exponential functions, `pow`,
 `fmod`, `gcd`, `factorial`, `hypot`, `dist`, `prod` and the rest of CPython's
-`math`. The native runtime does not link libm, so only operations that lower to
-LLVM intrinsics or integer code are in the subset.
+`math`. The native runtime does not link libm: `floor`, `ceil`, `trunc` and the
+fixed-point formatter's round-half-to-even use hand-written LLVM IR helpers and
+integer code.
 
 ## 4. `os`
 

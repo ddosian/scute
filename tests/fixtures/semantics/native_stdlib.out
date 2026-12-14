@@ -3,9 +3,9 @@
 True True
 -3.0
 3.141592653589793 2.718281828459045 6.283185307179586
-posix / . ..
-True
-little short
+True True
+. .. True
+True short
 builtins
 3
 4.0 3.141592653589793
