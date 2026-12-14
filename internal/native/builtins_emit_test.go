@@ -93,6 +93,7 @@ func TestNativeBuiltinRecognition(t *testing.T) {
 		"print", "len", "range", "dict", "set", "str", "repr", "bool", "int", "float",
 		"list", "tuple", "sorted", "sum", "min", "max", "enumerate", "zip", "reversed",
 		"abs", "all", "any",
+		"isinstance", "issubclass", "getattr", "setattr", "delattr", "vars", "dir",
 		"BaseException", "Exception", "ArithmeticError", "LookupError", "ValueError",
 		"TypeError", "KeyError", "IndexError", "AttributeError", "NameError",
 		"RuntimeError", "ZeroDivisionError", "OverflowError", "MemoryError",

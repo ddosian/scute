@@ -74,8 +74,8 @@ entry:
 ok:
   ret i64 %%value
 missing:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 }
 
 define internal void @scute_slot_set(i64 %%slot, i64 %%inst, i64 %%value) {

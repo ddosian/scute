@@ -102,6 +102,19 @@ type containerMessages struct {
 	reversedType   string
 	enumerateStart string
 
+	// Introspection (P7.11).
+	isinstanceArgument string
+	issubclassArgument string
+	issubclassTuple    string
+	attributeName      string
+	varsArgument       string
+	dirArgument        string
+	classAssign        string
+	dictAssign         string
+	typeDictAssign     string
+	typeReadonly       string
+	typeReadonlyDelete string
+
 	notAType          string
 	attrMissing       string
 	attrTarget        string
@@ -253,6 +266,18 @@ func (e *emitter) containerMessages() containerMessages {
 		absType:        e.str("TypeError: bad operand type for abs()"),
 		reversedType:   e.str("TypeError: argument to reversed() must be a sequence"),
 		enumerateStart: e.str("TypeError: enumerate() start must be an integer"),
+
+		isinstanceArgument: e.str("TypeError: isinstance() arg 2 must be a type or tuple of types"),
+		issubclassArgument: e.str("TypeError: issubclass() arg 1 must be a class"),
+		issubclassTuple:    e.str("TypeError: issubclass() arg 2 must be a class or tuple of classes"),
+		attributeName:      e.str("TypeError: attribute name must be string"),
+		varsArgument:       e.str("TypeError: vars() argument must have __dict__ attribute"),
+		dirArgument:        e.str("TypeError: dir() argument must be an instance or type"),
+		classAssign:        e.str("TypeError: assigning __class__ is not supported yet"),
+		dictAssign:         e.str("TypeError: __dict__ must be set to a dictionary"),
+		typeDictAssign:     e.str("AttributeError: attribute '__dict__' of 'type' objects is not writable"),
+		typeReadonly:       e.str("TypeError: cannot set attributes of a built-in type"),
+		typeReadonlyDelete: e.str("TypeError: cannot delete attributes of a built-in type"),
 
 		notAType:          e.str("TypeError: base is not a type"),
 		attrMissing:       e.str("AttributeError: attribute not found"),

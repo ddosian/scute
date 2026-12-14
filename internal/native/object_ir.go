@@ -36,6 +36,10 @@ import (
 // a slot count in the type object; their instances carry fixed slot words and
 // no general dictionary. P7.08 makes every class lookup walk the C3 MRO, so the
 // attribute, descriptor, operator and __init__ protocols inherit as in CPython.
+//
+// P7.11 adds __getattribute__ interception and the __dict__/__class__ instance
+// and type attributes; the type objects themselves live in type_object_ir.go
+// and the dynamic-attribute builtins in introspection_ir.go.
 
 func (e *emitter) emitObjectSupport(m containerMessages) {
 	e.emitInheritanceSupport(m)
@@ -49,7 +53,6 @@ func (e *emitter) emitTypeSupport(m containerMessages) {
 	e.emitAttrSet(m)
 	e.emitAttrDelete(m)
 	e.emitClassCall(m)
-	e.emitTypeOf(m)
 }
 
 func (e *emitter) emitTypeConstructors(m containerMessages) {
@@ -262,6 +265,16 @@ bad:
 func (e *emitter) emitAttrGet(m containerMessages) {
 	fmt.Fprintf(&e.out, `define internal i64 @scute_attr_get(i64 %%obj, i64 %%key) {
 entry:
+  %%gap = ptrtoint ptr %s to i64
+  %%getattrkey = or i64 %%gap, %d
+  %%ghp = ptrtoint ptr %s to i64
+  %%hookkey = or i64 %%ghp, %d
+  %%dictp = ptrtoint ptr %s to i64
+  %%dictkey = or i64 %%dictp, %d
+  %%classp = ptrtoint ptr %s to i64
+  %%classkey = or i64 %%classp, %d
+  %%attrp = ptrtoint ptr %s to i64
+  %%attrname = or i64 %%attrp, %d
   %%tag = and i64 %%obj, 7
   %%isobj = icmp eq i64 %%tag, 0
   br i1 %%isobj, label %%object, label %%bad
@@ -284,6 +297,14 @@ checkmodule:
   %%ismodule = icmp eq i64 %%kind, %d
   br i1 %%ismodule, label %%module_lookup, label %%checkproperty
 module_lookup:
+  %%ismoduledict = icmp eq i64 %%key, %%dictkey
+  br i1 %%ismoduledict, label %%module_return_dict, label %%module_find
+module_return_dict:
+  %%mddp = getelementptr i64, ptr %%ptr, i64 2
+  %%mddict = load i64, ptr %%mddp
+  %%mdlive = call i64 @scute_resolve_boxed(i64 %%mddict)
+  ret i64 %%mdlive
+module_find:
   %%mdp = getelementptr i64, ptr %%ptr, i64 2
   %%mdict = load i64, ptr %%mdp
   %%mlive = call i64 @scute_resolve_boxed(i64 %%mdict)
@@ -343,6 +364,41 @@ property_attr:
 instance:
   %%tp = getelementptr i64, ptr %%ptr, i64 1
   %%type = load i64, ptr %%tp
+  %%gapair = call { i64, i64 } @scute_type_lookup_optional(i64 %%type, i64 %%getattrkey)
+  %%gafound = extractvalue { i64, i64 } %%gapair, 0
+  %%hasga = icmp ne i64 %%gafound, 0
+  br i1 %%hasga, label %%getattribute, label %%instance_lookup
+getattribute:
+  ; __getattribute__ runs for every instance attribute read, before the normal
+  ; descriptor/dictionary protocol and before __getattr__.
+  %%gahook = extractvalue { i64, i64 } %%gapair, 1
+  %%gaargv = alloca i64, i64 2
+  store i64 %%obj, ptr %%gaargv
+  %%gaarg1 = getelementptr i64, ptr %%gaargv, i64 1
+  store i64 %%key, ptr %%gaarg1
+  %%garesult = call i64 @scute_call_hook(i64 %%gahook, i32 2, ptr %%gaargv)
+  %%gapending = load i64, ptr @.scute_pending_exception
+  %%gafailed = icmp ne i64 %%gapending, 0
+  br i1 %%gafailed, label %%getattribute_failed, label %%getattribute_done
+getattribute_failed:
+  %%isattrhit = call i64 @scute_pending_is_named(i64 %%attrname)
+  %%isattr = icmp ne i64 %%isattrhit, 0
+  br i1 %%isattr, label %%getattribute_fallback, label %%getattribute_done
+getattribute_fallback:
+  ; A raising __getattribute__ hands control to __getattr__, exactly as
+  ; CPython's slot_tp_getattr_hook does. Without a __getattr__ hook the original
+  ; AttributeError stays pending.
+  %%hookpair = call { i64, i64 } @scute_type_lookup_optional(i64 %%type, i64 %%hookkey)
+  %%hookfound = extractvalue { i64, i64 } %%hookpair, 0
+  %%hashook = icmp ne i64 %%hookfound, 0
+  br i1 %%hashook, label %%getattribute_call_hook, label %%getattribute_done
+getattribute_call_hook:
+  store i64 0, ptr @.scute_pending_exception
+  %%gavalue = call i64 @scute_instance_getattr_hook(i64 %%obj, i64 %%type, i64 %%key)
+  ret i64 %%gavalue
+getattribute_done:
+  ret i64 %%garesult
+instance_lookup:
   %%pair = call { i64, i64 } @scute_type_lookup_optional(i64 %%type, i64 %%key)
   %%found = extractvalue { i64, i64 } %%pair, 0
   %%classval = extractvalue { i64, i64 } %%pair, 1
@@ -381,6 +437,25 @@ nondata_get:
 plain_class:
   ret i64 %%classval
 fallback:
+  ; __dict__ and __class__ come from the instance's storage rather than a
+  ; dictionary entry. A slotted instance has no __dict__, so the name falls
+  ; through to __getattr__/AttributeError like any other missing attribute.
+  %%isdictname = icmp eq i64 %%key, %%dictkey
+  br i1 %%isdictname, label %%fallback_dict, label %%fallback_class
+fallback_dict:
+  %%fdp = getelementptr i64, ptr %%ptr, i64 2
+  %%fdict = load i64, ptr %%fdp
+  %%hasfdict = icmp ne i64 %%fdict, 0
+  br i1 %%hasfdict, label %%return_fdict, label %%fallback_hook
+return_fdict:
+  %%flive = call i64 @scute_resolve_boxed(i64 %%fdict)
+  ret i64 %%flive
+fallback_class:
+  %%isclassname = icmp eq i64 %%key, %%classkey
+  br i1 %%isclassname, label %%return_fclass, label %%fallback_hook
+return_fclass:
+  ret i64 %%type
+fallback_hook:
   %%hook = call i64 @scute_instance_getattr_hook(i64 %%obj, i64 %%type, i64 %%key)
   ret i64 %%hook
 type_lookup:
@@ -396,7 +471,7 @@ type_lookup_body:
   %%found2 = extractvalue { i64, i64 } %%pair2, 0
   %%value2 = extractvalue { i64, i64 } %%pair2, 1
   %%hastype = icmp ne i64 %%found2, 0
-  br i1 %%hastype, label %%type_value, label %%missing_attr
+  br i1 %%hastype, label %%type_value, label %%type_special
 type_value:
   %%dk3 = call i64 @scute_descriptor_kind(i64 %%value2)
   %%isdesc3 = icmp ne i64 %%dk3, 0
@@ -406,6 +481,21 @@ type_descriptor:
   ret i64 %%tvalue
 type_plain:
   ret i64 %%value2
+type_special:
+  ; A type provides its namespace as __dict__ and itself as __class__.
+  %%istypedict = icmp eq i64 %%key, %%dictkey
+  br i1 %%istypedict, label %%type_return_dict, label %%type_check_class
+type_return_dict:
+  %%tsdp = getelementptr i64, ptr %%ptr, i64 3
+  %%tsdict = load i64, ptr %%tsdp
+  %%tslive = call i64 @scute_resolve_boxed(i64 %%tsdict)
+  ret i64 %%tslive
+type_check_class:
+  %%istypeclass = icmp eq i64 %%key, %%classkey
+  br i1 %%istypeclass, label %%type_return_class, label %%missing_attr
+type_return_class:
+  %%typeclass = call i64 @scute_type_type_value()
+  ret i64 %%typeclass
 missing_attr:
   call void @scute_raise(ptr %s)
   ret i64 3
@@ -417,6 +507,11 @@ bad:
   ret i64 3
 }
 `,
+		e.str("__getattribute__"), tagStr,
+		e.str("__getattr__"), tagStr,
+		e.str("__dict__"), tagStr,
+		e.str("__class__"), tagStr,
+		e.str("AttributeError"), tagStr,
 		containerKindInstance, containerKindType, containerKindGenerator,
 		containerKindException, containerKindModule,
 		e.str(exceptionArgsName), tagStr,
@@ -433,6 +528,10 @@ func (e *emitter) emitAttrSet(m containerMessages) {
 entry:
   %%sahookptr = ptrtoint ptr %s to i64
   %%setattrkey = or i64 %%sahookptr, %d
+  %%dictptr = ptrtoint ptr %s to i64
+  %%dictkey = or i64 %%dictptr, %d
+  %%classptr = ptrtoint ptr %s to i64
+  %%classkey = or i64 %%classptr, %d
   %%tag = and i64 %%obj, 7
   %%isobj = icmp eq i64 %%tag, 0
   br i1 %%isobj, label %%object, label %%bad
@@ -470,18 +569,69 @@ descriptor_set:
   call void @scute_descriptor_set(i64 %%classval, i64 %%obj, i64 %%value)
   ret void
 instance_store:
+  ; __dict__ replaces the instance namespace and __class__ changes the real
+  ; class; both bypass ordinary entry storage, so they are handled (or
+  ; refused) explicitly instead of silently creating a shadowing entry.
+  %%isdictname = icmp eq i64 %%key, %%dictkey
+  br i1 %%isdictname, label %%replace_dict, label %%check_classname
+check_classname:
+  %%isclassname = icmp eq i64 %%key, %%classkey
+  br i1 %%isclassname, label %%refuse_class_assign, label %%store_target
+refuse_class_assign:
+  call void @scute_raise(ptr %s)
+  ret void
+replace_dict:
   %%dp = getelementptr i64, ptr %%ptr, i64 2
   %%dict = load i64, ptr %%dp
   %%nodict = icmp eq i64 %%dict, 0
-  br i1 %%nodict, label %%no_dict, label %%store
+  br i1 %%nodict, label %%no_dict, label %%replace_check
+replace_check:
+  %%vt = and i64 %%value, 7
+  %%vobj = icmp eq i64 %%vt, 0
+  br i1 %%vobj, label %%replace_kind, label %%replace_bad
+replace_kind:
+  %%livedict = call i64 @scute_resolve_boxed(i64 %%value)
+  %%vaddr = and i64 %%livedict, -8
+  %%vptr = inttoptr i64 %%vaddr to ptr
+  %%vkind = load i64, ptr %%vptr
+  %%isdict = icmp eq i64 %%vkind, %d
+  br i1 %%isdict, label %%replace_ok, label %%replace_bad
+replace_ok:
+  store i64 %%livedict, ptr %%dp
+  ret void
+replace_bad:
+  call void @scute_raise(ptr %s)
+  ret void
+store_target:
+  %%ndp = getelementptr i64, ptr %%ptr, i64 2
+  %%ndict = load i64, ptr %%ndp
+  %%hasnodict = icmp eq i64 %%ndict, 0
+  br i1 %%hasnodict, label %%no_dict, label %%store
 store:
-  %%live = call i64 @scute_dict_put(i64 %%dict, i64 %%key, i64 %%value)
-  store i64 %%live, ptr %%dp
+  %%live = call i64 @scute_dict_put(i64 %%ndict, i64 %%key, i64 %%value)
+  store i64 %%live, ptr %%ndp
   ret void
 no_dict:
   call void @scute_rt_error(ptr %s)
   unreachable
 type_set:
+  %%istypedict = icmp eq i64 %%key, %%dictkey
+  br i1 %%istypedict, label %%type_dict_readonly, label %%type_check_class
+type_dict_readonly:
+  call void @scute_raise(ptr %s)
+  ret void
+type_check_class:
+  %%istypeclass = icmp eq i64 %%key, %%classkey
+  br i1 %%istypeclass, label %%refuse_class_assign, label %%type_mutability
+type_mutability:
+  ; Built-in type objects are immutable, like CPython's int and str.
+  %%builtinraw = call i64 @scute_is_builtin_type(i64 %%obj)
+  %%isbuiltin = icmp ne i64 %%builtinraw, 0
+  br i1 %%isbuiltin, label %%type_readonly, label %%type_put
+type_readonly:
+  call void @scute_raise(ptr %s)
+  ret void
+type_put:
   %%tdp = getelementptr i64, ptr %%ptr, i64 3
   %%tdict = load i64, ptr %%tdp
   %%tlive = call i64 @scute_dict_put(i64 %%tdict, i64 %%key, i64 %%value)
@@ -492,8 +642,17 @@ bad:
   ret void
 }
 `,
-		e.str("__setattr__"), tagStr, containerKindInstance, containerKindType,
-		m.slotsNoDict, m.attrTarget)
+		e.str("__setattr__"), tagStr,
+		e.str("__dict__"), tagStr,
+		e.str("__class__"), tagStr,
+		containerKindInstance, containerKindType,
+		m.classAssign,
+		containerKindDict,
+		m.dictAssign,
+		m.slotsNoDict,
+		m.typeDictAssign,
+		m.typeReadonly,
+		m.attrTarget)
 }
 
 func (e *emitter) emitAttrDelete(m containerMessages) {
@@ -551,6 +710,13 @@ delete:
   call void @scute_dict_delete(i64 %%live, i64 %%key)
   ret void
 type_delete:
+  %%builtinraw = call i64 @scute_is_builtin_type(i64 %%obj)
+  %%isbuiltin = icmp ne i64 %%builtinraw, 0
+  br i1 %%isbuiltin, label %%type_readonly_delete, label %%type_delete_entry
+type_readonly_delete:
+  call void @scute_raise(ptr %s)
+  ret void
+type_delete_entry:
   %%tdp = getelementptr i64, ptr %%ptr, i64 3
   %%tdict = load i64, ptr %%tdp
   %%tidx = call i64 @scute_dict_find_index(i64 %%tdict, i64 %%key)
@@ -568,7 +734,7 @@ bad:
 }
 `,
 		e.str("__delattr__"), tagStr, containerKindInstance, containerKindType,
-		m.attrMissing, m.attrTarget)
+		m.typeReadonlyDelete, m.attrMissing, m.attrTarget)
 }
 
 func (e *emitter) emitClassCall(m containerMessages) {
@@ -577,6 +743,13 @@ func (e *emitter) emitClassCall(m containerMessages) {
 ; the keyword dictionary is passed through unchanged.
 define internal i64 @scute_class_call(i64 %%type, i32 %%argc, ptr %%argv, i64 %%kwdict) {
 entry:
+  %%builtinraw = call i64 @scute_is_builtin_type(i64 %%type)
+  %%isbuiltin = icmp ne i64 %%builtinraw, 0
+  br i1 %%isbuiltin, label %%builtin_type, label %%allocate
+builtin_type:
+  call void @scute_raise(ptr %s)
+  ret i64 3
+allocate:
   %%inst = call i64 @scute_instance_new(i64 %%type)
   %%initptr = ptrtoint ptr %s to i64
   %%initkey = or i64 %%initptr, %d
@@ -634,69 +807,9 @@ too_many:
   ret i64 3
 }
 `,
+		e.str("TypeError: calling a built-in type object indirectly is not supported yet; call the type directly"),
 		e.str("__init__"), tagStr, containerKindFunc, m.notCallable,
 		tagNone, m.classInitValue, m.classArgs)
-}
-
-func (e *emitter) emitTypeOf(m containerMessages) {
-	fmt.Fprintf(&e.out, `; scute_type_of implements the one-argument type() builtin for user objects and
-; exception instances. type(C) is the singleton "type" object; type(instance) is
-; the instance's class, and type(exception) synthesises the built-in exception
-; class value from the instance's recorded name.
-define internal i64 @scute_type_of(i64 %%value) {
-entry:
-  %%tag = and i64 %%value, 7
-  %%isobj = icmp eq i64 %%tag, 0
-  br i1 %%isobj, label %%check, label %%unsupported
-check:
-  %%addr = and i64 %%value, -8
-  %%ptr = inttoptr i64 %%addr to ptr
-  %%kind = load i64, ptr %%ptr
-  %%isinst = icmp eq i64 %%kind, %d
-  br i1 %%isinst, label %%instance, label %%checktype
-checktype:
-  %%istype = icmp eq i64 %%kind, %d
-  br i1 %%istype, label %%class, label %%checkexc
-checkexc:
-  %%isexc = icmp eq i64 %%kind, %d
-  br i1 %%isexc, label %%exception, label %%unsupported
-exception:
-  %%erolep = getelementptr i64, ptr %%ptr, i64 1
-  %%erole = load i64, ptr %%erolep
-  %%eisinst = icmp eq i64 %%erole, 1
-  br i1 %%eisinst, label %%exc_type, label %%class
-exc_type:
-  %%enamep = getelementptr i64, ptr %%ptr, i64 2
-  %%ename = load i64, ptr %%enamep
-  %%ebase = call i64 @scute_exception_base(i64 %%ename)
-  %%eclass = call i64 @scute_exception_class(i64 %%ename, i64 %%ebase)
-  ret i64 %%eclass
-instance:
-  %%tp = getelementptr i64, ptr %%ptr, i64 1
-  %%type = load i64, ptr %%tp
-  ret i64 %%type
-class:
-  %%current = load i64, ptr @.scute_type_object
-  %%exists = icmp ne i64 %%current, 0
-  br i1 %%exists, label %%have, label %%create
-create:
-  %%nameptr = ptrtoint ptr %s to i64
-  %%name = or i64 %%nameptr, %d
-  %%bases = call i64 @scute_list_new(i64 0)
-  %%dict = call i64 @scute_dict_new(i64 0)
-  %%made = call i64 @scute_type_new(i64 %%name, i64 %%bases, i64 %%dict)
-  store i64 %%made, ptr @.scute_type_object
-  br label %%have
-have:
-  %%result = phi i64 [ %%current, %%class ], [ %%made, %%create ]
-  ret i64 %%result
-unsupported:
-  call void @scute_rt_error(ptr %s)
-  unreachable
-}
-`,
-		containerKindInstance, containerKindType, containerKindException, e.str("type"), tagStr,
-		m.typeUnsupported)
 }
 
 // emitPropertyBuiltin lowers the callable `property(fget=None, fset=None,
@@ -746,22 +859,6 @@ func (e *emitter) emitPropertyBuiltin(instr *ir.Instruction) error {
 	}
 	e.assign(instr, fmt.Sprintf("call i64 @scute_property_new(i64 %s, i64 %s, i64 %s, i64 %s)",
 		values["fget"], values["fset"], values["fdel"], values["doc"]))
-	return nil
-}
-
-// emitTypeBuiltin lowers the one-argument type() builtin for user objects.
-func (e *emitter) emitTypeBuiltin(instr *ir.Instruction) error {
-	if err := e.checkPositional("type", instr); err != nil {
-		return err
-	}
-	if len(instr.Call) != 1 {
-		return fmt.Errorf("native: type() with %d arguments is not supported yet", len(instr.Call))
-	}
-	value, err := e.value(instr.Call[0].Value)
-	if err != nil {
-		return err
-	}
-	e.assign(instr, fmt.Sprintf("call i64 @scute_type_of(i64 %s)", value))
 	return nil
 }
 

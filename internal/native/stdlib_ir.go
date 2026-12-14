@@ -34,6 +34,11 @@ func stdlibCallName(module, name string) string {
 func (e *emitter) loadStdlibAttr(mod *stdlib.Module, instr *ir.Instruction) error {
 	entry, ok := mod.Entry(instr.Name)
 	if !ok {
+		// A module always exposes its namespace as __dict__, even when the
+		// documented subset does not list it as a constant entry.
+		if instr.Name == "__dict__" {
+			return e.loadObjectAttr(instr)
+		}
 		return fmt.Errorf("native: %s.%s is not supported yet; it is not in the documented standard-library subset", mod.Name, instr.Name)
 	}
 	if entry.Kind == stdlib.Constant {

@@ -131,6 +131,7 @@ func (e *emitter) containerHelpers(m containerMessages) {
 	e.emitMethodSupport()
 	e.emitFunctionSupport(m)
 	e.emitObjectSupport(m)
+	e.emitIntrospectionSupport(m)
 	e.emitOperatorSupport(m)
 	e.emitGeneratorSupport(m)
 	e.emitExceptionSupport(m)
@@ -145,7 +146,16 @@ func (e *emitter) containerHelpers(m containerMessages) {
 func (e *emitter) emitContainerData() {
 	e.line("@.scute_heap_ptr = internal global ptr null, align 8")
 	e.line("@.scute_heap_end = internal global ptr null, align 8")
+	// The built-in type objects (P7.11) are lazily created through one accessor
+	// per type in type_object_ir.go. @.scute_type_object is the type of types,
+	// including user classes; the remaining slots hold the core value types.
 	e.line("@.scute_type_object = internal global i64 0, align 8")
+	for _, spec := range builtinTypeSpecs {
+		if spec.global == "@.scute_type_object" {
+			continue
+		}
+		e.line("%s = internal global i64 0, align 8", spec.global)
+	}
 	// The NotImplemented singleton is a one-word boxed object (kind 25). A
 	// global record gives it a stable address, so identity checks and
 	// `is NotImplemented` work without allocating it lazily.

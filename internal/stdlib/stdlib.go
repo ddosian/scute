@@ -142,6 +142,13 @@ var modules = []Module{
 			{Name: "all", Kind: Function},
 			{Name: "any", Kind: Function},
 			{Name: "next", Kind: Function},
+			{Name: "isinstance", Kind: Function},
+			{Name: "issubclass", Kind: Function},
+			{Name: "getattr", Kind: Function},
+			{Name: "setattr", Kind: Function},
+			{Name: "delattr", Kind: Function},
+			{Name: "vars", Kind: Function},
+			{Name: "dir", Kind: Function},
 		},
 	},
 }

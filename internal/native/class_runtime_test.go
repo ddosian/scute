@@ -214,8 +214,8 @@ func TestNativeClassRuntimeErrors(t *testing.T) {
 			message: "AttributeError",
 		},
 		{
-			name:    "type of a builtin value",
-			source:  "print(type(1))\n",
+			name:    "type of a bound method",
+			source:  "class C:\n    def m(self):\n        pass\nprint(type(C().m))\n",
 			message: "type() is not supported",
 		},
 	}
@@ -271,9 +271,9 @@ func TestNativeClassCompileRejections(t *testing.T) {
 			message: "super() with this many arguments is not supported yet",
 		},
 		{
-			name:    "isinstance",
-			source:  "isinstance(1, object)\n",
-			message: "isinstance is not supported yet",
+			name:    "object construction",
+			source:  "object()\n",
+			message: "calling object() is not supported yet",
 		},
 	}
 

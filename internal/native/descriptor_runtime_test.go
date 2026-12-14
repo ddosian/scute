@@ -1,13 +1,8 @@
 package native_test
 
 import (
-	"context"
-	"os"
 	"strings"
 	"testing"
-
-	"github.com/ddosian/scute/internal/compiler"
-	"github.com/ddosian/scute/internal/native"
 )
 
 // TestNativeDescriptorPrecedence covers the P7.07 attribute protocol: data
@@ -409,35 +404,5 @@ print(Loop().anything)
 				t.Errorf("stderr = %q, want it to contain %q", run.stderr, test.message)
 			}
 		})
-	}
-}
-
-// TestNativeDescriptorCompileRejections covers the P7.11 hook that the
-// descriptor work deliberately refuses instead of silently ignoring.
-func TestNativeDescriptorCompileRejections(t *testing.T) {
-	t.Parallel()
-
-	res, err := compiler.New().Compile(context.Background(), compiler.Options{
-		Filename: "getattribute_reject.py",
-		Source: []byte(`class C:
-    def __getattribute__(self, name):
-        return 1
-`),
-	})
-	if err != nil {
-		t.Fatalf("Compile: %v", err)
-	}
-	artifact, buildErr := native.Compile(context.Background(), res.IR, native.Options{})
-	if artifact.TempDir != "" {
-		t.Cleanup(func() { os.RemoveAll(artifact.TempDir) })
-	}
-	if buildErr == nil {
-		t.Fatalf("native backend accepted __getattribute__")
-	}
-	if !compiler.IsUnsupported(buildErr) {
-		t.Errorf("error = %v, want an explicit unsupported diagnostic", buildErr)
-	}
-	if !strings.Contains(buildErr.Error(), "__getattribute__ is not supported yet") {
-		t.Errorf("error = %v, want it to mention __getattribute__", buildErr)
 	}
 }

@@ -26,9 +26,6 @@ func (e *emitter) loadGlobal(fn *ir.Function, instr *ir.Instruction) error {
 		if instr.Name == "super" && e.otherUse(instr) {
 			return fmt.Errorf("native: super as a value is not supported; call super() directly")
 		}
-		if nativeUnsupportedBuiltin(instr.Name) && e.otherUse(instr) {
-			return fmt.Errorf("native: %s is not supported yet (P7.11 introspection)", instr.Name)
-		}
 		if len(instr.Results) > 0 && instr.Results[0] != nil {
 			e.builtin[instr.Results[0].ID] = instr.Name
 		}
@@ -40,7 +37,11 @@ func (e *emitter) loadGlobal(fn *ir.Function, instr *ir.Instruction) error {
 		case instr.Name == "object":
 			e.assign(instr, "call i64 @scute_object_type()")
 		default:
-			e.assign(instr, "i64 0")
+			if accessor, ok := builtinTypeAccessor(instr.Name); ok {
+				e.assign(instr, fmt.Sprintf("call i64 @%s()", accessor))
+			} else {
+				e.assign(instr, "i64 0")
+			}
 		}
 		return nil
 	}
@@ -167,6 +168,9 @@ func (e *emitter) loadGlobalFallback(fn *ir.Function, instr *ir.Instruction) str
 			e.line("  %s = call i64 @scute_object_type()", value)
 			return value
 		}
+		if accessor, ok := builtinTypeAccessor(instr.Name); ok {
+			return fmt.Sprintf("call i64 @%s()", accessor)
+		}
 		return "0"
 	}
 	value := e.temp()
@@ -231,14 +235,6 @@ func (e *emitter) buildClass(fn *ir.Function, instr *ir.Instruction) error {
 	if len(instr.Call) > 0 {
 		return fmt.Errorf("native: class keywords are not supported yet (P7.09)")
 	}
-	for _, block := range instr.Func.Blocks {
-		for _, body := range block.Instructions {
-			if body.Op == ir.OpStoreName && body.Name == "__getattribute__" {
-				return fmt.Errorf("native: __getattribute__ is not supported yet (P7.11)")
-			}
-		}
-	}
-
 	for _, arg := range instr.Args {
 		if arg == nil || arg.Def == nil {
 			continue

@@ -1,0 +1,58 @@
+True True True
+True True True
+True True True
+NoneType int list
+True True True
+True
+function
+int str type
+True True
+True False True
+True True False
+True True
+True True
+True False
+True False True
+False
+True False
+True False
+True False
+True True
+False
+True True
+True False
+3 class class
+fallback fallback
+scalar-fallback
+9 patched patched
+replaced:9
+extra:patched
+new-label new-label
+deleted
+extra removed
+missing attribute
+attribute name must be a string
+{'alpha': 1, 'beta': [2]}
+{'alpha': 1, 'beta': [2]}
+True
+4 True True
+5
+['marker']
+['delta', 'epsilon', 'marker']
+['marker']
+3 3
+slots have no dict
+4 ['value']
+slot-default
+property-default
+{'hooked': 1}
+['a', 'm', 'z']
+intercepted
+fallback:other
+100
+intercepted call
+default only swallows AttributeError
+isinstance needs a type
+tuple element must be a type
+issubclass needs a class
+issubclass other must be a class

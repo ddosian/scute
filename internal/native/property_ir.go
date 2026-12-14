@@ -152,8 +152,8 @@ call:
   %%result = call i64 @scute_call_value(i64 %%fget, i32 1, ptr %%argv, i64 0)
   ret i64 %%result
 no_getter:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 }
 
 define internal void @scute_property_set(i64 %%prop, i64 %%obj, i64 %%value) {
@@ -172,8 +172,8 @@ call:
   %%result = call i64 @scute_call_value(i64 %%fset, i32 2, ptr %%argv, i64 0)
   ret void
 no_setter:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret void
 }
 
 define internal void @scute_property_del(i64 %%prop, i64 %%obj) {
@@ -190,8 +190,8 @@ call:
   %%result = call i64 @scute_call_value(i64 %%fdel, i32 1, ptr %%argv, i64 0)
   ret void
 no_deleter:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret void
 }
 
 ; scute_prop_attr implements attribute reads on a property object itself:
@@ -261,8 +261,8 @@ doc:
   %%docv = load i64, ptr %%docp
   ret i64 %%docv
 missing:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 }
 `,
 		containerKindProperty,

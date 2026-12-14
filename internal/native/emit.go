@@ -139,7 +139,7 @@ func (e *emitter) scan() {
 			for _, instr := range block.Instructions {
 				if fn.Kind == ir.ClassBodyUnit && instr.Op == ir.OpStoreName && instr.Name != "" {
 					e.classAttrs[instr.Name] = true
-					if instr.Name == "__getattr__" {
+					if instr.Name == "__getattr__" || instr.Name == "__getattribute__" {
 						getattrHook = true
 					}
 				}
@@ -163,10 +163,11 @@ func (e *emitter) scan() {
 			}
 		}
 	}
-	// A class that defines __getattr__ can supply any missing attribute,
-	// including names that are also built-in container methods. Route those
-	// reads through the run-time object protocol so the hook is reachable; a
-	// built-in receiver still keeps its helper path.
+	// A class that defines __getattr__ or __getattribute__ can supply any
+	// missing attribute or intercept any read, including names that are also
+	// built-in container methods. Route those reads through the run-time object
+	// protocol so the hook is reachable; a built-in receiver still keeps its
+	// helper path.
 	if getattrHook {
 		for _, spec := range methodSpecList {
 			e.classAttrs[spec.name] = true
@@ -756,6 +757,20 @@ func (e *emitter) call(fn *ir.Function, instr *ir.Instruction) error {
 			return e.emitFloatBuiltin(instr)
 		case "type":
 			return e.emitTypeBuiltin(instr)
+		case "isinstance":
+			return e.emitIsInstanceBuiltin(instr, false)
+		case "issubclass":
+			return e.emitIsInstanceBuiltin(instr, true)
+		case "getattr":
+			return e.emitGetAttrBuiltin(instr)
+		case "setattr":
+			return e.emitSetAttrBuiltin(instr)
+		case "delattr":
+			return e.emitDelAttrBuiltin(instr)
+		case "vars":
+			return e.emitVarsBuiltin(instr)
+		case "dir":
+			return e.emitDirBuiltin(instr)
 		case "property":
 			return e.emitPropertyBuiltin(instr)
 		case "list":
@@ -788,8 +803,6 @@ func (e *emitter) call(fn *ir.Function, instr *ir.Instruction) error {
 			return e.emitSuperCall(fn, instr)
 		case "object":
 			return fmt.Errorf("native: calling object() is not supported yet")
-		case "isinstance", "issubclass":
-			return fmt.Errorf("native: %s is not supported yet (P7.11 introspection)", name)
 		}
 	}
 	return e.indirectCall(instr)
