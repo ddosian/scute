@@ -26,15 +26,17 @@ and testable.
 | 8 | Optimisation | **Complete** (folding, analysis reuse, local elimination, inlining, loop rotation, inline caches, fuzzing) |
 | 9 | Production readiness | **Complete** (six-target CI and release verification, support-claim audit, 50-program corpus, release readiness) |
 | 10 | Cross-compilation | **Complete** (target selection, cross-link support, six-host CI matrix and release matrix) |
+| 11 | Imports and ecosystem compatibility | **Not started** (full stdlib, installed pure-Python packages, native extensions and pygame) |
 
-**Current milestone:** Phases 0–10 are complete. The frontend and verified IR
-exist, the native backend emits textual LLVM IR linked with per-target
-hand-written assembly runtimes, the Phase 7 compatibility surface is closed by
-the 77-fixture conformance suite, and the Phase 9 production-readiness gate is
-closed by the 50-program corpus, automated support-claim audit, reproducible
-six-target release workflow and six-host CI matrix. No tagged release has been
-published yet; the release workflow smoke-tests every artifact on its matching
-runner when a tag is pushed.
+**Current milestone:** Phases 0–10 are complete; Phase 11 — Imports and
+Ecosystem Compatibility is the next milestone and is not started. The frontend
+and verified IR exist, the native backend emits textual LLVM IR linked with
+per-target hand-written assembly runtimes, the Phase 7 compatibility surface is
+closed by the 77-fixture conformance suite, and the Phase 9 production-readiness
+gate is closed by the 50-program corpus, automated support-claim audit,
+reproducible six-target release workflow and six-host CI matrix. No tagged
+release has been published yet; the release workflow smoke-tests every artifact
+on its matching runner when a tag is pushed.
 
 ---
 
@@ -1609,6 +1611,147 @@ compiled foreign programs need a matching OS/architecture or emulator to run.
 The Windows import libraries cover only the five `kernel32` symbols used by the
 runtime; extending the runtime's Windows imports must update
 `internal/native/support/kernel32.def` and regenerate the embedded libraries.
+
+---
+
+## Phase 11 — Imports and Ecosystem Compatibility
+
+**Status:** Not started
+
+**Objectives:** make imports work beyond the pinned local/pure-Python subset:
+support configurable import search paths and installed pure-Python packages,
+complete the Python 3.12 standard library surface, and cross the native
+extension boundary so real packages such as `pygame` can be imported and used
+natively. No silent host-Python fallback and no fake module shims: a module that
+is not actually supported must fail explicitly.
+
+**Trigger:** real-world code such as `import pygame` currently fails with
+`IMP001` because only local modules/packages and the pinned standard-library
+subset are importable, and native extension modules (`.so`/`.pyd`/`.dylib`)
+have no supported ABI or loader path.
+
+### Work packages
+
+Every package must add tests, update `docs/STDLIB.md`/`docs/LANGUAGE_SUPPORT.md`
+and list any deliberate divergence in `docs/COMPATIBILITY.md`. Architecture
+changes that affect the value model, memory ownership, calling convention or
+external ABI require an ADR before implementation.
+
+- [ ] **P11.01 — Import search-path contract**
+      Owner: Architect + Compiler.
+      Deliverable: a documented, deterministic import path shared by
+      `check`/`build`/`compile`/`run`: entry directory, explicit CLI
+      `-I`/`--import-path`, `PYTHONPATH`, and configured site-packages roots;
+      path validation and confinement; `Options.SearchPaths` parity. Expose a
+      read-only `sys.path` view and define precedence relative to built-ins and
+      embedded modules. Tests cover precedence, duplicate roots, missing roots,
+      traversal rejection and cross-target builds without host Python.
+
+- [ ] **P11.02 — Installed pure-Python packages**
+      Owner: Compiler + Runtime.
+      Deliverable: import arbitrary pure-Python modules/packages found on the
+      search path when they stay inside the supported language surface,
+      including multi-portion PEP 420 namespace packages, package `__init__.py`
+      ordering, relative imports from installed packages, `__all__`/star
+      imports, and clear diagnostics pointing at the first unsupported
+      construct. No `__pycache__`/bytecode dependency; source is compiled into
+      the artifact.
+
+- [ ] **P11.03 — Python 3.12 standard-library completion**
+      Owner: Runtime + Codegen + Testing.
+      Deliverable: staged batches covering the remaining CPython 3.12 standard
+      library that is importable in real programs: `io`/file objects and
+      `open()`, `os`/`os.path`/filesystem operations, `sys` streams/`argv`/
+      `path`/`modules`, `pathlib` filesystem methods, `json.dump`/`load`,
+      `collections.abc`, `enum`, `abc`, `types`, `typing`, `datetime`, `textwrap`,
+      `csv`, `math` expansion and the rest of the pinned 3.12 surface. C-backed
+      stdlib modules are implemented as native primitives or pure-Python
+      equivalents with tests; every supported name is measured against CPython
+      3.12 and documented. Modules that cannot be supported remain explicit
+      diagnostics, never silent stubs.
+
+- [ ] **P11.04 — Native extension boundary (ADR)**
+      Owner: Architect + Runtime + Codegen.
+      Deliverable: an ADR deciding how compiled programs load and call native
+      extension modules (for example the CPython C-API/ABI boundary versus a
+      direct FFI/shared-library binding layer), covering value representation,
+      reference ownership, GIL/threading assumptions, buffer protocol, error
+      propagation and per-target loader rules. Implement the chosen seam with
+      explicit dynamic-library failure handling. Add an explicit diagnostic
+      (for example `IMP006`) when a module resolves only to a native extension
+      that the selected target/backend cannot load, instead of reporting the
+      package as absent.
+
+- [ ] **P11.05 — Dynamic imports and import hooks**
+      Owner: Compiler + Runtime.
+      Deliverable: `__import__`/`importlib.import_module` for statically
+      resolvable names first, then a documented runtime import mechanism if
+      needed; `sys.modules` caching and mutation semantics; deterministic
+      diagnostics for dynamic names that cannot be resolved in a native
+      artifact. Import hooks/metadata are opt-in and never fall back to host
+      CPython.
+
+- [ ] **P11.06 — `pygame` compatibility track**
+      Owner: Runtime + Codegen (with Architect review).
+      Depends: P11.01–P11.04 (and P11.05 where pygame uses dynamic imports).
+      Deliverable: import and run a documented `pygame` subset natively: the
+      pure-Python `pygame` package layer, SDL2-backed native bindings
+      (`pygame.display`, `pygame.event`, `pygame.time`, `pygame.draw`,
+      `pygame.Rect`, `pygame.Surface`, `pygame.font`, `pygame.image`/`mixer`
+      boundaries as scoped), event-loop/timing integration, buffer/bytes
+      interop and headless execution for CI. Add a corpus/smoke program
+      (`import pygame`) with CPython differential output for the supported
+      subset and explicit diagnostics for unsupported APIs. Document any
+      platform/SDL2 runtime requirements and cross-compilation limits.
+
+- [ ] **P11.07 — Import diagnostics, security and documentation**
+      Owner: Testing + Documentation.
+      Deliverable: diagnostic code and notes for missing modules versus
+      present-but-unsupported extension modules versus unsupported language
+      constructs inside an imported package; import-path confinement tests;
+      `docs/STDLIB.md`, `docs/LANGUAGE_SUPPORT.md`, `docs/COMPATIBILITY.md`,
+      `README.md` and `ROADMAP.md` updated with measured import coverage and
+      known failures; corpus programs covering real third-party-style imports
+      including the pygame smoke case.
+
+### Acceptance criteria
+
+- [ ] `import pygame` resolves through the documented search path and runs the
+      documented non-interactive pygame subset natively on the validated
+      platforms, with CPython-differential evidence for the supported subset and
+      explicit failures for unsupported parts.
+- [ ] A pure-Python package installed in a configured site-packages root can be
+      imported and compiled without any host Python fallback, including
+      multi-portion namespace packages.
+- [ ] The Python 3.12 standard-library surface is documented module by module;
+      supported modules/names have tests and the remaining modules fail with
+      explicit diagnostics rather than being silently accepted.
+- [ ] Native extension modules follow the accepted ADR boundary; unsupported
+      extension modules are diagnosed explicitly (`IMP006` or successor) and
+      dynamic-loading failures are captured as operational errors.
+- [ ] No import path escapes the configured roots, no compiler builtin embeds a
+      host Python interpreter, and every new import capability has unit,
+      integration and (where applicable) differential/corpus coverage.
+
+### Dependencies
+
+Phases 6–10 (native backend, language subset, release tooling and
+cross-compilation). P11.06 depends on the extension boundary ADR and on runtime
+memory management, file/timing primitives and event-loop scheduling; those
+prerequisites must be scheduled within P11.03/P11.04 or earlier if they block
+the pygame subset.
+
+### Notes
+
+- `pygame` is not a pure-Python dependency: its public package wraps SDL2
+  through compiled extension modules and expects CPython C-API semantics,
+  filesystem/resource loading, timing and an event loop. Treating it as a
+  renamed local module or a fake stub would violate the project's no-silent-
+  fallback and no-fake-implementation rules.
+- Phase 10's SDK-free cross-compilation guarantee applies to generated
+  executables that only use the Scute runtime. Targets that link or load
+  external native libraries such as SDL2 will need target library/runtime
+  provisioning and documented validation per platform.
 
 ---
 

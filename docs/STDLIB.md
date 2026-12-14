@@ -9,6 +9,13 @@ The registry lives in `internal/stdlib/stdlib.go`. The compiler uses it to
 resolve imports and validate from-imports; the native emitter uses it to build
 module objects and lower calls.
 
+**Current scope:** this page describes the pinned subset from Phase 7. Broader
+import support — configurable search paths, installed pure-Python packages,
+the rest of the CPython 3.12 standard library, dynamic imports and native
+extension/FFI boundaries for packages such as `pygame` — is planned as
+[ROADMAP.md](../ROADMAP.md) Phase 11. Until those packages land, modules outside
+this subset fail with `IMP001` as described below.
+
 ---
 
 ## 1. Policy

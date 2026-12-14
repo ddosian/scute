@@ -69,7 +69,9 @@ optimised/unoptimised equivalence, and inline caches for attribute and
 dict-subscript lookup with epoch invalidation under monkey patching. Phase 9
 (production readiness) and Phase 10 (cross-compilation) are complete: measured
 corpus and support-claim auditing, six-host CI, reproducible six-target release
-builds and artifact smoke tests are in place (`docs/PHASE9_REPORT.md`).
+builds and artifact smoke tests are in place (`docs/PHASE9_REPORT.md`). Phase 11
+(imports and ecosystem compatibility, including full stdlib and native extension
+modules such as `pygame`) is the next planned milestone and is not started.
 
 Not yet supported, and rejected with explicit errors where possible:
 `__traceback__` objects and source-line echo, custom `__await__`, a scheduler/

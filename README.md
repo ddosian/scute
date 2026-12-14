@@ -110,6 +110,10 @@ the supported surface or await the first release tag and are tracked in
   semantics.
 - A scheduler/event loop, custom `__await__`, and file I/O or standard-library
   modules outside the documented subset.
+- Full import compatibility (Phase 11): configurable import paths and installed
+  pure-Python packages, the complete Python 3.12 standard library, dynamic
+  imports, and a native extension/FFI boundary — the prerequisite for packages
+  such as `pygame`.
 - The first tagged release: the release workflow builds and smoke-tests all six
   artifacts before publishing, but no tag has been pushed and checksums are
   unsigned.

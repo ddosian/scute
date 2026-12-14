@@ -11,6 +11,12 @@ All notable changes to Scute are recorded here. The format follows
 
 ### Added
 
+- Roadmap Phase 11 — Imports and Ecosystem Compatibility: planned work packages
+  for configurable import search paths, installed pure-Python packages, the
+  remaining Python 3.12 standard library, dynamic imports, the native
+  extension/FFI boundary and a `pygame` compatibility track. Not implemented
+  yet; see `ROADMAP.md`.
+
 - Phase 9 production readiness completed: the curated real-world corpus grew
   from 20 to 50 deterministic programs (46 exact CPython matches, 4 documented
   boundaries, 0 defects; see `docs/PHASE9_REPORT.md`); `scripts/check-support-claims.sh`
