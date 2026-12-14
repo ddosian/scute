@@ -78,6 +78,14 @@ dict:
   ret void
 object_bad:
   %%is_set = icmp eq i64 %%kind, %d
+  br i1 %%is_set, label %%object_fail, label %%check_instance
+check_instance:
+  %%is_instance = icmp eq i64 %%kind, %d
+  br i1 %%is_instance, label %%instance_set, label %%object_fail
+instance_set:
+  call void @scute_instance_setitem(i64 %%resolved, i64 %%index, i64 %%value)
+  ret void
+object_fail:
   %%omsg = select i1 %%is_set, ptr %s, ptr %s
   call void @scute_raise(ptr %%omsg)
   ret void
@@ -113,6 +121,14 @@ dict:
   ret void
 object_bad:
   %%is_set = icmp eq i64 %%kind, %d
+  br i1 %%is_set, label %%object_fail, label %%check_instance
+check_instance:
+  %%is_instance = icmp eq i64 %%kind, %d
+  br i1 %%is_instance, label %%instance_delete, label %%object_fail
+instance_delete:
+  call void @scute_instance_delitem(i64 %%resolved, i64 %%index)
+  ret void
+object_fail:
   %%omsg = select i1 %%is_set, ptr %s, ptr %s
   call void @scute_raise(ptr %%omsg)
   ret void
@@ -144,9 +160,9 @@ scalar:
   ret void
 }
 
-`, m.listDelete, containerKindDict, containerKindSet, m.setAssign, m.assignGeneric,
+`, m.listDelete, containerKindDict, containerKindSet, containerKindInstance, m.setAssign, m.assignGeneric,
 		m.strAssign, m.assignGeneric, m.tupleAssign,
-		containerKindDict, containerKindSet, m.setDelete, m.deleteGeneric,
+		containerKindDict, containerKindSet, containerKindInstance, m.setDelete, m.deleteGeneric,
 		containerKindSlice, m.sliceDelete,
 		m.strDelete, m.deleteGeneric, m.tupleDelete)
 }

@@ -174,6 +174,7 @@ type containerMessages struct {
 	unhashableInstance string
 	dunderHash         string
 	instanceLen        string
+	dunderIter         string
 }
 
 func (e *emitter) containerMessages() containerMessages {
@@ -339,5 +340,6 @@ func (e *emitter) containerMessages() containerMessages {
 		unhashableInstance: e.str("TypeError: unhashable type: instance whose __hash__ is None"),
 		dunderHash:         e.str("TypeError: __hash__ method should return an integer"),
 		instanceLen:        e.str("TypeError: object has no len()"),
+		dunderIter:         e.str("TypeError: __iter__ returned a non-iterator"),
 	}
 }

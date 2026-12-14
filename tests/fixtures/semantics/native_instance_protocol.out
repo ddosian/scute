@@ -1,0 +1,10 @@
+3 0
+2 True False
+a
+b
+['a', 'b']
+['a', 'b']
+1 ['b']
+slice-ok
+[1, 2]
+caught iter failed

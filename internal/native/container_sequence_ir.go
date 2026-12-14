@@ -380,7 +380,13 @@ slice_check_dict:
   br i1 %%slice_dict, label %%dict_slice, label %%slice_check_set
 slice_check_set:
   %%slice_set = icmp eq i64 %%svkind, %d
-  br i1 %%slice_set, label %%set_slice_bad, label %%slice_not_sub
+  br i1 %%slice_set, label %%set_slice_bad, label %%slice_check_instance
+slice_check_instance:
+  %%slice_instance = icmp eq i64 %%svkind, %d
+  br i1 %%slice_instance, label %%slice_instance_get, label %%slice_not_sub
+slice_instance_get:
+  %%slice_hooked = call i64 @scute_instance_getitem(i64 %%svresolved, i64 %%index)
+  ret i64 %%slice_hooked
 dict_slice:
   %%slicedict = call i64 @scute_dict_get(i64 %%svresolved, i64 %%index)
   ret i64 %%slicedict
@@ -446,7 +452,13 @@ check_dict:
   br i1 %%is_dict, label %%dict, label %%check_set
 check_set:
   %%is_set = icmp eq i64 %%kind, %d
-  br i1 %%is_set, label %%set_bad, label %%not_sub
+  br i1 %%is_set, label %%set_bad, label %%check_instance
+check_instance:
+  %%is_instance = icmp eq i64 %%kind, %d
+  br i1 %%is_instance, label %%instance_get, label %%not_sub
+instance_get:
+  %%hooked = call i64 @scute_instance_getitem(i64 %%resolved, i64 %%index)
+  ret i64 %%hooked
 dict:
   %%dvalue = call i64 @scute_dict_get(i64 %%resolved, i64 %%index)
   ret i64 %%dvalue
@@ -512,9 +524,9 @@ not_sub:
   ret i64 3
 }
 
-`, containerKindDict, containerKindSet, m.setSubscript, m.notSubscript,
-		m.listIndex, m.tupleIndex, containerKindDict, containerKindSet, m.setSubscript,
-		m.rangeIndex, m.strIndex, m.notSubscript)
+`, containerKindDict, containerKindSet, containerKindInstance, m.setSubscript, m.notSubscript,
+		m.listIndex, m.tupleIndex, containerKindDict, containerKindSet, containerKindInstance,
+		m.setSubscript, m.rangeIndex, m.strIndex, m.notSubscript)
 }
 
 func (e *emitter) emitIterationSupport(m containerMessages) {
@@ -605,7 +617,13 @@ check_range:
 check_range2:
   br i1 %%is_range, label %%make, label %%check_mapping
 check_mapping:
-  br i1 %%is_mapping, label %%make, label %%bad
+  br i1 %%is_mapping, label %%make, label %%check_instance
+check_instance:
+  %%is_instance = icmp eq i64 %%kind, %d
+  br i1 %%is_instance, label %%instance, label %%bad
+instance:
+  %%iterated = call i64 @scute_instance_iter(i64 %%resolved)
+  ret i64 %%iterated
 identity:
   ret i64 %%value
 make:
@@ -797,6 +815,6 @@ bad_done:
 
 `, containerKindDict, containerKindSet, containerKindDict, containerKindSet,
 		m.dictChanged, m.setChanged,
-		containerKindGenerator, containerKindDict, containerKindSet, m.notIterable,
+		containerKindGenerator, containerKindDict, containerKindSet, containerKindInstance, m.notIterable,
 		containerKindGenerator, containerKindDict, containerKindSet, m.notIterator)
 }

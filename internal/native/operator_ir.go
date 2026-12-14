@@ -70,6 +70,7 @@ var orderDunders = map[ir.CompareOp]binaryDunder{
 func (e *emitter) emitOperatorSupport(m containerMessages) {
 	e.emitOperatorCore()
 	e.emitOperatorHooks(m)
+	e.emitInstanceProtocolSupport(m)
 }
 
 // emitOperatorCore emits the hook lookup, invocation and dispatch helpers.
@@ -161,6 +162,18 @@ entry:
   %%argp = getelementptr i64, ptr %%argv, i64 1
   store i64 %%arg, ptr %%argp
   %%result = call i64 @scute_call_value(i64 %%func, i32 2, ptr %%argv, i64 0)
+  ret i64 %%result
+}
+
+define internal i64 @scute_dunder_call2(i64 %%func, i64 %%self, i64 %%arg1, i64 %%arg2) {
+entry:
+  %%argv = alloca i64, i64 3
+  store i64 %%self, ptr %%argv
+  %%arg1p = getelementptr i64, ptr %%argv, i64 1
+  store i64 %%arg1, ptr %%arg1p
+  %%arg2p = getelementptr i64, ptr %%argv, i64 2
+  store i64 %%arg2, ptr %%arg2p
+  %%result = call i64 @scute_call_value(i64 %%func, i32 3, ptr %%argv, i64 0)
   ret i64 %%result
 }
 

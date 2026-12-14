@@ -10,7 +10,8 @@ import (
 )
 
 // moduleSource is one analysed module ready for lowering. The entry module is
-// named "__main__"; imported local modules and packages keep their import name.
+// named "__main__"; imported local, package and pure-Python built-in modules
+// keep their import name.
 type moduleSource struct {
 	name string
 	file *source.File

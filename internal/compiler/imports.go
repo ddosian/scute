@@ -31,11 +31,13 @@ const (
 	CodeRelativeImport diagnostics.Code = "IMP005"
 )
 
-// moduleUnit is a module or package in the import graph. Built-in modules have
-// no source file or AST and are not lowered into IR; the native emitter
-// provides their objects and functions. A namespace package is a directory
-// without __init__.py: it has no source or AST either, but it is a real module
-// object with an empty body and a __path__.
+// moduleUnit is a module or package in the import graph. Native built-in
+// modules have no source file or AST and are not lowered; the native emitter
+// provides their objects and functions. Pure-Python built-in modules are
+// compiled from embedded source but stay marked builtin so they keep the
+// built-in-module import rules. A namespace package is a directory without
+// __init__.py: it has no source or AST either, but it is a real module object
+// with an empty body and a __path__.
 type moduleUnit struct {
 	name       string
 	file       *source.File
@@ -318,6 +320,9 @@ func (l *moduleLoader) load(from *moduleUnit, name string, span source.Range) *m
 	loc, ok := l.resolve(name)
 	if !ok {
 		if mod, ok := stdlib.Lookup(name); ok {
+			if data, pure := stdlib.Source(name); pure {
+				return l.loadPureModule(mod, data)
+			}
 			unit := &moduleUnit{
 				name:    mod.Name,
 				builtin: true,
@@ -329,7 +334,7 @@ func (l *moduleLoader) load(from *moduleUnit, name string, span source.Range) *m
 		}
 		dirs := strings.Join(l.dirs, ", ")
 		l.addDiag(from, span, CodeModuleNotFound,
-			"cannot find module %q (searched: %s); it is not in the documented standard-library subset (P7.30)",
+			"cannot find module %q (searched: %s); it is not in the documented standard-library subset",
 			name, dirs)
 		l.state[name] = importDone
 		return nil
@@ -364,6 +369,47 @@ func (l *moduleLoader) load(from *moduleUnit, name string, span source.Range) *m
 		return nil
 	}
 	res, err := l.driver.frontend(l.ctx, Options{Filename: loc.path, Source: data})
+	if err != nil {
+		l.byName[name] = nil
+		return nil
+	}
+	l.diags = append(l.diags, res.Diagnostics...)
+	if res.HasErrors() || res.AST == nil || res.Semantic == nil {
+		l.byName[name] = nil
+		return nil
+	}
+	unit.file = res.File
+	unit.mod = res.AST
+	unit.info = res.Semantic
+	unit.finish()
+	l.walk(unit)
+	unit.finish()
+	return unit
+}
+
+// loadPureModule compiles one pinned pure-Python built-in module through the
+// same frontend and import walk as a local module. The module keeps its import
+// name and is lowered into the artifact like any other unit; only its source
+// comes from the embedded library rather than the filesystem.
+func (l *moduleLoader) loadPureModule(mod *stdlib.Module, data []byte) *moduleUnit {
+	name := mod.Name
+	unit := &moduleUnit{
+		name:    name,
+		builtin: true,
+	}
+	l.units = append(l.units, unit)
+	l.byName[name] = unit
+	l.state[name] = importLoading
+	l.stack = append(l.stack, name)
+	defer func() {
+		l.stack = l.stack[:len(l.stack)-1]
+		l.state[name] = importDone
+	}()
+
+	res, err := l.driver.frontend(l.ctx, Options{
+		Filename: "<stdlib>/" + name + ".py",
+		Source:   data,
+	})
 	if err != nil {
 		l.byName[name] = nil
 		return nil

@@ -1,17 +1,24 @@
-// Package stdlib describes the small, pinned standard-library surface that the
-// native backend exposes as built-in modules.
+// Package stdlib describes the pinned standard-library surface that Scute
+// exposes as built-in modules.
 //
-// The registry is metadata only: the compiler uses it to resolve imports and
-// validate from-import names, and the native emitter uses it to build module
-// objects and dispatch calls. A module not listed here is not available; the
-// compiler reports an explicit missing-module diagnostic instead of falling
-// back to a host Python installation.
+// The registry is metadata plus the embedded pure-Python sources. The compiler
+// uses it to resolve imports and validate from-import names, and the native
+// emitter uses it to build native module objects. Pure-Python modules are
+// compiled from their pinned source through the normal import graph. A module
+// not listed here is not available; the compiler reports an explicit
+// missing-module diagnostic instead of falling back to a host Python
+// installation.
 //
 // The policy for growing this list is documented in docs/STDLIB.md. New
-// pure-Python modules must be pinned to CPython 3.12 sources; native modules are
-// reserved for primitives that cannot be expressed in pure Python without a
-// host runtime.
+// pure-Python modules must be pinned to CPython 3.12 behaviour; native modules
+// are reserved for primitives that cannot be expressed in pure Python without
+// a host runtime.
 package stdlib
+
+import (
+	"embed"
+	"fmt"
+)
 
 // EntryKind distinguishes a module constant from a callable.
 type EntryKind uint8
@@ -31,8 +38,12 @@ type Entry struct {
 
 // Module is one built-in module descriptor.
 type Module struct {
-	Name    string
-	Entries []Entry
+	Name string
+	// PurePython marks a module compiled from the pinned pure-Python sources
+	// embedded in this package. Its exported names are the module's compiled
+	// globals, so Entries stays empty for these modules.
+	PurePython bool
+	Entries    []Entry
 }
 
 // Entry returns the descriptor for name, if the module exports it.
@@ -151,6 +162,37 @@ var modules = []Module{
 			{Name: "dir", Kind: Function},
 		},
 	},
+	// Pure-Python batch 1 (P7.31). Their exported names are compiled from the
+	// embedded sources, so Entries is empty and the compiler validates
+	// from-imports against the compiled module's globals.
+	{Name: "collections", PurePython: true},
+	{Name: "itertools", PurePython: true},
+	{Name: "functools", PurePython: true},
+}
+
+// pureSources maps a pure-Python built-in module name to its embedded file.
+// Every entry must also exist in modules with PurePython set.
+var pureSources = map[string]string{
+	"collections": "lib/collections.py",
+	"itertools":   "lib/itertools.py",
+	"functools":   "lib/functools.py",
+}
+
+//go:embed lib/collections.py lib/itertools.py lib/functools.py
+var pureLib embed.FS
+
+// Source returns the pinned pure-Python source for a built-in module. The
+// second result is false for native built-in modules and unknown names.
+func Source(name string) ([]byte, bool) {
+	file, ok := pureSources[name]
+	if !ok {
+		return nil, false
+	}
+	data, err := pureLib.ReadFile(file)
+	if err != nil {
+		panic(fmt.Sprintf("stdlib: embedded source %s is missing: %v", file, err))
+	}
+	return data, true
 }
 
 // Lookup returns the built-in module descriptor for name.
