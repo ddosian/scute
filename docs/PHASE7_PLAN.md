@@ -8,12 +8,12 @@ acceptance evidence for each stage. It is a plan, not a claim of completion.
 Status: stages 0 and 1, P7.02 (cells and closures), P7.03 (indirect call
 binding), P7.04a (function decorators and class-decorator application), P7.05
 (type and instance core), P7.06 (bound methods), P7.07 (descriptors,
-properties, hooks and slots), P7.10 (operator overloading), P7.12 (exception
-values and explicit raise), P7.13a (cooperative channel for lookup/call),
-P7.15 (finally), P7.20 (basic generators), P7.25/P7.26 (big-integer core and
-integration), P7.28/P7.29 (local modules, packages and relative imports) and
-P7.30 (standard-library strategy and core modules) are implemented. P7.04b,
-P7.08–P7.09, P7.11, P7.13b–P7.14, P7.16–P7.19, P7.21–P7.24, P7.27 and
+properties, hooks and slots), P7.08 (inheritance, C3 MRO and super), P7.10
+(operator overloading), P7.11 (introspection), P7.12 (exception values and
+explicit raise), P7.13a/P7.13b (cooperative channel), P7.15 (finally), P7.18
+(with), P7.20 (basic generators), P7.25–P7.27 (big integers and exact
+numerics), P7.28–P7.30 (local modules, packages and core stdlib) are
+implemented. P7.04b, P7.09, P7.14, P7.16–P7.17, P7.19, P7.21–P7.24 and
 P7.31–P7.34 are not.
 
 The assignable package IDs live in `ROADMAP.md` Phase 7. Mapping:
@@ -112,17 +112,18 @@ Design:
 6. Operators dispatch through the type's dunder entries with reflected and
    in-place fallbacks; `__index__`, `__int__`, `__float__`, `__bool__`, `__len__`.
 
-Current status (P7.05–P7.07 and P7.10, done): boxed type/instance kinds,
-class-body namespaces, `BUILD_CLASS`, `__init__`, attribute get/set/delete and
-the one-argument `type()` builtin work. The class namespace carries `__name__`,
-`__qualname__` and `__module__`; class bodies may capture enclosing cells.
-Function-valued class attributes bind as first-class bound methods. The
-descriptor protocol (data/non-data precedence, user `__get__`/`__set__`/
-`__delete__`), `property`, `__getattr__`/`__setattr__`/`__delattr__`,
-`__set_name__`, `__slots__`, rich comparisons, reflected/in-place operators,
-`NotImplemented` and conversion dunders are implemented. Own-class lookup only:
-inheritance, C3 MRO, `super`, metaclasses and introspection remain P7.08–P7.11.
-Class/instance/bound-method/property/slot `repr` remains P7.11.
+Current status (P7.05–P7.11, done): boxed type/instance kinds, class-body
+namespaces, `BUILD_CLASS`, `__init__`, attribute get/set/delete and `type()`
+work. Class namespaces carry `__name__`, `__qualname__` and `__module__`; class
+bodies may capture enclosing cells. Function-valued class attributes bind as
+bound methods; descriptors (`__get__`/`__set__`/`__delete__`), `property`,
+attribute hooks, `__set_name__`, `__slots__`, rich comparisons,
+reflected/in-place operators, `NotImplemented` and conversion dunders are
+implemented. Runtime C3 MRO, multiple/diamond inheritance, `__mro__`, inherited
+lookup, zero-arg/explicit `super()`, built-in type objects,
+`isinstance`/`issubclass`, `getattr`/`setattr`/`delattr`, `vars`/`dir`,
+`__dict__` and `__getattribute__` work. Metaclasses/class hooks remain P7.09;
+`inspect`, exception-class identity and some reprs remain explicit gaps.
 
 Acceptance:
 
@@ -152,14 +153,15 @@ Options:
 Recommended: option 2, staged. The decision is recorded as
 [ADR-0012](decisions/0012-cooperative-error-channel.md).
 
-Current status (P7.12, P7.13a and P7.15, done): boxed exception values, the
+Current status (P7.12, P7.13a/b and P7.15, done): boxed exception values, the
 built-in `BaseException` hierarchy, `raise`, bare `raise E`, `raise ... from`,
 `args`, `str`/`repr` and uncaught reporting are implemented. The cooperative
-channel catches index/key/attribute/call failures; minimal CATCH,
-MATCH_EXCEPTION and RERAISE work, and `exceptions/finally.py` matches CPython.
-Arithmetic/comparison, unpack and iteration still terminate (P7.13b). Full
-`try`/`except`/`else` review (P7.14), tracebacks (P7.16) and groups (P7.17)
-remain. User-defined exception classes need P7.08 inheritance.
+channel catches index/key/attribute/call, arithmetic/comparison, unpack and
+iteration errors; minimal CATCH, MATCH_EXCEPTION and RERAISE work, and
+`exceptions/finally.py` matches CPython. Unhashable-key and StopIteration paths
+remain explicit follow-ups. Full `try`/`except`/`else` review (P7.14),
+tracebacks (P7.16) and groups (P7.17) remain. User exception classes still need
+a bridge from built-in exception kind 18 to the P7.08 MRO type model.
 
 Design:
 
@@ -229,6 +231,11 @@ Depends on stages 1–5.
   Descriptor-correct class decorators follow the descriptor work (P7.04b,
   after P7.07).
 
+Current status (P7.18, done): `WITH_ENTER`/`WITH_EXIT`, multiple/nested
+managers, suppression and cleanup on return/break/continue work, and
+`context_managers.py` matches CPython. `match` (P7.19) and descriptor-aware
+class decorators (P7.04b) remain.
+
 Acceptance: `context_managers.py`, the `match` fixtures, decorator fixtures.
 
 ---
@@ -283,15 +290,15 @@ iteration and context managers.
 - Preserve exact floor/modulo/power/shift semantics and `int(str)`/`str(int)`
   round-tripping.
 
-Current status (P7.25/P7.26, done): sign+magnitude base-2^32 big integers
-support exact literals, add/sub/mul, all six comparisons, small/big promotion
-and demotion, canonical zero, truthiness, `abs`, `sum`/`min`/`max`/`sorted`,
-exact printing, list elements and dict/set keys. P7.26 adds bitwise/`~`,
-shifts, floor-div/mod with Python sign rules, positive-exponent power,
-`int(str)` (base 10), round-tripping, `int(bigint)`, correctly rounded
-`float(bigint)` and range checks. Negative bigint power, mixed bigint/float
-exactness and true division remain P7.27; power/shift results are capped at
-2048 limbs (65536 bits) and exponents at 65536 with explicit errors.
+Current status (P7.25–P7.27, done): sign+magnitude base-2^32 big integers
+support exact literals, add/sub/mul, all six comparisons, bitwise/`~`, shifts,
+floor-div/mod with Python sign rules, positive/negative integer power,
+conversions and exact printing. P7.27 adds exact bigint/float comparisons,
+correctly rounded true division, mixed bigint/float arithmetic, power edges and
+round-half-to-even float repr; `numeric_matrix.py` and `exact_numerics.py`
+pass. Remaining approximations: float**int beyond |exp| 1024 can differ by one
+ulp; non-integral/infinite float exponents and subnormal floor/mod are explicit
+errors; some huge float reprs may choose a one-digit-longer spelling.
 
 Acceptance: the numeric matrix fixture, big-int arithmetic/bitwise/power,
 exact `float`/`int` interactions and overflow boundaries match CPython.

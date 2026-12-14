@@ -130,9 +130,17 @@ iterate in insertion order, a deliberate divergence from CPython's hash order.
   general dictionary. Attribute access implements data/non-data descriptor
   precedence, `property` (kind 22), slot descriptors (kind 23), the
   `__getattr__`/`__setattr__`/`__delattr__` hooks and `__set_name__`.
+- Types carry an internal C3 MRO list after the slot count, exposed as a tuple
+  through `__mro__`. `super()` uses the implicit `__class__` cell and the
+  frame's first argument. Built-in type objects are lazily interned for
+  `type()`/`isinstance`/`issubclass`.
 - User-class binary/comparison dispatch uses `__r*` reflected hooks and the
   kind-25 `NotImplemented` singleton. Augmented assignment lowers to
   `INPLACE_BINARY`; built-in containers fall back to the binary protocol.
+- `WITH_ENTER`/`WITH_EXIT` call the context-manager protocol and route cleanup
+  through the same exception regions and pending-exception checks.
+- Exact numeric helpers compare bigint/float without lossy conversion and
+  implement correctly rounded true division and power edges without libm.
 - The cooperative error channel keeps pending/current exception slots. Lookup
   and call helpers call `scute_raise` and the emitter checks the pending flag
   after converted instructions, branching to the block's exception handler.
@@ -345,26 +353,34 @@ The bootstrap native backend supports, on macOS/arm64:
 - class and instance namespaces, `__init__`, attribute access, bound methods and
   one-argument `type()`;
 - descriptors, `property`, `__set_name__`, attribute hooks and `__slots__`;
+- multiple/diamond inheritance, runtime C3 MRO, `__mro__`, inherited lookup and
+  zero-arg/explicit `super()`;
+- built-in type objects, `isinstance`/`issubclass`, `getattr`/`setattr`/
+  `delattr`, `vars`/`dir`/`__dict__` and `__getattribute__`;
 - rich comparisons, reflected and in-place operator hooks, `NotImplemented` and
   the conversion/truth/len/hash hooks;
 - basic generators (`yield`, `next`, `for` and single-pass exhaustion);
 - exception values, `raise`/`raise ... from`, uncaught reporting, catchable
-  index/key/attribute/call failures and minimal `try`/`except`/`finally`;
+  lookup/arithmetic/unpack/iteration failures and minimal
+  `try`/`except`/`finally`;
+- `with` / synchronous context managers, including nested/multiple managers and
+  suppression;
 - local absolute modules, packages and relative imports;
 - the pinned `sys`, `math`, `os`, `time` and `builtins` standard-library subset;
 - f-string `.[0-9]f` fixed-point format specs;
-- big-integer arithmetic, bitwise, shifts, positive power, floor-div/mod,
-  comparisons, conversions and exact printing.
+- big-integer arithmetic, bitwise, shifts, power, floor-div/mod, comparisons,
+  conversions and exact printing; exact bigint/float mixed numerics and true
+  division.
 
-Everything else is unsupported. In particular, the backend rejects inheritance
-and metaclasses, introspection, arithmetic/unpack/iteration error catchability,
+Everything else is unsupported. In particular, the backend rejects metaclasses
+and class hooks, full `try`/`except`/`else` review and user exception classes,
 traceback frames, implicit exception context and groups, `yield from`,
 `send`/`throw`/`close`, generator expressions, the standard library outside the
-documented subset, `with`, `match`, async, negative bigint power, mixed
-bigint/float exactness, `int(s, base)`/`hex`/`oct`/`bin`, unary operator
-dunders, tuple/string item deletion, f-string format specs other than
-`.[0-9]f`, `%` string formatting, star-expanded call arguments, unsupported
-built-in method forms and threads.
+documented subset, `match`, async, `int(s, base)`/`hex`/`oct`/`bin`, unary
+operator dunders, some float-power/repr ulp edges, subnormal floor/mod,
+tuple/string item deletion, f-string format specs other than `.[0-9]f`, `%`
+string formatting, star-expanded call arguments, unsupported built-in method
+forms and threads.
 
 Unsupported constructs are rejected with an explicit backend error before
 `clang` runs. There is no silent fallback and no claim of Python compatibility

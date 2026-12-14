@@ -629,26 +629,29 @@ support keywords, keyword-only parameters, `*args` and `**kwargs` (P7.03). Funct
 decorators are covered end to end (P7.04a), and classes provide a type and
 instance core with namespaces, `__init__`, attribute access and `type()`
 (P7.05), plus first-class bound methods (P7.06), descriptors, properties,
-attribute hooks and `__slots__` (P7.07), and operator overloading with
+attribute hooks and `__slots__` (P7.07), inheritance/C3 MRO/`super` (P7.08),
+introspection and `__getattribute__` (P7.11), and operator overloading with
 `NotImplemented` and in-place hooks (P7.10). Basic generators are lazy and
 single-pass (P7.20); exception values and `raise`/`raise ... from` report
-uncaught failures (P7.12), lookup/call errors flow through the cooperative
-channel (P7.13a), and `finally` cleanup matches its fixture (P7.15). Local
-absolute modules and packages/relative imports run once and cache
-(P7.28/P7.29); arbitrary-precision integers support exact literals, add/sub/mul,
-comparisons, bitwise/shift/power/floor-div/mod, conversions and exact printing
-(P7.25/P7.26); and a pinned standard-library subset exposes
+uncaught failures (P7.12), lookup/call/arithmetic/unpack/iteration errors flow
+through the cooperative channel (P7.13a/P7.13b), `finally` matches its fixture
+(P7.15), and `with` context managers work (P7.18). Local absolute modules,
+packages and relative imports run once and cache (P7.28/P7.29);
+arbitrary-precision integers support exact literals, arithmetic, bitwise,
+shifts, power, floor-div/mod, conversions and exact printing (P7.25/P7.26);
+exact mixed numeric semantics cover true division, bigint/float comparisons and
+power edges (P7.27); and a pinned standard-library subset exposes
 `sys`/`math`/`os`/`time`/`builtins` (P7.30), with simple `.[0-9]f` f-string
 specs. Container methods and ordering, dict union and slice assignment are now
-covered; inheritance/metaclasses, introspection, the remaining cooperative
-error families, full `try`/`except`, `yield from`/`send`/`throw`/`close`,
-generator expressions, `%` formatting, the pure-Python stdlib batches and the
-remaining tasks are still open. Sets iterate in insertion order rather than
+covered; metaclasses, full `try`/`except` review and custom exception classes,
+tracebacks, exception groups, `yield from`/`send`/`throw`/`close`, generator
+expressions, async, `match`, `%` formatting, the pure-Python stdlib batches and
+the remaining tasks are still open. Sets iterate in insertion order rather than
 CPython hash order (`docs/COMPATIBILITY.md`).
 
-The remaining work is split into assignable packages **P7.04b, P7.08–P7.09,
-P7.11, P7.13b–P7.14, P7.16–P7.19, P7.21–P7.24, P7.27 and P7.31–P7.34** below;
-the design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
+The remaining work is split into assignable packages **P7.04b, P7.09, P7.14,
+P7.16–P7.17, P7.19, P7.21–P7.24 and P7.31–P7.34** below; the design rationale
+is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 ### Work packages
 
@@ -772,7 +775,7 @@ the design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       accept a sequence of strings; the bare-string form, `__dict__`/
       `__weakref__` and class-variable conflicts are explicit errors.
 
-- [ ] **P7.08 — Inheritance, C3 MRO and `super()`**
+- [x] **P7.08 — Inheritance, C3 MRO and `super()`**
       Owner: Codegen; Semantic review for the static checks.
       Area: `internal/native` type construction and call emission.
       Depends: P7.07.
@@ -780,6 +783,14 @@ the design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       zero-argument `super()` via `__class__` and the frame's first argument,
       explicit `super(C, obj)`.
       Done when: the inheritance/diamond/super corpus matches CPython.
+      Evidence: `inheritance_ir.go`, `super_ir.go`, `super_emit.go`,
+      `inheritance_runtime_test.go`, `native_inheritance.py`. Runtime C3 MRO,
+      multiple/diamond inheritance, inherited attribute/method/descriptor/
+      property/slot/`__init__` lookup, `__mro__`, zero-arg and explicit
+      `super()` work; `semantics/classes.py` now matches CPython. User exception
+      classes (`class MyError(Exception)`) remain an explicit error: bridging
+      the built-in exception class kind to the MRO model is a follow-up and
+      blocks `exceptions/custom.py`. `isinstance`/`issubclass` are P7.11.
 
 - [ ] **P7.09 — Metaclasses and class hooks**
       Owner: Codegen.
@@ -809,13 +820,22 @@ the design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       `Bool` IR result. Dict/set hashing remains equality-based and `__hash__`
       values are validated but not consumed; there is no `hash()` builtin.
 
-- [ ] **P7.11 — Introspection and dynamic attributes**
+- [x] **P7.11 — Introspection and dynamic attributes**
       Owner: Codegen.
       Depends: P7.07.
       Deliverable: `type`, `isinstance`, `issubclass`, `getattr`/`setattr`/
       `delattr`, `vars`, `dir`, `__dict__`, monkey patching,
       `__getattribute__`, and the documented `inspect` subset.
       Done when: introspection/monkey-patching fixtures pass.
+      Evidence: `type_object_ir.go`, `introspection_ir.go`,
+      `introspection_runtime_test.go`, `native_introspection.py`. Built-in type
+      objects (int/float/bool/str/list/tuple/dict/set/range/function/type/
+      NoneType), `type()` identity, `isinstance`/`issubclass` over the MRO,
+      defaults, monkey patching, instance/class/module `__dict__`, sorted `dir`
+      and `__getattribute__` interception work. `inspect`, bound-method/
+      property/slot/generator/module type() and `__dict__` assignment on
+      classes remain explicit gaps; `type(exc) is ValueError` still depends on
+      exception-class identity (P7.16).
 
 ---
 
@@ -850,15 +870,19 @@ the design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       handoff are implemented. Index, key, attribute and call failures are
       catchable; `exceptions/finally.py` now matches CPython.
 
-- [ ] **P7.13b — Cooperative error channel: remaining families**
+- [x] **P7.13b — Cooperative error channel: remaining families**
       Owner: Runtime + Codegen.
       Depends: P7.13a.
       Deliverable: convert arithmetic/comparison, unpack and iteration helpers
       to the pending-exception contract, with the same emitter checks.
       Done when: division-by-zero, unpack-count and iteration errors are
       catchable and their uncaught messages are unchanged.
-      Note: those families still call `scute_rt_error` and are listed in
-      `error_channel_ir.go`.
+      Evidence: arithmetic/unary/compare/bitwise/bigint/float errors, unpack
+      counts and iteration errors now use `scute_raise`; `checksPending`
+      covers BINARY, INPLACE_BINARY, UNARY, COMPARE, UNPACK, GET_ITER and
+      ITER_NEXT; tests cover caught and uncaught paths. Unhashable-key errors
+      and exhausted `next()`/StopIteration still exit and remain explicit
+      follow-ups.
 
 - [ ] **P7.14 — `try`/`except`/`else`**
       Owner: Codegen; IR review.
@@ -867,8 +891,10 @@ the design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       tuple targets; handler binding; re-raise.
       Done when: `exceptions/custom.py`-style fixtures match CPython.
       Note: built-in class matching, tuple targets, handler binding and
-      re-raise work through P7.13a, and `exceptions/finally.py` passes.
-      `exceptions/custom.py` needs P7.08 inheritance; `exceptions/groups.py`
+      re-raise work, and `exceptions/finally.py` passes. `exceptions/custom.py`
+      still needs user exception classes; P7.08 inheritance is available but
+      `class MyError(Exception)` remains an explicit error because built-in
+      exception classes are not yet MRO type objects. `exceptions/groups.py`
       needs P7.17. `try`/`except`/`else` ordering remains to be reviewed and
       pinned by a dedicated fixture.
 
@@ -902,12 +928,18 @@ the design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 #### Context managers and pattern matching
 
-- [ ] **P7.18 — `with` and context managers**
+- [x] **P7.18 — `with` and context managers**
       Owner: Codegen.
       Depends: P7.15, P7.06.
       Deliverable: `WITH_ENTER`/`WITH_EXIT`, multiple managers, nesting,
       suppression, interaction with `return`/`break`/`continue`.
       Done when: `semantics/context_managers.py` matches CPython.
+      Evidence: `with_ir.go`, `with_runtime_test.go`, `native_with.py`.
+      Left-to-right enter, reverse exit, multiple/nested managers, suppression
+      ordering, cleanup on return/break/continue and failed-entry cleanup work;
+      `semantics/context_managers.py` now matches CPython. `async with` stays
+      explicit (P7.24); traceback is `None` until P7.16; inherited hooks need
+      P7.08 (now available at integration).
 
 - [ ] **P7.19 — `match` runtime semantics**
       Owner: Codegen.
@@ -998,13 +1030,22 @@ the design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       `hex`/`oct`/`bin`/`int(s, base)` are not in the native surface; hashing
       remains equality-based.
 
-- [ ] **P7.27 — Exact numeric semantics**
+- [x] **P7.27 — Exact numeric semantics**
       Owner: Codegen.
       Depends: P7.26.
       Deliverable: mixed int/float comparisons and conversions, true division,
       floor/modulo sign rules, power edge cases, overflow boundaries.
       Done when: `semantics/numeric_matrix.py` matches CPython with big
       integers enabled.
+      Evidence: `exact_numeric_ir.go`, `exact_numeric_runtime_test.go`,
+      `exact_numerics.py`. Exact bigint/float comparisons (including 2^53 ties,
+      subnormals, inf/NaN), correctly rounded true division with OverflowError,
+      mixed bigint/float arithmetic, power edges, exact `int(1e30)` and
+      round-half-to-even float repr are implemented; numeric_matrix and the new
+      fixture pass. Remaining approximations: float**int beyond |exp| 1024 can
+      differ by one ulp; non-integral/infinite float exponents and subnormal
+      floor/mod remain explicit errors; some huge float reprs can choose a
+      one-digit-longer spelling; overflow text differs from platform CPython.
 
 ---
 
@@ -1098,31 +1139,28 @@ the design rationale is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 ### Suggested parallel lanes
 
-P7.00–P7.10, P7.12, P7.13a, P7.15, P7.20, P7.25, P7.26 and P7.28–P7.30 are
-done. The current frontier is P7.08 (inheritance), P7.11 (introspection),
-P7.13b (remaining error families), P7.14 (`try`/`except`), P7.18 (`with`),
-P7.19 (`match`), P7.27 (exact numerics), P7.31 (stdlib batch 1) and the small
-P7.04b decorator slice. Those can start now in separate worktrees.
+P7.00–P7.13b, P7.15, P7.18, P7.20, P7.25–P7.30 and the P7.04a decorator slice
+are done. The current frontier is P7.09 (metaclasses), P7.14 (`try`/`except`
+review and custom exception bridge), P7.16 (tracebacks), P7.19 (`match`),
+P7.31 (stdlib batch 1) and the small P7.04b decorator slice. Those can start now
+in separate worktrees.
 
 Sequential because they change the same value/call model:
 
-- P7.07 is done; P7.08 → P7.09
-- P7.13a is done; P7.13b → P7.14 → P7.16 → P7.17 (P7.15 is done)
+- P7.08 is done; P7.09
+- P7.13a/b are done; P7.14 → P7.16 → P7.17
 - P7.20 is done; P7.21 → P7.22 (P7.21 also needs P7.17)
 - P7.23 → P7.24 (P7.23 also needs P7.17)
-- P7.25/P7.26 are done; P7.27
-- P7.28–P7.30 are done; P7.31 and P7.32 (P7.32 also needs P7.17/P7.08)
+- P7.25–P7.27 are done
+- P7.28–P7.30 are done; P7.31 and P7.32 (P7.32 also needs P7.17)
 
 Can run concurrently with those chains once their own dependencies are green:
 
 - **[parallel]** P7.04b descriptor-correct class decorators now (P7.07 done).
-- **[parallel]** P7.11 introspection now (P7.07 done).
-- **[parallel]** P7.13b remaining error families now (P7.13a done).
-- **[parallel]** P7.14 now for built-in matching/else review (P7.13a done).
-- **[parallel]** P7.18 `with` now (P7.15/P7.06 are done); it still relies on
-  the P7.13 channel for cleanup paths.
+- **[parallel]** P7.09 metaclasses now (P7.08 done).
+- **[parallel]** P7.14 now for built-in matching/else review (P7.13b done).
+- **[parallel]** P7.16 tracebacks now (P7.15 done).
 - **[parallel]** P7.19 `match` now (P7.07 done).
-- **[parallel]** P7.27 exact numerics now (P7.26 done).
 - **[parallel]** P7.31 stdlib batch 1 now (P7.30 done).
 - **[parallel]** P7.33 fixtures may be written ahead of a package, but the
   golden is merged only with the implementation.

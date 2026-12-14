@@ -123,13 +123,14 @@ Not available: `sleep`, `time_ns`, `perf_counter_ns`, `monotonic_ns`,
 ## 6. `builtins`
 
 `import builtins` returns a module object. Its documented surface is
-`__name__`, `__doc__` and direct calls such as `builtins.len(values)` and
-`builtins.print(...)`. The functions are lowered exactly like the corresponding
-global builtin.
+`__name__`, `__doc__` and direct calls such as `builtins.len(values)`,
+`builtins.print(...)`, `builtins.isinstance(...)`, `builtins.issubclass(...)`,
+`builtins.getattr(...)`, `builtins.setattr(...)`, `builtins.delattr(...)`,
+`builtins.vars(...)` and `builtins.dir(...)`. The functions are lowered exactly
+like the corresponding global builtin.
 
-`from builtins import len` is not supported yet: builtin functions are not
-first-class values (P7.11 introspection). Use `import builtins` and call
-`builtins.len(...)` directly.
+`from builtins import len` is still not supported: builtin functions are not
+first-class values. Use `import builtins` and call `builtins.len(...)` directly.
 
 ## 7. F-string format specs
 

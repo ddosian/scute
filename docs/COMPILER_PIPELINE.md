@@ -403,26 +403,29 @@ The bootstrap native backend supports, on macOS/arm64:
 - class and instance namespaces, `__init__`, attribute access, bound methods and
   one-argument `type()`;
 - descriptors, `property`, `__set_name__`, attribute hooks and `__slots__`;
+- multiple/diamond inheritance, C3 MRO, `__mro__` and `super()`;
+- built-in type objects, `isinstance`/`issubclass`, `getattr`/`setattr`/
+  `delattr`, `vars`/`dir`/`__dict__` and `__getattribute__`;
 - rich comparisons, reflected/in-place operator hooks and `NotImplemented`;
 - basic generators (`yield`, `next`, `for` and single-pass exhaustion);
 - exception values with `raise`/`raise ... from`, uncaught reporting,
-  catchable index/key/attribute/call failures and minimal `try`/`except`/
-  `finally`;
+  catchable lookup/arithmetic/unpack/iteration failures and minimal
+  `try`/`except`/`finally`;
+- `with` / synchronous context managers;
 - local absolute modules, packages and relative imports;
 - the pinned `sys`/`math`/`os`/`time`/`builtins` standard-library subset;
 - f-string `.[0-9]f` fixed-point format specs;
-- big-integer arithmetic, bitwise, shifts, positive power, floor-div/mod,
-  comparisons and conversions.
+- big-integer arithmetic, bitwise, shifts, power, floor-div/mod, comparisons,
+  conversions and exact mixed numeric semantics.
 
-Everything else — inheritance and metaclasses, introspection,
-arithmetic/unpack/iteration error catchability, traceback frames, implicit
-exception context and groups, `yield from`, `send`/`throw`/`close`, generator
-expressions, the standard library outside the documented subset, `with`,
-`match`, async, negative bigint power, mixed bigint/float exactness,
-`int(s, base)`/`hex`/`oct`/`bin`, unary operator dunders, star-expanded call
-arguments and unsupported built-in method forms — is unsupported. The backend
-returns an explicit error naming the construct. There is no fallback to a
-bytecode VM.
+Everything else — metaclasses and class hooks, full `try`/`except`/`else`
+review and user exception classes, traceback frames, implicit exception context
+and groups, `yield from`, `send`/`throw`/`close`, generator expressions, the
+standard library outside the documented subset, `match`, async,
+`int(s, base)`/`hex`/`oct`/`bin`, unary operator dunders, some float-power/repr
+ulp edges, star-expanded call arguments and unsupported built-in method forms —
+is unsupported. The backend returns an explicit error naming the construct.
+There is no fallback to a bytecode VM.
 
 Testing: deterministic LLVM IR emission, rejection of unsupported IR, native
 execution of the supported subset, integration tests for `build`/`compile`/`run`
