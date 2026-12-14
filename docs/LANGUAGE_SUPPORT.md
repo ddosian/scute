@@ -37,10 +37,12 @@ introspection (`isinstance`, `issubclass`, `getattr`/`setattr`/`delattr`,
 `vars`, `dir`, `__dict__`, `__getattribute__`), `with` context managers,
 descriptor-correct class decorators, metaclasses and class hooks, structural
 `match`, user exception classes with full `try`/`except`/`else`, CPython-shaped
-tracebacks and exact mixed numeric semantics work. Implicit exception
-context/groups and `add_note`, `yield from`/`send`/`throw`/`close`, generator
-expressions, async, `%` formatting, the second pure-Python stdlib batch and
-unlisted standard-library modules are unsupported and produce explicit errors.
+tracebacks and exact mixed numeric semantics work. Implicit exception context,
+explicit-cause suppression, `ExceptionGroup`/`BaseExceptionGroup`, `except*`
+splitting/merging and `add_note` work. `yield from`/`send`/`throw`/`close`,
+generator expressions, async, `%` formatting, the second pure-Python stdlib
+batch and unlisted standard-library modules are unsupported and produce
+explicit errors.
 
 The target matrix is macOS/arm64, Linux/arm64, Linux/amd64, Windows/amd64 and
 Windows/arm64; only macOS/arm64 is currently validated. Linux and Windows
@@ -97,7 +99,7 @@ not tested claims.
 | Operator overloading | Tested (limited) | Rich comparisons, all binary operators with reflected forms, `NotImplemented`, in-place dunders through `OpInPlaceBinary`, `__int__`/`__float__`/`__bool__`/`__len__`/`__hash__`/`__contains__`/`__eq__`; subclass priority now applies through the MRO. Unary dunders and nested ordering/`sorted` of instances remain explicit errors; comparison hooks are coerced to bool |
 | `with` / context managers | Tested | `WITH_ENTER`/`WITH_EXIT`, multiple/nested managers, suppression, cleanup on return/break/continue and failed-entry cleanup; `context_managers.py` matches CPython. `async with` is P7.24 |
 | Decorators | Tested (limited) | Function decorators (single, stacked, parameterised, stateful, closure-returning), class decorators that mutate or replace the class value, and descriptor-correct class decorators that add/rewrite methods, properties or slots. Proxy classes work via `__getattr__`; proxies needing `object.__getattribute__` and callable proxy instances remain explicit gaps |
-| Exceptions | Tested (limited) | Built-in exception classes are type objects in the MRO model, so user subclasses, multiple exception bases, `__init__` overrides, `super().__init__`, `args`, `raise`, bare re-raise, `raise ... from`, `str`/`repr`, `except` with MRO/tuple matching and `else` work; lookup/call, arithmetic/comparison, unpack and iteration errors are catchable. Uncaught exceptions print CPython-shaped file/line/function frames and exit 1. `exceptions/custom.py` and `exceptions/finally.py` match CPython. Implicit `__context__`, exception groups/`except*` and `add_note` remain P7.17; `__traceback__` objects and source-line echo are not implemented |
+| Exceptions | Tested (limited) | Built-in exception classes are type objects in the MRO model, so user subclasses, multiple exception bases, `__init__` overrides, `super().__init__`, `args`, `raise`, bare re-raise, `raise ... from`, `from None`/`__suppress_context__`, `str`/`repr`, `except` with MRO/tuple matching and `else` work; lookup/call, arithmetic/comparison, unpack and iteration errors are catchable. Implicit `__context__`, `ExceptionGroup`/`BaseExceptionGroup`, `except*` splitting/merging and `add_note` work; `exceptions/groups.py` passes. Uncaught exceptions print CPython-shaped file/line/function frames and exit 1. `exceptions/custom.py` and `exceptions/finally.py` match CPython. Gaps: an uncaught group prints one summary line rather than CPython's nested tree; `__traceback__` objects and source-line echo are not implemented; `__str__`/`__repr__` and `__slots__` overrides on exception subclasses are ignored |
 | Generators | Tested (limited) | Lazy single-pass generators with `yield`, `next`, `for` iteration, multiple yields in loops/conditionals, and preserved locals/parameters/closures; no `yield from`, `send`/`throw`/`close`, generator expressions or `StopIteration.value` |
 | Imports | Tested (limited) | Local absolute modules compile into the artifact, execute once, cache, and support `import m`, `from m import x` and star imports; explicit missing-module/circular-import diagnostics. No `sys.path`/`sys.modules` objects |
 | Packages and relative imports | Tested (limited) | `__init__.py` packages, submodules/subpackages, `from . import`, relative imports, `__path__` and namespace packages; `IMP005` reports no-parent/beyond-top-level errors. Namespace `__path__` uses the first search-path portion; a mid-initialization missing name reports AttributeError rather than CPython’s ImportError |
@@ -117,9 +119,8 @@ not tested claims.
 | Standard-library batch 1 | Tested (limited) | Pinned pure-Python `functools` (`reduce`, `partial`, `wraps`), `itertools` (`count`, `repeat`, `chain`, `islice`, `zip_longest`) and `collections` (`Counter`, `defaultdict`, `deque`) embedded in the artifact and compiled through the import graph; local modules shadow them. `namedtuple`, `wraps` metadata copying, `partial` introspection and container `repr`/dict-subclass identity remain explicit gaps |
 | Unsupported constructs | Explicit error | `native: ... not supported yet`; no fallback |
 
-Unsupported in the native backend: implicit exception context, exception
-groups/`except*`, `add_note`, `__traceback__` objects and source-line echo,
-class/instance/bound-method/module `repr` and `str`, `yield from`,
+Unsupported in the native backend: `__traceback__` objects and source-line
+echo, class/instance/bound-method/module `repr` and `str`, `yield from`,
 `send`/`throw`/`close`, generator expressions, `StopIteration.value`, async,
 `%` string formatting, metaclass `__call__`/`__getattribute__`, class-header
 `**kwargs`, callable proxy instances, standard-library modules and attributes
@@ -218,7 +219,7 @@ not current claims. The native matrix above is authoritative for execution.
 | `yield` / `yield from` | Yes | Yes | Yes | Tested | Generator suspension, delegation and `StopIteration.value` covered by the generator fixture. |
 | `raise` and `raise ... from` | Yes | Yes | Yes | Tested | Explicit `__cause__` chaining; re-raise in handlers; covered by the exception fixture. |
 | `try` / `except` / `else` / `finally` | Yes | Yes | Yes | Tested | Matching by MRO, handler binding, `else`, `finally` and return interaction. |
-| `except*` and exception groups | Yes | No | Yes | Frontend only | Parsed; runtime and evaluation pending. |
+| `except*` and exception groups | Yes | Yes | Yes | Tested (limited) | `ExceptionGroup`/`BaseExceptionGroup`, splitting/merging, nested `except*`, subclass promotion and residual re-raise; uncaught groups print one summary line rather than CPython's nested tree. |
 | `with` and multiple context managers | Yes | Yes | Yes | Tested | `__enter__`/`__exit__`, nesting, suppression and return interaction covered by the context-manager fixture. |
 | `match` statement | Yes | Yes | Yes | Tested | Literal, singleton, wildcard, capture, OR, AS, sequence, mapping and class patterns; guards. |
 | `import` / `from ... import` | Yes | Yes | Yes | Tested (subset) | Local source modules resolved by the CLI are bundled; `sys`/`math` are built in. Missing modules raise `ModuleNotFoundError`; relative and circular imports are rejected. |
@@ -291,11 +292,12 @@ not current claims. The native matrix above is authoritative for execution.
 |---------|----------|---------|-------|--------|-------|
 | Built-in exception hierarchy | Yes | Yes | Yes | Tested | `BaseException`/`Exception` tree with common subclasses; unit and fixture coverage. |
 | `try`/`except` matching by MRO | Yes | Yes | Yes | Tested | Tuple targets and subclass matching; covered by the exception fixture. |
-| Implicit chaining (`__context__`) | Yes | Yes | Yes | Not started (native) | Historical VM behaviour; native implicit context is P7.17. |
-| Explicit chaining (`raise ... from`) | Yes | Yes | Yes | Tested | `__cause__` is set only by an explicit `from`; bare re-raise preserves it. `__suppress_context__` and `from None` are P7.17. |
+| Implicit chaining (`__context__`) | Yes | Yes | Yes | Tested | Handled exceptions become the context of a new escape; same-object and no-current rules match CPython. |
+| Explicit chaining (`raise ... from`) | Yes | Yes | Yes | Tested | `__cause__` is set only by an explicit `from`; `from None` sets `__suppress_context__`; bare re-raise preserves both. |
+| `add_note` / `__notes__` | Yes | Yes | Yes | Tested | Notes render in uncaught output and reject non-string arguments. |
 | `finally` and return interaction | Yes | Yes | Yes | Tested | Cleanup runs on return, break, continue and exception paths. |
 | Custom exception classes | Yes | Yes | Yes | Tested | Built-in exception classes are MRO type objects; subclasses, multiple exception bases, `super().__init__`, matching and ordering are covered by `native_try_except.py` and `exceptions/custom.py`. |
-| Exception groups and `except*` | Yes | Yes | Yes | Not started (native) | Historical VM behaviour; native `ExceptionGroup`/`except*` is P7.17. |
+| Exception groups and `except*` | Yes | Yes | Yes | Tested (limited) | Construction/validation, `message`/`exceptions`, split/derive, `except*` clause merging and residual re-raise; uncaught group text is a single summary line. |
 | Tracebacks and uncaught reporting | Yes | Yes | Yes | Tested (limited) | Uncaught exceptions print `File "...", line N, in name` frames and the final `Type: message`; `__traceback__` objects, source-line echo and generator frames remain open. |
 | Exit status on uncaught exception | Yes | Yes | Yes | Tested | `scute run` exits 1; covered by CLI and executor tests. |
 
@@ -382,7 +384,7 @@ not current claims. The native matrix above is authoritative for execution.
 | Symbol-table dump for fixtures/debugging | Tested | Deterministic `semantic.Dump` output for scope/binding review and goldens |
 | IR dump for fixtures/debugging | Tested | Deterministic `ir.Sprint` output used by golden IR tests |
 | Standalone executable output | Tested (subset) | `scute build` produces a native executable; no interpreter or artifact is required |
-| Traceback rendering | Tested (limited) | Uncaught exceptions print CPython-shaped file/line/function frames; source lines, column markers and `__traceback__` objects are not emitted |
+| Traceback rendering | Tested (limited) | Uncaught exceptions print CPython-shaped file/line/function frames and implicit/explicit cause chains with notes; source lines, column markers, `__traceback__` objects and the nested group tree are not emitted |
 | Exit status propagation | Tested (subset) | The program entry exits through the `exit` syscall; compiler failures use status 1 |
 | Bytecode artifact format | Removed | `.scbc` and the bytecode backend were deleted |
 | Bytecode disassembly | Removed | No bytecode disassembler remains |

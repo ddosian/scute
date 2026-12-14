@@ -596,7 +596,7 @@ Umbrella milestones retained for context:
 
 - [x] Floats with fixed-pool allocation, arithmetic/comparisons and shortest-round-trip repr
 - [x] Lists, tuples, sets and dictionaries with general allocation
-- [ ] Exception values, `try`/`except`/`finally` and tracebacks
+- [x] Exception values, `try`/`except`/`finally` and tracebacks
 - [x] Arbitrary-precision integers and exact numeric semantics
 - [x] Classes, methods, descriptors, inheritance and closures
 - [ ] Generators, `yield`, `for`/`break`/`continue` and comprehensions
@@ -649,7 +649,7 @@ expressions, async, `match`, `%` formatting, the pure-Python stdlib batches and
 the remaining tasks are still open. Sets iterate in insertion order rather than
 CPython hash order (`docs/COMPATIBILITY.md`).
 
-The remaining work is split into assignable packages **P7.17, P7.21–P7.24 and
+The remaining work is split into assignable packages **P7.21–P7.24 and
 P7.32–P7.34** below; the design rationale
 is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
@@ -935,13 +935,26 @@ is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
       frames (P7.21), and explicit re-raise of an existing instance appends only
       the new raise site.
 
-- [ ] **P7.17 — Chaining, exception groups and `add_note`**
+- [x] **P7.17 — Chaining, exception groups and `add_note`**
       Owner: Codegen.
       Depends: P7.16.
       Deliverable: implicit `__context__`, explicit `__cause__`,
       `__suppress_context__`, `ExceptionGroup`, `except*` splitting/merging,
       `add_note`.
       Done when: `exceptions/groups.py` matches CPython.
+      Evidence: `exception_state_ir.go`, `exception_group_ir.go`,
+      `exception_groups_runtime_test.go`, `exceptions/groups.py`,
+      `exceptions/chaining.py`, `exceptions/groups_more.py`.
+      Implicit context and explicit-cause suppression follow CPython's
+      chaining rules; `ExceptionGroup`/`BaseExceptionGroup` support
+      construction/validation, `message`, `exceptions`, `split`/`derive`,
+      str/repr and subclass promotion; `except*` splits, runs clause bodies on
+      matched subgroups, merges clause results and re-raises residuals without
+      new chaining. `add_note`/`__notes__` render in uncaught output. Gaps: an
+      uncaught group prints one `ExceptionGroup: message (N sub-exceptions)`
+      line rather than CPython's nested `|` tree; group equality is identity;
+      an invalid `except*` target can leave the caught group on the handled
+      stack during unwind; residual re-raise tracebacks use the `try` span.
 
 ---
 
@@ -1170,22 +1183,22 @@ is in [PHASE7_PLAN.md](docs/PHASE7_PLAN.md).
 
 ### Suggested parallel lanes
 
-P7.00–P7.16, P7.18–P7.20, P7.25–P7.31 and the P7.04b decorator slice are done.
-The current frontier is P7.17 (chaining, groups and `add_note`). It is the gate
-for the remaining runtime packages.
+P7.00–P7.20, P7.25–P7.31 and the P7.04b decorator slice are done.
+The current frontier is P7.21 (`yield from`/`send`/`throw`/`close`), P7.23
+(coroutines/`await`) and P7.32 (stdlib batch 2). P7.17 now gates them.
 
 Sequential because they change the same value/call model:
 
-- P7.14 and P7.16 are done; P7.17
-- P7.20 is done; P7.21 → P7.22 (P7.21 also needs P7.17)
-- P7.23 → P7.24 (P7.23 also needs P7.17)
+- P7.20 is done; P7.21 → P7.22
+- P7.23 → P7.24
 - P7.25–P7.27 are done
-- P7.28–P7.31 are done; P7.32 (needs P7.17)
+- P7.28–P7.31 are done; P7.32
 - P7.33 → P7.34 after P7.24/P7.32
 
 Can run concurrently with those chains once their own dependencies are green:
 
-- **[parallel]** P7.17 exception chaining/groups now (P7.14/P7.16 done).
+- **[parallel]** P7.21 generators and P7.23 coroutines now (P7.17 done).
+- **[parallel]** P7.32 stdlib batch 2 now (P7.17 done).
 - **[parallel]** P7.33 fixture families may be written ahead of a package, but
   the golden is merged only with the implementation; final aggregation waits
   for P7.24/P7.32.

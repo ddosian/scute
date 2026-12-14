@@ -320,17 +320,30 @@ There are four failure classes:
   that can raise and branches to the block's exception handler or the function
   unwind edge.
 - Built-in exception classes are type objects in the C3 MRO model. An instance
-  is kind 18 with seven words:
-  `[kind][role = 1][class][args][cause][traceback][dict]`.
+  is kind 18 with eleven words:
+  `[kind][role = 1][class][args][cause][traceback][dict][context][suppress_context][notes][group children]`.
+  `ExceptionGroup`/`BaseExceptionGroup` are type objects whose instances carry
+  the normalized child tuple; construction validates the message and children
+  and promotes `BaseExceptionGroup` to `ExceptionGroup` when every child is an
+  ordinary exception.
+- A handled-exception stack (`PUSH_EXCEPT`/`POP_EXCEPT`) tracks the active
+  exception across nested handlers and `finally`; an escaping exception links
+  to it as `__context__` unless a cause suppresses the link. `add_note`
+  appends to `__notes__` and the uncaught report renders notes after the final
+  line.
 - Every generated function and the module entry push a frame record
   `[previous][name][file][line]`. On raise the chain is copied into the
   instance's traceback slot, so recycled live frames cannot rewrite a recorded
   traceback. The uncaught report prints CPython-shaped
-  `File "...", line N, in name` frames followed by `Type: message` and exits 1.
-  Source-line echo and `__traceback__` objects are not emitted.
-- Explicit `raise ... from` is the only writer of `__cause__`; bare re-raise
-  republishes the caught instance without recapturing frames. Implicit
-  `__context__`, exception groups/`except*` and `add_note` are P7.17.
+  `File "...", line N, in name` frames followed by `Type: message`, implicit/
+  explicit cause chains and notes, and exits 1. Source-line echo and
+  `__traceback__` objects are not emitted; an uncaught group prints one summary
+  line instead of CPython's nested tree.
+- `except*` lowers to `SPLIT_EXCEPTION_GROUP` per clause and
+  `MERGE_EXCEPTION_GROUP` for the clause results and final residual. Explicit
+  `raise ... from` is the only writer of `__cause__` (it also sets
+  `__suppress_context__`); bare re-raise republishes the caught instance
+  without recapturing frames.
 - Missing or failing `clang` is an operational error with captured output;
   invalid LLVM IR generated from verified IR is a compiler bug.
 
@@ -381,8 +394,10 @@ The bootstrap native backend supports, on macOS/arm64:
 - basic generators (`yield`, `next`, `for` and single-pass exhaustion);
 - built-in exception classes in the MRO model, user exception subclasses,
   `raise`/`raise ... from`, bare re-raise, full `try`/`except`/`else`/`finally`,
+  implicit `__context__`, explicit-cause suppression, `ExceptionGroup`/
+  `BaseExceptionGroup`, `except*` splitting/merging, `add_note`/`__notes__`,
   catchable lookup/arithmetic/unpack/iteration failures and CPython-shaped
-  uncaught tracebacks;
+  uncaught tracebacks (groups print a flattened summary line);
 - `match` statements with literal, singleton, wildcard, capture, value,
   sequence/star, mapping/rest, class, OR and AS patterns and guards;
 - `with` / synchronous context managers, including nested/multiple managers and
@@ -395,14 +410,13 @@ The bootstrap native backend supports, on macOS/arm64:
   conversions and exact printing; exact bigint/float mixed numerics and true
   division.
 
-Everything else is unsupported. In particular, the backend rejects implicit
-exception context, exception groups/`except*`, `add_note`, `__traceback__`
-objects, `yield from`, `send`/`throw`/`close`, generator expressions,
-`StopIteration.value`, the standard library outside the documented subset,
-async, metaclass `__call__`/`__getattribute__`, class-header `**kwargs`, callable
-proxy instances, `int(s, base)`/`hex`/`oct`/`bin`, unary operator dunders, some
-float-power/repr ulp edges, subnormal floor/mod, tuple/string item deletion,
-f-string format specs other than `.[0-9]f`, `%` string formatting,
+Everything else is unsupported. In particular, the backend rejects
+`__traceback__` objects, `yield from`, `send`/`throw`/`close`, generator
+expressions, `StopIteration.value`, the standard library outside the documented
+subset, async, metaclass `__call__`/`__getattribute__`, class-header `**kwargs`,
+callable proxy instances, `int(s, base)`/`hex`/`oct`/`bin`, unary operator
+dunders, some float-power/repr ulp edges, subnormal floor/mod, tuple/string item
+deletion, f-string format specs other than `.[0-9]f`, `%` string formatting,
 star-expanded call arguments, unsupported built-in method forms and threads.
 
 Unsupported constructs are rejected with an explicit backend error before

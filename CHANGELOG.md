@@ -32,6 +32,13 @@ All notable changes to Scute are recorded here. The format follows
   frame stack, captured on raise. Uncaught reports print CPython-shaped
   `File "...", line N, in name` frames and exit 1. `__traceback__` objects and
   source-line echo are deferred.
+- Exception chaining, groups and notes (P7.17): implicit `__context__`,
+  explicit `raise ... from`/`from None` with `__suppress_context__`,
+  `ExceptionGroup`/`BaseExceptionGroup` construction, `message`, `exceptions`,
+  split/derive, `except*` clause splitting and residual merging, and
+  `add_note`/`__notes__` rendering. Uncaught groups print a single summary line
+  rather than CPython's nested tree. `exceptions/groups.py` now matches
+  CPython.
 - Structural `match` runtime semantics (P7.19): literal, singleton, wildcard,
   capture, value, sequence/star, mapping/rest, class (`__match_args__`), OR and
   AS patterns with guards and CPython-compatible capture cleanup; pattern errors

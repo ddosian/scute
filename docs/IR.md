@@ -160,18 +160,23 @@ The verifier requires the slot to be a cell/free slot of the parent unit.
 | `IMPORT` | one `ImportSpec`; result |
 | `IMPORT_STAR` | `Name` module, `Int` level |
 | `RAISE` | exception, optional cause |
-| `RERAISE` | no operands |
+| `RERAISE` | optional caught exception (empty for the active-exception slot) |
 | `CATCH` | result: caught exception |
+| `PUSH_EXCEPT` | exception; records the handled exception |
+| `POP_EXCEPT` | restores the previous handled exception |
 | `MATCH_EXCEPTION` | exception, type value; blocks `[match, no-match]` |
+| `SPLIT_EXCEPTION_GROUP` | exception, type value, `Int` wrap flag; results `[matched, rest]` |
+| `MERGE_EXCEPTION_GROUP` | list of groups; result: merged group or `None` |
 | `MATCH_PATTERN` | subject, `Pattern`; blocks `[success, failure]` |
 | `WITH_ENTER` | context manager; results `[manager, exit, entered]`; `Async` |
 | `WITH_EXIT` | manager, exit, exception-or-None; result `Bool`; `Async` |
 
 `YIELD`/`YIELD_FROM` are legal only in generator units. `AWAIT` is legal only
 in async units. Async iteration/with operations are legal only in async units.
-Generator suspension is an IR-level protocol. The native backend does not
-implement generators yet; a later revision will lower the protocol to an
-explicit frame state machine.
+Generator suspension is an IR-level protocol. P7.20 lowers basic `YIELD` to an
+explicit resume-state machine; `YIELD_FROM`/`send`/`throw`/`close` remain
+P7.21. `MATCH_PATTERN`, `WITH_ENTER`/`WITH_EXIT` and the exception ops are all
+lowered by the native backend.
 
 ### Terminators
 
@@ -181,7 +186,7 @@ explicit frame state machine.
 | `BRANCH` | condition; two blocks |
 | `RETURN` | zero or one value |
 | `RAISE` | exception, optional cause |
-| `RERAISE` | current exception |
+| `RERAISE` | optional caught exception |
 | `MATCH_EXCEPTION` | match/no-match blocks |
 | `MATCH_PATTERN` | success/failure blocks |
 | `UNREACHABLE` | none |
@@ -199,9 +204,19 @@ Try lowering emits:
 
 1. protected body blocks with the region;
 2. a handler block beginning with `CATCH`;
-3. one `MATCH_EXCEPTION` per typed `except` clause;
-4. `RERAISE` for unmatched exceptions;
-5. a shared `finally` block selected by a reason slot and an exception slot.
+3. `PUSH_EXCEPT` for the handled-exception state;
+4. one `MATCH_EXCEPTION` per typed `except` clause;
+5. `RERAISE` for unmatched exceptions;
+6. `POP_EXCEPT` on every handler exit path;
+7. a shared `finally` block selected by a reason slot and an exception slot.
+
+`except*` lowering catches the incoming group, emits one
+`SPLIT_EXCEPTION_GROUP` per clause with its match type, runs each clause body on
+its matched subgroup (pushing that subgroup), records clause exceptions, and
+then `MERGE_EXCEPTION_GROUP`s the matched subgroups and the final rest before
+re-raising the residual without adding a new implicit chain link. `return`,
+`break` and `continue` directly inside an `except*` clause are rejected by
+semantic analysis (`SEM039`), matching CPython's `SyntaxError`.
 
 Normal and exceptional completions both route through the shared `finally`
 block. `return`, `break` and `continue` execute active `finally` bodies and
@@ -300,10 +315,9 @@ non-comprehension scope and are represented as free-cell stores.
 - PEP 695 type parameter objects are not created by lowering; `Function.TypeParams`
   records names and the runtime support is deferred to Phase 7. Name references
   to type parameters lower as dynamic global lookups until then.
-- `MATCH_PATTERN` and `WITH_ENTER`/`WITH_EXIT` are structured IR operations
-  awaiting native runtime support; they are not yet lowered to LLVM IR.
-- `except*` currently uses the ordinary exception-region/handler form; exception
-  group splitting semantics are implemented with the runtime in Phase 7.
+- `except*` uses `SPLIT_EXCEPTION_GROUP`/`MERGE_EXCEPTION_GROUP` with the
+  runtime's group split/merge helpers; the residual re-raise uses the `try`
+  statement span rather than a synthetic clause span.
 - Nested context-manager suppression is approximated by invoking all active
   exits and OR-ing suppression; exact CPython ordering for partially
   suppressing nested managers is a runtime/backend follow-up.

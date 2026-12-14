@@ -12,10 +12,11 @@ properties, hooks and slots), P7.08 (inheritance, C3 MRO and super), P7.09
 (metaclasses and class hooks), P7.10 (operator overloading), P7.11
 (introspection), P7.12 (exception values and explicit raise), P7.13a/P7.13b
 (cooperative channel), P7.14 (user exception classes and full try/except/else),
-P7.15 (finally), P7.16 (tracebacks), P7.18 (with), P7.19 (match), P7.20 (basic
-generators), P7.25–P7.27 (big integers and exact numerics), P7.28–P7.31 (local
-modules, packages, core stdlib and the pure-Python batch) are implemented.
-P7.17, P7.21–P7.24 and P7.32–P7.34 are not.
+P7.15 (finally), P7.16 (tracebacks), P7.17 (chaining, groups and add_note),
+P7.18 (with), P7.19 (match), P7.20 (basic generators), P7.25–P7.27 (big
+integers and exact numerics), P7.28–P7.31 (local modules, packages, core stdlib
+and the pure-Python batch) are implemented. P7.21–P7.24 and P7.32–P7.34 are
+not.
 
 The assignable package IDs live in `ROADMAP.md` Phase 7. Mapping:
 
@@ -167,8 +168,11 @@ arithmetic/comparison, unpack and iteration errors; CATCH, MATCH_EXCEPTION,
 RERAISE and full `try`/`except`/`else` work, handler bindings unbind on every
 exit path, and `exceptions/custom.py`/`exceptions/finally.py` match CPython.
 P7.16 adds a reusable frame stack, display file/line metadata and CPython-shaped
-uncaught tracebacks. Implicit context, exception groups/`except*`, `add_note`
-and `__traceback__` objects remain P7.17/follow-ups.
+uncaught tracebacks. P7.17 adds implicit `__context__`, explicit-cause
+suppression, `ExceptionGroup`/`BaseExceptionGroup`, `except*` splitting and
+merging, and `add_note`/`__notes__`; `exceptions/groups.py` matches CPython.
+`__traceback__` objects, source-line echo and CPython's nested uncaught group
+tree remain follow-ups.
 
 Design:
 
