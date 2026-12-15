@@ -386,7 +386,11 @@ func (e *emitter) containerTruth(instr *ir.Instruction) error {
 	if err != nil {
 		return err
 	}
-	e.assign(instr, fmt.Sprintf("call i64 @scute_truth_tagged(i64 %s)", value))
+	fallback := fmt.Sprintf("call i64 @scute_truth_tagged(i64 %s)", value)
+	if e.assignFastTruth(instr, value, fallback) {
+		return nil
+	}
+	e.assign(instr, fallback)
 	return nil
 }
 
@@ -399,12 +403,18 @@ func (e *emitter) containerCompare(instr *ir.Instruction) error {
 	if err != nil {
 		return err
 	}
-	e.assign(instr, e.comparisonDunderCall(ir.CompareOp(instr.Int), left, right))
+	op := ir.CompareOp(instr.Int)
+	fallback := e.comparisonDunderCall(op, left, right)
+	if e.assignFastCompare(instr, op, left, right, fallback) {
+		return nil
+	}
+	e.assign(instr, fallback)
 	return nil
 }
 
 func (e *emitter) containerBinary(instr *ir.Instruction) error {
-	if ir.BinaryOp(instr.Int) == ir.BinaryMod && len(instr.Args) > 0 && stringConstant(instr.Args[0]) {
+	op := ir.BinaryOp(instr.Int)
+	if op == ir.BinaryMod && len(instr.Args) > 0 && stringConstant(instr.Args[0]) {
 		// `%` on a string is percent formatting, which the backend does not
 		// implement. Reject the statically visible shape here; a dynamically
 		// typed string takes the runtime check in @scute_binary_value so
@@ -419,7 +429,11 @@ func (e *emitter) containerBinary(instr *ir.Instruction) error {
 	if err != nil {
 		return err
 	}
-	e.assign(instr, e.binaryDunderCall(ir.BinaryOp(instr.Int), left, right))
+	fallback := e.binaryDunderCall(op, left, right)
+	if e.assignFastBinary(instr, op, left, right, fallback) {
+		return nil
+	}
+	e.assign(instr, fallback)
 	return nil
 }
 

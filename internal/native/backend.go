@@ -165,7 +165,7 @@ func clangArgs(target, host Target, output, irPath, runtimePath, supportDir stri
 		return nil, fmt.Errorf("native: linking is not supported on %s", target)
 	}
 	cross := target != host
-	args := []string{"-nostdlib", "-w"}
+	args := []string{"-O2", "-nostdlib", "-w"}
 	if cross {
 		args = append(args, "-target", triple, "-fuse-ld=lld")
 	}

@@ -30,9 +30,13 @@ Python source
 - There is no C runtime, no generated C and no libc dependency in the produced
   program.
 
-`clang` compiles the generated LLVM IR, assembles the target runtime and links
-the executable. On macOS, `libSystem` is linked only so the dynamic loader can
-start the process; generated code and the runtime do not call libc functions.
+`clang -O2` compiles the generated LLVM IR, assembles the target runtime and
+links the executable. On macOS, `libSystem` is linked only so the dynamic loader
+can start the process; generated code and the runtime do not call libc functions.
+To keep optimised code freestanding under `-nostdlib`, each module emits small
+volatile-access definitions of the memory/string helpers clang may reference
+(`memset`, `memcpy`, `memmove`, `memcmp`, `bcmp`, `bzero`, `__bzero`, `strlen`)
+instead of linking a C runtime.
 
 ---
 
@@ -53,9 +57,9 @@ is an explicit operational error, not a silent fallback.
 
 - `clang` discovery is `SCUTE_CLANG`, then `clang` on `PATH`.
 - Host-target link flags:
-  - macOS: `-nostdlib -Wl,-e,_start ... -lSystem`;
-  - Linux: `-nostdlib -Wl,-e,_start`;
-  - Windows: `-nostdlib -Wl,/entry:scute_start /subsystem:console ...
+  - macOS: `-O2 -nostdlib -Wl,-e,_start ... -lSystem`;
+  - Linux: `-O2 -nostdlib -Wl,-e,_start`;
+  - Windows: `-O2 -nostdlib -Wl,/entry:scute_start /subsystem:console ...
     -Wl,kernel32.lib`.
 - The entry point is `_start` on macOS/Linux and `scute_start` on Windows. There
   is no C `main` and no CRT startup.

@@ -142,6 +142,7 @@ func emit(program *ir.Program) (string, error) {
 	}
 	e.main()
 	e.floatHelpers()
+	e.emitFreestandingRuntime()
 	e.containerHelpers(m)
 	return e.finish(), nil
 }

@@ -22,6 +22,9 @@ func TestClangArgsPassesWindowsSystemLibraryToLinker(t *testing.T) {
 	if !found {
 		t.Fatalf("missing -Wl,kernel32.lib in args: %v", args)
 	}
+	if !containsArg(args, "-O2") {
+		t.Fatalf("missing -O2 in args: %v", args)
+	}
 }
 
 func TestClangArgsCrossTarget(t *testing.T) {

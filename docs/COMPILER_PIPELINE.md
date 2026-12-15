@@ -340,7 +340,7 @@ runtime assembly (`runtime.s`), plus cross-link support files when the target
 differs from the host, then invokes `clang`:
 
 ```text
-clang -nostdlib -w [-target TRIPLE -fuse-ld=lld] -o OUTPUT module.ll runtime.s [link flags]
+clang -O2 -nostdlib -w [-target TRIPLE -fuse-ld=lld] -o OUTPUT module.ll runtime.s [link flags]
 ```
 
 Host link flags:
@@ -387,10 +387,19 @@ Contract:
   output paths follow the target OS.
 
 Instruction selection is direct: each supported verified IR operation becomes
-LLVM IR plus calls into the assembly runtime. Python values are 64-bit tagged
-`i64` words (integer, boolean, `None`, string). Generated functions return `i64`
-and take arguments according to the backend's private convention. There is no C
-ABI and no `ScuteValue*`. The contract is specified in [NATIVE.md](NATIVE.md).
+LLVM IR plus calls into the assembly runtime. The backend compiles the textual
+IR with `clang -O2`; because optimisation and instruction selection can lower
+aggregate zeroing/copies and string scans to standard-libc symbols even under
+`-nostdlib`, every module embeds small freestanding `memset`, `memcpy`,
+`memmove`, `memcmp`, `bcmp`, `bzero`, `__bzero` and `strlen` definitions using
+volatile byte accesses. This keeps generated executables free of libc calls on
+all six targets, including cross-links with no target sysroot.
+
+Scalar operations emit guarded inline fast paths before calling the generic
+helpers: int/bool add/subtract/multiply, ordering/equality comparisons and
+truthiness execute inline when both operands (or the operand) carry a small-int
+tag, with overflow and every other type falling back to the exact dynamic
+helper. The contract is specified in [NATIVE.md](NATIVE.md).
 
 ### Implemented native subset
 

@@ -437,14 +437,19 @@ func (e *emitter) containerInPlaceBinary(instr *ir.Instruction) error {
 	if err != nil {
 		return err
 	}
-	dunder, ok := binaryDunders[ir.BinaryOp(instr.Int)]
-	if !ok {
-		e.assign(instr, fmt.Sprintf("call i64 @scute_binary_value(i64 %d, i64 %s, i64 %s)", instr.Int, left, right))
+	op := ir.BinaryOp(instr.Int)
+	var fallback string
+	if dunder, ok := binaryDunders[op]; !ok {
+		fallback = fmt.Sprintf("call i64 @scute_binary_value(i64 %d, i64 %s, i64 %s)", instr.Int, left, right)
+	} else {
+		fallback = fmt.Sprintf(
+			"call i64 @scute_inplace_binary(i64 %d, i64 %s, i64 %s, ptr %s, ptr %s, ptr %s)",
+			instr.Int, left, right, e.str(dunder.inPlace), e.str(dunder.forward), e.str(dunder.reflected))
+	}
+	if e.assignFastBinary(instr, op, left, right, fallback) {
 		return nil
 	}
-	e.assign(instr, fmt.Sprintf(
-		"call i64 @scute_inplace_binary(i64 %d, i64 %s, i64 %s, ptr %s, ptr %s, ptr %s)",
-		instr.Int, left, right, e.str(dunder.inPlace), e.str(dunder.forward), e.str(dunder.reflected)))
+	e.assign(instr, fallback)
 	return nil
 }
 

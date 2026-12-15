@@ -384,7 +384,7 @@ not current claims. The native matrix above is authoritative for execution.
 | `scute compile` | Tested (subset) | Alias for `build`; native executable output, not bytecode |
 | `scute run` | Tested (subset) | Builds a temporary executable and runs it; streams and exit status pass through |
 | Native LLVM IR emission | Tested | Deterministic text generation for supported IR |
-| Toolchain link step | Tested (macOS/arm64) | `clang -nostdlib -Wl,-e,_start ... -lSystem`; `SCUTE_CLANG` and captured diagnostics |
+| Toolchain link step | Tested (macOS/arm64) | `clang -O2 -nostdlib -Wl,-e,_start ... -lSystem`; freestanding memory helpers keep optimised output libc-free; `SCUTE_CLANG` and captured diagnostics |
 | Linux/Windows runtimes | Tested (all six targets) | `linux_arm64.s`, `linux_amd64.s`, `windows_amd64.s` and `windows_arm64.s` are executed natively by the CI test matrix |
 | Token dump for fixtures/debugging | Tested | Deterministic `lexer.Dump` format used by golden tests and differential failures |
 | AST dump for fixtures/debugging | Tested | Deterministic `ast.Sprintf` output with optional byte ranges, used by parser goldens |
