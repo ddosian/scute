@@ -47,13 +47,29 @@ check_mapping:
   br i1 %%is_mapping, label %%mapping, label %%check_bigint
 check_bigint:
   %%is_bigint = icmp eq i64 %%kind, %d
-  br i1 %%is_bigint, label %%bigint, label %%check_instance
+  br i1 %%is_bigint, label %%bigint, label %%check_buffer
+check_buffer:
+  %%is_bytes = icmp eq i64 %%kind, %d
+  %%is_bytearray = icmp eq i64 %%kind, %d
+  %%is_buffer = or i1 %%is_bytes, %%is_bytearray
+  br i1 %%is_buffer, label %%buffer, label %%check_instance
 check_instance:
   %%is_instance = icmp eq i64 %%kind, %d
-  br i1 %%is_instance, label %%instance, label %%iterator
+  br i1 %%is_instance, label %%instance, label %%check_stat_len
+check_stat_len:
+  ; containerKindStat = 37 is a ten-field tuple-like record
+  %%is_stat_len = icmp eq i64 %%kind, 37
+  br i1 %%is_stat_len, label %%stat_len, label %%iterator
+stat_len:
+  ret i64 81
 instance:
   %%ilen = call i64 @scute_instance_len(i64 %%resolved)
   ret i64 %%ilen
+buffer:
+  %%blenp = getelementptr i64, ptr %%optr, i64 1
+  %%blen = load i64, ptr %%blenp
+  %%btagged = call i64 @scute_tag_int(i64 %%blen)
+  ret i64 %%btagged
 range:
   %%rlen = call i64 @scute_range_length(i64 %%resolved)
   %%rtoo = icmp sgt i64 %%rlen, 1152921504606846975
@@ -86,7 +102,9 @@ bad:
   unreachable
 }
 
-`, containerKindDict, containerKindSet, containerKindBigInt, containerKindInstance, m.rangeTooLong, m.lenInt, m.lenIterator, m.lenBool, m.lenInt, m.lenFloat, m.lenNone)
+`, containerKindDict, containerKindSet, containerKindBigInt,
+		containerKindBytes, containerKindByteArray, containerKindInstance,
+		m.rangeTooLong, m.lenInt, m.lenIterator, m.lenBool, m.lenInt, m.lenFloat, m.lenNone)
 }
 
 func (e *emitter) emitRangeSupport(m containerMessages) {
@@ -380,7 +398,15 @@ slice_check_dict:
   br i1 %%slice_dict, label %%dict_slice, label %%slice_check_set
 slice_check_set:
   %%slice_set = icmp eq i64 %%svkind, %d
-  br i1 %%slice_set, label %%set_slice_bad, label %%slice_check_instance
+  br i1 %%slice_set, label %%set_slice_bad, label %%slice_check_bytes
+slice_check_bytes:
+  %%slice_bytes = icmp eq i64 %%svkind, %d
+  %%slice_bytearray = icmp eq i64 %%svkind, %d
+  %%slice_buffer = or i1 %%slice_bytes, %%slice_bytearray
+  br i1 %%slice_buffer, label %%bytes_slice, label %%slice_check_instance
+bytes_slice:
+  %%bytes_sliced = call i64 @scute_bytes_slice(i64 %%svresolved, i64 %%index)
+  ret i64 %%bytes_sliced
 slice_check_instance:
   %%slice_instance = icmp eq i64 %%svkind, %d
   br i1 %%slice_instance, label %%slice_instance_get, label %%slice_not_sub
@@ -452,10 +478,25 @@ check_dict:
   br i1 %%is_dict, label %%dict, label %%check_set
 check_set:
   %%is_set = icmp eq i64 %%kind, %d
-  br i1 %%is_set, label %%set_bad, label %%check_instance
+  br i1 %%is_set, label %%set_bad, label %%check_bytes
+check_bytes:
+  %%is_bytes = icmp eq i64 %%kind, %d
+  %%is_bytearray = icmp eq i64 %%kind, %d
+  %%is_buffer = or i1 %%is_bytes, %%is_bytearray
+  br i1 %%is_buffer, label %%buffer_get, label %%check_instance
+buffer_get:
+  %%buffer_value = call i64 @scute_bytes_item(i64 %%resolved, i64 %%index)
+  ret i64 %%buffer_value
 check_instance:
   %%is_instance = icmp eq i64 %%kind, %d
-  br i1 %%is_instance, label %%instance_get, label %%check_type
+  br i1 %%is_instance, label %%instance_get, label %%check_stat
+check_stat:
+  ; containerKindStat = 37
+  %%is_stat = icmp eq i64 %%kind, 37
+  br i1 %%is_stat, label %%stat_get, label %%check_type
+stat_get:
+  %%stat_item = call i64 @scute_stat_item(i64 %%resolved, i64 %%index)
+  ret i64 %%stat_item
 instance_get:
   %%hooked = call i64 @scute_instance_getitem(i64 %%resolved, i64 %%index)
   ret i64 %%hooked
@@ -541,8 +582,10 @@ not_sub:
   ret i64 3
 }
 
-`, containerKindDict, containerKindSet, containerKindInstance, m.setSubscript, m.notSubscript,
-		m.listIndex, m.tupleIndex, containerKindDict, containerKindSet, containerKindInstance,
+`, containerKindDict, containerKindSet, containerKindBytes, containerKindByteArray, containerKindInstance,
+		m.setSubscript, m.notSubscript,
+		m.listIndex, m.tupleIndex, containerKindDict, containerKindSet, containerKindBytes,
+		containerKindByteArray, containerKindInstance,
 		containerKindType, e.str("__class_getitem__"), tagStr, m.setSubscript,
 		m.rangeIndex, m.strIndex, m.notSubscript)
 }
@@ -635,10 +678,19 @@ check_range:
 check_range2:
   br i1 %%is_range, label %%make, label %%check_mapping
 check_mapping:
-  br i1 %%is_mapping, label %%make, label %%check_instance
+  br i1 %%is_mapping, label %%make, label %%check_buffer
+check_buffer:
+  %%is_bytes = icmp eq i64 %%kind, %d
+  %%is_bytearray = icmp eq i64 %%kind, %d
+  %%is_buffer = or i1 %%is_bytes, %%is_bytearray
+  br i1 %%is_buffer, label %%make, label %%check_instance
 check_instance:
   %%is_instance = icmp eq i64 %%kind, %d
-  br i1 %%is_instance, label %%instance, label %%bad
+  br i1 %%is_instance, label %%instance, label %%check_file
+check_file:
+  ; containerKindFile = 36 is its own iterator, as in CPython
+  %%is_file = icmp eq i64 %%kind, 36
+  br i1 %%is_file, label %%identity, label %%bad
 instance:
   %%iterated = call i64 @scute_instance_iter(i64 %%resolved)
   ret i64 %%iterated
@@ -674,7 +726,14 @@ check_kind:
   br i1 %%is_iter, label %%cont, label %%check_generator
 check_generator:
   %%is_gen = icmp eq i64 %%kind, %d
-  br i1 %%is_gen, label %%gen_resume, label %%bad
+  br i1 %%is_gen, label %%gen_resume, label %%check_file_iter
+check_file_iter:
+  ; containerKindFile = 36 yields lines through scute_file_iter_next
+  %%is_file_iter = icmp eq i64 %%kind, 36
+  br i1 %%is_file_iter, label %%file_resume, label %%bad
+file_resume:
+  %%file_pair = call { i64, i64 } @scute_file_iter_next(i64 %%iterator)
+  ret { i64, i64 } %%file_pair
 gen_resume:
   ; next() sends None; send() writes its operand into the same word.
   %%gen_inputp = getelementptr i64, ptr %%ptr, i64 %d
@@ -725,7 +784,28 @@ check_mapping:
   br i1 %%is_dict, label %%dict_elem_check, label %%check_set
 check_set:
   %%is_set = icmp eq i64 %%src_kind, %d
-  br i1 %%is_set, label %%set_elem_check, label %%bad
+  br i1 %%is_set, label %%set_elem_check, label %%check_buffer
+check_buffer:
+  %%is_bytes = icmp eq i64 %%src_kind, %d
+  %%is_bytearray = icmp eq i64 %%src_kind, %d
+  %%is_buffer = or i1 %%is_bytes, %%is_bytearray
+  br i1 %%is_buffer, label %%buffer_elem_check, label %%bad
+buffer_elem_check:
+  %%blenp = getelementptr i64, ptr %%srcptr, i64 1
+  %%blen = load i64, ptr %%blenp
+  %%bdone = icmp sge i64 %%index, %%blen
+  br i1 %%bdone, label %%exhausted, label %%buffer_elem
+buffer_elem:
+  %%bdata = call ptr @scute_b_data(i64 %%src_resolved)
+  %%bp = getelementptr i8, ptr %%bdata, i64 %%index
+  %%bch = load i8, ptr %%bp
+  %%braw = zext i8 %%bch to i64
+  %%btagged = call i64 @scute_tag_int(i64 %%braw)
+  %%bnext = add i64 %%index, 1
+  store i64 %%bnext, ptr %%indexp
+  %%bp0 = insertvalue { i64, i64 } undef, i64 %%btagged, 0
+  %%bp1 = insertvalue { i64, i64 } %%bp0, i64 0, 1
+  ret { i64, i64 } %%bp1
 dict_elem_check:
   %%dlenp = getelementptr i64, ptr %%srcptr, i64 1
   %%dlen = load i64, ptr %%dlenp
@@ -836,6 +916,8 @@ bad_done:
 
 `, containerKindDict, containerKindSet, containerKindDict, containerKindSet,
 		m.dictChanged, m.setChanged,
-		containerKindGenerator, containerKindDict, containerKindSet, containerKindInstance, m.notIterable,
-		containerKindGenerator, generatorInputWord, containerKindDict, containerKindSet, m.notIterator)
+		containerKindGenerator, containerKindDict, containerKindSet,
+		containerKindBytes, containerKindByteArray, containerKindInstance, m.notIterable,
+		containerKindGenerator, generatorInputWord, containerKindDict, containerKindSet,
+		containerKindBytes, containerKindByteArray, m.notIterator)
 }

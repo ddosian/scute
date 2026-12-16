@@ -68,12 +68,27 @@ type Options struct {
 	// unused when DisableOptimization is set.
 	OptimizerTrace io.Writer
 	// SearchPaths lists additional directories searched for imported local
-	// modules after the main source file's directory. The CLI does not expose
-	// a sys.path flag yet; callers that need more roots can set it directly.
+	// modules after the main source file's directory, in order. The CLI sets
+	// it from -I/--import-path and PYTHONPATH. The same cleaned, deduplicated
+	// sequence is exposed to the compiled program as sys.path; mutating
+	// sys.path at run time never changes compile-time resolution.
 	SearchPaths []string
+	// LibraryPaths lists explicit shared-library roots for native FFI binding
+	// modules, in precedence order. The CLI sets it from --library-path and
+	// SCUTE_LIBRARY_PATH. Roots are cleaned and deduplicated; non-empty roots
+	// disable the runtime platform-default search so missing-library failures
+	// can be forced deterministically. Libraries are opened only when the
+	// compiled program imports an FFI-backed module at run time.
+	LibraryPaths []string
 	// Target selects the native executable target as GOOS/GOARCH for Build and
 	// Run. Empty selects the host target.
 	Target string
+	// ProgramArgs are passed to the compiled program by Run as its command-line
+	// arguments after the executable path.
+	ProgramArgs []string
+	// WorkingDir, when non-empty, runs the compiled program with that working
+	// directory. Build ignores it.
+	WorkingDir string
 }
 
 // Result carries everything the driver produced.
@@ -167,15 +182,16 @@ func (d *Driver) Compile(ctx context.Context, opts Options) (Result, error) {
 		}
 		return res, nil
 	}
-	units, importDiags, err := d.loadModuleGraph(ctx, opts, res)
+	units, nativeBindings, nativeModules, importDiags, err := d.loadModuleGraph(ctx, opts, res)
 	res.Diagnostics = append(res.Diagnostics, importDiags...)
 	diagnostics.Sort(res.Diagnostics)
 	if err != nil || res.HasErrors() {
 		return res, err
 	}
-	if err := d.lower(ctx, opts, &res, moduleSources(units)); err != nil {
+	if err := d.lower(ctx, opts, &res, moduleSources(units), nativeBindings); err != nil {
 		return res, err
 	}
+	res.IR.NativeModules = nativeModules
 	return res, nil
 }
 
@@ -220,7 +236,10 @@ func (d *Driver) Run(ctx context.Context, opts Options, stdin io.Reader, stdout,
 	if artifact.TempDir != "" {
 		defer os.RemoveAll(artifact.TempDir)
 	}
-	cmd := exec.CommandContext(ctx, artifact.Path)
+	cmd := exec.CommandContext(ctx, artifact.Path, opts.ProgramArgs...)
+	if opts.WorkingDir != "" {
+		cmd.Dir = opts.WorkingDir
+	}
 	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
@@ -238,11 +257,12 @@ func (d *Driver) Run(ctx context.Context, opts Options, stdin io.Reader, stdout,
 }
 
 // lower lowers the frontend result to IR, optimises it and verifies the result.
-func (d *Driver) lower(ctx context.Context, opts Options, res *Result, modules []moduleSource) error {
+func (d *Driver) lower(ctx context.Context, opts Options, res *Result, modules []moduleSource, nativeBindings []string) error {
 	program, err := lowerProgramModules(modules)
 	if err != nil {
 		return err
 	}
+	program.NativeBindings = nativeBindings
 	return d.finishLowering(ctx, opts, res, program)
 }
 
@@ -259,6 +279,11 @@ func (d *Driver) finishLowering(ctx context.Context, opts Options, res *Result, 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// Record the effective search path (entry directory first, then
+	// Options.SearchPaths, cleaned and deduplicated) so the backend can expose
+	// the exact module-resolution order as runtime sys.path.
+	program.SearchPaths = moduleSearchPath(opts)
+	program.LibraryPaths = librarySearchPaths(opts)
 	if err := ir.Verify(program); err != nil {
 		return fmt.Errorf("internal compiler error: generated IR failed verification: %w", err)
 	}

@@ -132,7 +132,11 @@ object:
   %optr = inttoptr i64 %oaddr to ptr
   %kind = load i64, ptr %optr
   %is_range = icmp eq i64 %kind, 9
-  br i1 %is_range, label %allowed, label %bad
+  %is_bytes = icmp eq i64 %kind, @@KIND_BYTES@@
+  %is_bytearray = icmp eq i64 %kind, @@KIND_BYTEARRAY@@
+  %is_buffer = or i1 %is_bytes, %is_bytearray
+  %ok = or i1 %is_range, %is_buffer
+  br i1 %ok, label %allowed, label %bad
 allowed:
   %list = call i64 @scute_list_from_iterable(i64 %value)
   %lpaddr = and i64 %list, -8
@@ -169,6 +173,8 @@ bad:
 `
 	text = strings.ReplaceAll(text, "@@ENUMERATE_START@@", m.enumerateStart)
 	text = strings.ReplaceAll(text, "@@REVERSED_TYPE@@", m.reversedType)
+	text = strings.ReplaceAll(text, "@@KIND_BYTES@@", fmt.Sprintf("%d", containerKindBytes))
+	text = strings.ReplaceAll(text, "@@KIND_BYTEARRAY@@", fmt.Sprintf("%d", containerKindByteArray))
 	e.out.WriteString(text)
 	for _, count := range e.zipList {
 		e.emitZipHelper(count)

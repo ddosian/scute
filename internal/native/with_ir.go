@@ -91,9 +91,24 @@ func (e *emitter) withExit(instr *ir.Instruction) error {
 func (e *emitter) emitWithSupport(m containerMessages) {
 	fmt.Fprintf(&e.out, `; scute_with_enter resolves __exit__ and __enter__ and calls the enter hook.
 ; A missing hook becomes the TypeError CPython reports for a value that does
-; not implement the context-manager protocol.
+; not implement the context-manager protocol. File objects implement the
+; protocol directly: __enter__ returns self and __exit__ closes the file.
 define internal { i64, i64 } @scute_with_enter(i64 %%manager) {
 entry:
+  %%tagm = and i64 %%manager, 7
+  %%isobjm = icmp eq i64 %%tagm, 0
+  br i1 %%isobjm, label %%with_check_file, label %%with_not_file
+with_check_file:
+  %%maddr = and i64 %%manager, -8
+  %%mptr = inttoptr i64 %%maddr to ptr
+  %%mkind = load i64, ptr %%mptr
+  %%isfilem = icmp eq i64 %%mkind, %d
+  br i1 %%isfilem, label %%with_file_enter, label %%with_not_file
+with_file_enter:
+  %%wf0 = insertvalue { i64, i64 } undef, i64 %%manager, 0
+  %%wf1 = insertvalue { i64, i64 } %%wf0, i64 %%manager, 1
+  ret { i64, i64 } %%wf1
+with_not_file:
   %%exitkeyp = ptrtoint ptr %s to i64
   %%exitkey = or i64 %%exitkeyp, %d
   %%exit = call i64 @scute_attr_get(i64 %%manager, i64 %%exitkey)
@@ -126,9 +141,23 @@ no_enter:
 
 ; scute_with_exit calls __exit__(None, None, None) on the normal path and
 ; __exit__(type(exc), exc, None) on the exceptional path. The traceback is
-; None until P7.16. The result is a tagged bool.
+; None until P7.16. File objects close and return False. The result is a
+; tagged bool.
 define internal i64 @scute_with_exit(i64 %%manager, i64 %%exit, i64 %%exc) {
 entry:
+  %%wtag = and i64 %%manager, 7
+  %%wisobj = icmp eq i64 %%wtag, 0
+  br i1 %%wisobj, label %%with_exit_check_file, label %%with_exit_regular
+with_exit_check_file:
+  %%waddr = and i64 %%manager, -8
+  %%wptr = inttoptr i64 %%waddr to ptr
+  %%wkind = load i64, ptr %%wptr
+  %%wisfile = icmp eq i64 %%wkind, %d
+  br i1 %%wisfile, label %%with_exit_file, label %%with_exit_regular
+with_exit_file:
+  %%wclose = call i64 @scute_m_file_close(i64 %%manager, i64 3, i64 3, i64 0)
+  ret i64 %d
+with_exit_regular:
   %%argv = alloca i64, i64 3
   %%isnone = icmp eq i64 %%exc, %d
   br i1 %%isnone, label %%normal, label %%exceptional
@@ -156,12 +185,14 @@ invoke:
 }
 
 `,
+		containerKindFile,
 		e.str("__exit__"), tagStr,
 		e.str("__enter__"), tagStr,
 		m.withExitProtocol,
 		tagNone, tagNone,
 		m.withEnterProtocol,
 		tagNone, tagNone,
+		containerKindFile, tagBool,
 		tagNone,
 		tagNone, tagNone, tagNone,
 		tagNone,

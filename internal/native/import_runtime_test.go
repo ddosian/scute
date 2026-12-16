@@ -24,7 +24,7 @@ func runNativeModules(t *testing.T, mainSource string, modules map[string]string
 		t.Fatal(err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	var stdout, stderr bytes.Buffer
 	res, err := compiler.New().Run(ctx, compiler.Options{

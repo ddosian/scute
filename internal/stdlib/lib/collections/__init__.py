@@ -1,6 +1,6 @@
 # collections -- pinned pure-Python subset for Scute (P7.31).
 #
-# Supported: Counter, defaultdict, deque.
+# Supported: Counter, defaultdict, deque, OrderedDict.
 #
 # The classes are written in pure Python and compiled into every artifact that
 # imports this module. They are not CPython's C types and the following
@@ -22,13 +22,29 @@
 #   returns a list, not a deque), integer index assignment and deletion,
 #   iteration and the methods below work. Slice deletion is an explicit
 #   runtime error. maxlen is a plain writable attribute here; CPython makes it
-#   read-only. `repr` is not available because user-class repr is not
-#   implemented yet.
-# * User-class repr/str is not implemented, so printing these objects raises
-#   the explicit "repr of an instance" error. Print their items instead.
+#   read-only.
+# * OrderedDict is a standalone class (not a dict subclass) storing values in
+#   an insertion-ordered key list and a dict. keys/values/items return lists
+#   rather than view objects, repr is CPython 3.12-shaped (OrderedDict() or
+#   OrderedDict({...})), equality with another OrderedDict is order-sensitive
+#   and equality with dict-like values is order-insensitive. __reversed__ is
+#   available as a method; the runtime's reversed() builtin only accepts
+#   sequences, so list(od.__reversed__()) is the supported form. Constructors
+#   accept another OrderedDict, dict, Counter, defaultdict, an iterable of
+#   key/value pairs or keyword arguments.
+# * Counter/defaultdict/deque do not define __repr__ (and user-class repr is
+#   historically limited), so printing those objects still uses the runtime's
+#   instance repr rules; print their items instead. OrderedDict defines
+#   __repr__ explicitly.
 #
 # Everything else in CPython's collections module is absent and fails
 # explicitly.
+#
+# The package layout mirrors CPython: this __init__.py holds the container
+# classes and abc.py holds the collections.abc abstract base classes. The
+# relative import below also exercises embedded-package sibling resolution.
+
+from .abc import Hashable as _Hashable
 
 
 class Counter:
@@ -538,3 +554,179 @@ class deque:
         if isinstance(other, deque):
             return self._items == other._items
         return False
+
+
+class OrderedDict:
+    __hash__ = None
+
+    def __init__(self, *args, **kwds):
+        if len(args) > 1:
+            raise TypeError("expected at most 1 arguments, got " + str(len(args)))
+        self._keys = []
+        self._data = {}
+        if len(args) == 1:
+            self.update(args[0])
+        if len(kwds) > 0:
+            self.update(kwds)
+
+    def _update_from(self, other):
+        if isinstance(other, OrderedDict):
+            for key in other._keys:
+                self[key] = other._data[key]
+        elif isinstance(other, Counter):
+            for key, value in other._counts.items():
+                self[key] = value
+        elif isinstance(other, defaultdict):
+            for key, value in other._data.items():
+                self[key] = value
+        elif isinstance(other, dict):
+            for key in other:
+                self[key] = other[key]
+        else:
+            for item in other:
+                key, value = item
+                self[key] = value
+
+    def update(self, *args, **kwds):
+        if len(args) > 1:
+            raise TypeError("update expected at most 1 argument, got " + str(len(args)))
+        if len(args) == 1:
+            self._update_from(args[0])
+        if len(kwds) > 0:
+            self._update_from(kwds)
+
+    def __getitem__(self, key):
+        return self._data[key]
+
+    def __setitem__(self, key, value):
+        if key not in self._data:
+            self._keys.append(key)
+        self._data[key] = value
+
+    def __delitem__(self, key):
+        if key not in self._data:
+            raise KeyError(key)
+        del self._data[key]
+        self._keys.remove(key)
+
+    def __contains__(self, key):
+        return key in self._data
+
+    def __len__(self):
+        return len(self._keys)
+
+    def __iter__(self):
+        for key in self._keys:
+            yield key
+
+    def __reversed__(self):
+        index = len(self._keys) - 1
+        while index >= 0:
+            yield self._keys[index]
+            index -= 1
+
+    def __eq__(self, other):
+        if isinstance(other, OrderedDict):
+            if len(self._keys) != len(other._keys):
+                return False
+            index = 0
+            while index < len(self._keys):
+                key = self._keys[index]
+                if key != other._keys[index]:
+                    return False
+                if self._data[key] != other._data[key]:
+                    return False
+                index += 1
+            return True
+        if isinstance(other, Counter):
+            if len(self._data) != len(other._counts):
+                return False
+            for key in self._keys:
+                if key not in other._counts or self._data[key] != other._counts[key]:
+                    return False
+            return True
+        if isinstance(other, defaultdict):
+            if len(self._data) != len(other._data):
+                return False
+            for key in self._keys:
+                if key not in other._data or self._data[key] != other._data[key]:
+                    return False
+            return True
+        if isinstance(other, dict):
+            if len(self._data) != len(other):
+                return False
+            for key in self._keys:
+                if key not in other or self._data[key] != other[key]:
+                    return False
+            return True
+        return False
+
+    def get(self, key, default=None):
+        return self._data.get(key, default)
+
+    def setdefault(self, key, default=None):
+        if key in self._data:
+            return self._data[key]
+        self[key] = default
+        return default
+
+    def pop(self, key, *default):
+        if len(default) > 1:
+            raise TypeError("pop expected at most 2 arguments, got " + str(1 + len(default)))
+        if key in self._data:
+            value = self._data[key]
+            del self[key]
+            return value
+        if len(default) == 1:
+            return default[0]
+        raise KeyError(key)
+
+    def popitem(self, last=True):
+        if len(self._keys) == 0:
+            raise KeyError("dictionary is empty")
+        if last:
+            key = self._keys.pop()
+        else:
+            key = self._keys.pop(0)
+        value = self._data[key]
+        del self._data[key]
+        return (key, value)
+
+    def move_to_end(self, key, last=True):
+        if key not in self._data:
+            raise KeyError(key)
+        self._keys.remove(key)
+        if last:
+            self._keys.append(key)
+        else:
+            self._keys.insert(0, key)
+
+    def keys(self):
+        return list(self._keys)
+
+    def values(self):
+        result = []
+        for key in self._keys:
+            result.append(self._data[key])
+        return result
+
+    def items(self):
+        result = []
+        for key in self._keys:
+            result.append((key, self._data[key]))
+        return result
+
+    def clear(self):
+        self._keys.clear()
+        self._data.clear()
+
+    def copy(self):
+        return OrderedDict(self)
+
+    def __repr__(self):
+        if len(self._keys) == 0:
+            return "OrderedDict()"
+        pieces = []
+        for key in self._keys:
+            pieces.append(repr(key) + ": " + repr(self._data[key]))
+        return "OrderedDict({" + ", ".join(pieces) + "})"

@@ -33,9 +33,13 @@ object:
   %%is_range = icmp eq i64 %%kind, 9
   %%is_dict = icmp eq i64 %%kind, %d
   %%is_set = icmp eq i64 %%kind, %d
+  %%is_bytes = icmp eq i64 %%kind, %d
+  %%is_bytearray = icmp eq i64 %%kind, %d
   %%ok0 = or i1 %%is_iter, %%is_range
   %%ok1 = or i1 %%is_dict, %%is_set
-  %%ok = or i1 %%ok0, %%ok1
+  %%ok2 = or i1 %%is_bytes, %%is_bytearray
+  %%ok01 = or i1 %%ok0, %%ok1
+  %%ok = or i1 %%ok01, %%ok2
   br i1 %%ok, label %%build, label %%bad_source
 bad_source:
   call void @scute_rt_error(ptr %s)
@@ -166,5 +170,6 @@ ext_done:
   ret void
 }
 
-`, containerKindDict, containerKindSet, m.sliceSource, m.sliceLength)
+`, containerKindDict, containerKindSet, containerKindBytes, containerKindByteArray,
+		m.sliceSource, m.sliceLength)
 }

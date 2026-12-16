@@ -86,6 +86,9 @@ var builtinExceptions = [...]builtinException{
 	{"ArithmeticError", "Exception"},
 	{"LookupError", "Exception"},
 	{"ValueError", "Exception"},
+	{"UnicodeError", "ValueError"},
+	{"UnicodeEncodeError", "UnicodeError"},
+	{"UnicodeDecodeError", "UnicodeError"},
 	{"TypeError", "Exception"},
 	{"KeyError", "LookupError"},
 	{"IndexError", "LookupError"},
@@ -104,6 +107,13 @@ var builtinExceptions = [...]builtinException{
 	{"StopAsyncIteration", "Exception"},
 	{"ImportError", "Exception"},
 	{"ModuleNotFoundError", "ImportError"},
+	{"OSError", "Exception"},
+	{"FileNotFoundError", "OSError"},
+	{"PermissionError", "OSError"},
+	{"FileExistsError", "OSError"},
+	{"IsADirectoryError", "OSError"},
+	{"NotADirectoryError", "OSError"},
+	{"EOFError", "Exception"},
 	{"SystemExit", "BaseException"},
 }
 

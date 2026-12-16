@@ -72,13 +72,25 @@ object:
   %%ptr = inttoptr i64 %%addr to ptr
   %%kind = load i64, ptr %%ptr
   %%is_dict = icmp eq i64 %%kind, %d
-  br i1 %%is_dict, label %%dict, label %%object_bad
+  br i1 %%is_dict, label %%dict, label %%check_bytearray
+check_bytearray:
+  %%is_bytearray = icmp eq i64 %%kind, %d
+  br i1 %%is_bytearray, label %%bytearray_set, label %%object_bad
+bytearray_set:
+  call void @scute_bytearray_setitem(i64 %%resolved, i64 %%index, i64 %%value)
+  ret void
 dict:
   %%ignored = call i64 @scute_dict_put(i64 %%resolved, i64 %%index, i64 %%value)
   ret void
 object_bad:
   %%is_set = icmp eq i64 %%kind, %d
-  br i1 %%is_set, label %%object_fail, label %%check_instance
+  br i1 %%is_set, label %%object_fail, label %%check_bytes
+check_bytes:
+  %%is_bytes = icmp eq i64 %%kind, %d
+  br i1 %%is_bytes, label %%bytes_assign_bad, label %%check_instance
+bytes_assign_bad:
+  call void @scute_raise(ptr %s)
+  ret void
 check_instance:
   %%is_instance = icmp eq i64 %%kind, %d
   br i1 %%is_instance, label %%instance_set, label %%object_fail
@@ -115,13 +127,25 @@ object:
   %%ptr = inttoptr i64 %%addr to ptr
   %%kind = load i64, ptr %%ptr
   %%is_dict = icmp eq i64 %%kind, %d
-  br i1 %%is_dict, label %%dict, label %%object_bad
+  br i1 %%is_dict, label %%dict, label %%check_bytearray
+check_bytearray:
+  %%is_bytearray = icmp eq i64 %%kind, %d
+  br i1 %%is_bytearray, label %%bytearray_delete, label %%object_bad
+bytearray_delete:
+  call void @scute_bytearray_delitem(i64 %%resolved, i64 %%index)
+  ret void
 dict:
   call void @scute_dict_delete(i64 %%resolved, i64 %%index)
   ret void
 object_bad:
   %%is_set = icmp eq i64 %%kind, %d
-  br i1 %%is_set, label %%object_fail, label %%check_instance
+  br i1 %%is_set, label %%object_fail, label %%check_bytes
+check_bytes:
+  %%is_bytes = icmp eq i64 %%kind, %d
+  br i1 %%is_bytes, label %%bytes_delete_bad, label %%check_instance
+bytes_delete_bad:
+  call void @scute_raise(ptr %s)
+  ret void
 check_instance:
   %%is_instance = icmp eq i64 %%kind, %d
   br i1 %%is_instance, label %%instance_delete, label %%object_fail
@@ -160,9 +184,13 @@ scalar:
   ret void
 }
 
-`, m.listDelete, containerKindDict, containerKindSet, containerKindInstance, m.setAssign, m.assignGeneric,
+`, m.listDelete, containerKindDict, containerKindByteArray, containerKindSet, containerKindBytes,
+		e.str("TypeError: 'bytes' object does not support item assignment"),
+		containerKindInstance, m.setAssign, m.assignGeneric,
 		m.strAssign, m.assignGeneric, m.tupleAssign,
-		containerKindDict, containerKindSet, containerKindInstance, m.setDelete, m.deleteGeneric,
+		containerKindDict, containerKindByteArray, containerKindSet, containerKindBytes,
+		e.str("TypeError: 'bytes' object doesn't support item deletion"),
+		containerKindInstance, m.setDelete, m.deleteGeneric,
 		containerKindSlice, m.sliceDelete,
 		m.strDelete, m.deleteGeneric, m.tupleDelete)
 }

@@ -47,6 +47,8 @@ var builtinTypeSpecs = []builtinTypeSpec{
 	{global: "@.scute_type_float", accessor: "scute_type_float_value", name: "float"},
 	{global: "@.scute_type_bool", accessor: "scute_type_bool_value", name: "bool"},
 	{global: "@.scute_type_str", accessor: "scute_type_str_value", name: "str"},
+	{global: "@.scute_type_bytes", accessor: "scute_type_bytes_value", name: "bytes"},
+	{global: "@.scute_type_bytearray", accessor: "scute_type_bytearray_value", name: "bytearray"},
 	{global: "@.scute_type_list", accessor: "scute_type_list_value", name: "list"},
 	{global: "@.scute_type_tuple", accessor: "scute_type_tuple_value", name: "tuple"},
 	{global: "@.scute_type_dict", accessor: "scute_type_dict_value", name: "dict"},
@@ -57,6 +59,7 @@ var builtinTypeSpecs = []builtinTypeSpec{
 	{global: "@.scute_type_member_descriptor", accessor: "scute_type_member_descriptor_value", name: "member_descriptor"},
 	{global: "@.scute_type_object", accessor: "scute_type_type_value", name: "type"},
 	{global: "@.scute_type_none", accessor: "scute_type_none_value", name: "NoneType"},
+	{global: "@.scute_type_native_pointer", accessor: "scute_type_native_pointer_value", name: "native_pointer"},
 }
 
 // builtinTypeAccessor maps a language builtin that denotes a type to the
@@ -67,7 +70,7 @@ var builtinTypeSpecs = []builtinTypeSpec{
 // constructor.
 func builtinTypeAccessor(name string) (string, bool) {
 	switch name {
-	case "int", "float", "bool", "str", "list", "tuple", "dict", "set", "range", "type", "property":
+	case "int", "float", "bool", "str", "bytes", "bytearray", "list", "tuple", "dict", "set", "range", "type", "property":
 	default:
 		return "", false
 	}
@@ -234,7 +237,19 @@ object:
     i64 @@KIND_BIGINT@@, label %int
     i64 @@KIND_PROPERTY@@, label %property
     i64 @@KIND_SLOTDESC@@, label %member_descriptor
+    i64 @@KIND_BYTES@@, label %bytes
+    i64 @@KIND_BYTEARRAY@@, label %bytearray
+    i64 @@KIND_NATIVEPTR@@, label %native_pointer
   ]
+bytes:
+  %bytesv = call i64 @scute_type_bytes_value()
+  ret i64 %bytesv
+bytearray:
+  %bytearrayv = call i64 @scute_type_bytearray_value()
+  ret i64 %bytearrayv
+native_pointer:
+  %nativepointerv = call i64 @scute_type_native_pointer_value()
+  ret i64 %nativepointerv
 range:
   %rangev = call i64 @scute_type_range_value()
   ret i64 %rangev
@@ -372,7 +387,15 @@ check_bool:
 check_str:
   %strv = load i64, ptr @.scute_type_str
   %isstr = icmp eq i64 %type, %strv
-  br i1 %isstr, label %yes, label %check_list
+  br i1 %isstr, label %yes, label %check_bytes
+check_bytes:
+  %bytesv = load i64, ptr @.scute_type_bytes
+  %isbytes = icmp eq i64 %type, %bytesv
+  br i1 %isbytes, label %yes, label %check_bytearray
+check_bytearray:
+  %bytearrayv = load i64, ptr @.scute_type_bytearray
+  %isbytearray = icmp eq i64 %type, %bytearrayv
+  br i1 %isbytearray, label %yes, label %check_list
 check_list:
   %listv = load i64, ptr @.scute_type_list
   %islist = icmp eq i64 %type, %listv
@@ -610,6 +633,9 @@ no:
 		"@@KIND_BIGINT@@", fmt.Sprintf("%d", containerKindBigInt),
 		"@@KIND_PROPERTY@@", fmt.Sprintf("%d", containerKindProperty),
 		"@@KIND_SLOTDESC@@", fmt.Sprintf("%d", containerKindSlotDescriptor),
+		"@@KIND_BYTES@@", fmt.Sprintf("%d", containerKindBytes),
+		"@@KIND_BYTEARRAY@@", fmt.Sprintf("%d", containerKindByteArray),
+		"@@KIND_NATIVEPTR@@", fmt.Sprintf("%d", containerKindNativePtr),
 		"@@CLASSOPEN@@", e.str("<class '"),
 		"@@CLASSCLOSE@@", e.str("'>"),
 		"@@MODNAME@@", e.str("__module__"),

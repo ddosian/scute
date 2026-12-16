@@ -10,8 +10,10 @@ Decisions are recorded in [`docs/decisions/`](decisions/); research inputs in
 
 Scute compiles Python 3.12 source to a **native executable**. The compiler is
 written in Go; the produced program is native machine code with a hand-written
-assembly runtime. The frontend and `scute check` stay pure Go. Commands that
-produce or run a program require `clang`, which is an accepted dependency
+assembly runtime plus target-independent LLVM IR helpers and optional
+target-aware host bridges (filesystem/OS, FFI loader, libm) emitted only for
+programs that use them. The frontend and `scute check` stay pure Go. Commands
+that produce or run a program require `clang`, which is an accepted dependency
 (ADR-0007).
 
 The architecture must support, not postpone:
@@ -88,33 +90,43 @@ is no VM fallback.
                  +------------------+
 ```
 
-`internal/compiler` sequences these stages. Nothing else knows the full
-pipeline. `scute build` and `scute compile` run the frontend, lower and verify
-IR, emit textual LLVM IR and invoke `clang` to produce a native executable.
-`scute run` performs the same build in a temporary location and executes the
-result. `scute check` stops after semantic analysis and never
-invokes the toolchain. The CLI contract is:
+`internal/compiler` sequences these stages and builds the import graph between
+the frontend and lowering. Nothing else knows the full pipeline. `scute build`
+and `scute compile` run the frontend, resolve/compile the import graph, lower
+and verify IR, emit textual LLVM IR and invoke `clang` to produce a native
+executable. `scute run` performs the same build in a temporary location and
+executes the result with forwarded program arguments. `scute check` stops after
+semantic analysis and never resolves imports or invokes the toolchain. The CLI
+contract is:
 
 | Command | Pipeline depth | Output |
 |---------|----------------|--------|
-| `scute check FILE` | source → semantic analysis | diagnostics only; no toolchain needed |
-| `scute build FILE` | full pipeline + LLVM IR + link | native executable |
-| `scute compile FILE -o OUT` | full pipeline + LLVM IR + link | native executable at `OUT` |
-| `scute run FILE` | build + execute | program stdout/stderr, exit status |
+| `scute check FILE` | source → semantic analysis only | diagnostics only; no toolchain, import resolution or library opening |
+| `scute build FILE` | full pipeline (import graph + LLVM IR) + link | native executable |
+| `scute compile FILE -o OUT` | full pipeline (import graph + LLVM IR) + link | native executable at `OUT` |
+| `scute run FILE [ARG...]` | build + execute with forwarded arguments | program stdout/stderr, exit status |
+
+`Options` carries the source/filename plus `SearchPaths` (`-I`/`--import-path`,
+`PYTHONPATH`), `LibraryPaths` (`--library-path`, `SCUTE_LIBRARY_PATH`), `Target`,
+`ProgramArgs` and `WorkingDir`; `Result.IR` records the effective `SearchPaths`,
+`LibraryPaths`, `NativeBindings` (FFI-backed modules) and `NativeModules`
+(native modules such as `math` used for libm gating), while module metadata
+carries package paths (all namespace portions), `__all__` and exports.
 
 The native backend emits textual LLVM IR and links a per-target assembly runtime.
-It implements the Phase 7 native subset and the Phase 8 optimiser/inline-cache
-pipeline: module code, containers and slicing, comprehensions and lazy generator
-expressions, f-strings, string operations, core builtins and container methods,
-functions and closures, decorators, classes/instances/metaclasses, descriptors,
-C3 MRO/`super()`, introspection, operator overloading, exceptions with chaining/
-groups/tracebacks, `with`, `match`, generators and async iteration, local
-modules/packages, big integers/exact numerics and the pinned native and
-pure-Python standard-library subsets. macOS/arm64, macOS/amd64 (Rosetta),
-Linux/arm64/amd64 and Windows/amd64/arm64 (PE, in CI) are executed targets.
-`docs/NATIVE.md` documents the contract; `docs/PHASE7_REPORT.md` and
-`docs/PERFORMANCE.md` record the measured surface and performance. Unsupported
-constructs fail explicitly.
+It implements the Phase 7 native subset, Phases 8–10 optimisation/portability,
+and the completed Phase 11 import/ecosystem work: imports with `sys.path`/
+`sys.modules`/`__import__`/`importlib`, multi-portion namespace packages,
+embedded/installed pure packages, file I/O and bytes/bytearray, `sys` streams
+and argv, `os`/`os.path`/environment/stat, `time.sleep`/ns clocks, the expanded
+`math` surface with host-libm gating, pure-Python batches 4–6, and the
+compiler-declared `_sdl2` SDL2 FFI binding with a Scute-native `pygame` package
+(ADR-0015). macOS/arm64, macOS/amd64 (Rosetta), Linux/arm64/amd64 and
+Windows/amd64/arm64 (PE, in CI) are executed targets.
+`docs/NATIVE.md` documents the ABI, bridges and FFI seam; `docs/PHASE7_REPORT.md`
+and `docs/PERFORMANCE.md` record historical measured surfaces/performance.
+Unsupported constructs fail explicitly, including cross-target link cases for
+bridges that need unavailable host libc/libm/loader metadata.
 
 `scute check` runs the implemented frontend (source, lexer, parser, semantic
 analysis) and succeeds on valid programs. A missing toolchain is only an error
@@ -127,8 +139,8 @@ for commands that must produce or run a native executable.
 
 Each stage is a normal Go package with a concrete API and no generic "stage"
 interface. The driver calls stages explicitly so the data flow is reviewable in
-one file. There is no generic "backend" interface in the bootstrap; the driver
-calls `native.Compile` explicitly.
+one file. There is no generic "backend" interface yet; the driver calls
+`native.Compile` explicitly.
 
 | Stage | Input | Output | Invariants it guarantees | Must not do |
 |-------|-------|--------|--------------------------|-------------|
@@ -136,12 +148,12 @@ calls `native.Compile` explicitly.
 | lexer | `*source.File` | token slice | every byte consumed, ranges ordered and non-overlapping, INDENT/DEDENT balanced | build AST or resolve names |
 | parser | tokens | `ast.Module` | valid node shapes, spans on every node, recovery diagnostics | invent tokens or resolve names |
 | semantic | AST | annotated AST + symbol tables | every name bound or diagnosed, scopes and cells known, MRO legal | rewrite control flow or infer types |
-| lowering | annotated AST | `ir.Program` | explicit evaluation order, explicit exceptions, no host shortcuts | optimise |
+| lowering | annotated AST + resolved module graph | `ir.Program` | explicit evaluation order, explicit exceptions, compile-time import graph with package/all metadata, `SearchPaths`/`LibraryPaths`/`NativeBindings`/`NativeModules`, no host shortcuts | optimise |
 | verifier | IR | IR or error | CFG and type invariants hold | repair IR |
 | optimizer | verified IR | verified IR | observable behaviour unchanged | change diagnostics or evaluation order |
-| native codegen | verified IR | textual LLVM IR and a native executable | deterministic IR, successful link, explicit unsupported-feature errors | parse Python or decode bytecode |
-| toolchain | generated LLVM IR + assembly runtime | native executable | `clang` exits successfully; failures carry captured output | parse Python or silently fall back to a VM |
-| runtime | native executable | program behaviour | kernel-syscall runtime for the supported native subset | parse source or load bytecode |
+| native codegen | verified IR | textual LLVM IR and a native executable | target-aware deterministic IR, optional platform/FFI/libm bridges, successful link, explicit unsupported-feature and cross-link errors | parse Python or decode bytecode |
+| toolchain | generated LLVM IR + assembly runtime + optional support assets | native executable | `clang` exits successfully; failures carry captured output; conditional libc/libm/loader flags by target and bridge needs | parse Python or silently fall back to a VM |
+| runtime | native executable | program behaviour | raw-syscall/kernel32 assembly runtime plus emitted LLVM IR helpers and target-aware host bridges for the supported native subset | parse source or load bytecode |
 
 Detailed per-stage contracts, including pre/post conditions and the diagnostics
 each stage may emit, are in [COMPILER_PIPELINE.md](COMPILER_PIPELINE.md). The IR
@@ -274,25 +286,45 @@ temporary files. The generated LLVM IR is deterministic for identical input and
 options.
 
 - The target matrix is macOS/arm64, macOS/amd64, Linux/arm64, Linux/amd64,
-  Windows/amd64 and Windows/arm64. The runtime is selected by the requested
-  target (`--target OS/ARCH`, defaulting to host `GOOS`/`GOARCH`). Cross-target
-  builds use clang's `-target` triple and LLVM lld with embedded minimal
-  Windows import libraries and a macOS `libSystem` stub (ADR-0014), so any
-  supported target can be compiled from any supported host without a target
-  SDK. Execution validation remains per host/runner.
-- Generated code operates on 64-bit tagged `i64` values. The tag layout is owned
-  by the runtime and documented in [NATIVE.md](NATIVE.md).
+  Windows/amd64 and Windows/arm64. The runtime and emitter bridges are selected
+  by the requested target (`--target OS/ARCH`, defaulting to host
+  `GOOS`/`GOARCH`). Cross-target builds use clang's `-target` triple and LLVM
+  lld with embedded minimal Windows import libraries and a macOS `libSystem`
+  stub (ADR-0014), so supported simple programs can be compiled from any
+  supported host without a target SDK. Optional bridges impose explicit
+  cross-link restrictions: non-host POSIX platform-bridge programs, Linux FFI
+  cross-builds and math/libm programs for Windows/non-host targets fail before
+  `clang` runs (§9). Execution validation remains per host/runner.
+- Generated code operates on 64-bit tagged `i64` values. Primitive tags and
+  boxed kinds (0–38, including bytes/bytearray/file/stat/`native_pointer`) are
+  owned by the runtime/emitter contract and documented in [NATIVE.md](NATIVE.md).
 - The runtime is hand-written assembly per target under
-  `internal/native/runtime/` (`darwin_arm64.s` today). It uses raw syscalls and
-  does not call libc. On macOS, `libSystem` is linked only for the dynamic
-  loader.
+  `internal/native/runtime/` (six files). It uses raw syscalls/kernel32 calls
+  and does not call libc for simple programs. Target-aware LLVM IR helpers
+  provide the Python value model; optional bridges emitted only when used call
+  host POSIX/libSystem/libc (file/OS), kernel32 (Windows file/OS/loader),
+  `dlopen`/`dlsym` (POSIX FFI loader) and libm (extended math). On macOS,
+  `libSystem` is linked for dyld and serves the POSIX bridge when needed;
+  Linux host builds add `-lc`/`-ldl`/`-lm` conditionally. Unused bridges are
+  compiled as stubs with no external symbols.
+- FFI follows ADR-0015: trusted compiler-owned binding declarations
+  (`internal/native/ffi_bindings.go`, currently `_sdl2` over SDL2) define
+  library candidates, struct layouts and typed C signatures. The emitter
+  validates declarations, emits loader/wrapper/binder helpers and marshals
+  values through boxed kind-38 pointer handles; Python code cannot choose
+  libraries, symbols or signatures. The binding surface is intentionally narrow
+  (no variadics, callbacks/function pointers, unions, bitfields, complex/
+  long-double/SIMD or nested by-value structs).
 - LLVM IR is emitted as text so it can be inspected, diffed and golden-tested
   without LLVM bindings or cgo.
 - Verifier failures and invalid generated LLVM IR are compiler bugs, not user
   errors. `clang` failures are operational errors carrying captured output.
-- The implemented subset is the Phase 7 native surface documented in
-  `docs/LANGUAGE_SUPPORT.md`; Phase 8 adds deterministic IR optimisation and
-  inline caches. Features outside the documented subset fail explicitly.
+  Bridge/link-planning failures (for example math on Windows) are explicit
+  unsupported errors before invoking `clang`.
+- The implemented subset is the current native surface documented in
+  `docs/LANGUAGE_SUPPORT.md` (Phase 7 language, Phase 8 optimisation, Phase 11
+  imports/stdlib/file/OS/bytes/FFI/pygame). Features outside the documented
+  subset fail explicitly.
 
 The backend is a concrete package (`internal/native`) so future backends
 (WebAssembly, another native target) can consume the same verified IR without
@@ -311,38 +343,59 @@ A native executable contains a hand-written assembly runtime for its target that
 provides the bootstrap value model.
 
 - Values are 64-bit tagged words distinguishing integer, boolean, `None`,
-  string, float, list and tuple. Iterators and ranges are boxed objects with a
-  kind word. There is no `ScuteValue*`, C struct or C ABI.
-- The runtime owns value storage, tags, globals, calls, printing and error
-  reporting. Its contract is documented in [NATIVE.md](NATIVE.md).
+  string, float, list and tuple; boxed objects carry kinds 8–38 including
+  iterators/ranges/slices, containers, functions/types/instances, methods,
+  exceptions, generators/coroutines/async generators, big integers, modules,
+  descriptors, bytes (34), bytearray (35), file/stream (36), `os.stat_result`
+  (37) and FFI `native_pointer` handles (38). There is no `ScuteValue*`, C
+  struct or public C ABI for host callers.
+- The runtime owns value storage, tags, globals, calls, printing, clocks,
+  argv capture and error reporting. Its contract is documented in
+  [NATIVE.md](NATIVE.md).
 - The runtime defines the entry point (`_start` on macOS/Linux, `scute_start` on
-  Windows), runs the generated module, and exits through the platform exit path.
-  `print` accepts positional arguments and uses the platform's write syscall on
-  stdout; error messages use the stderr equivalent.
+  Windows), captures `argc`/`argv` (Windows parses `GetCommandLineA` in emitted
+  IR), runs the generated module, and exits through the platform exit path.
+  `print` supports `sep`/`end`/`file`/`flush` with stdout raw writes or
+  file/user-object writes; error messages use stderr.
 - Python errors use the cooperative channel (ADR-0012): converted helpers
   publish a pending exception, generated code branches to the matching handler
   or the function unwind edge, and built-in exception classes are type objects
   in the C3 MRO model. Explicit `raise`, chaining, groups and uncaught reporting
   work; uncaught reports carry file/line/function frames, cause chains and
   notes. `__traceback__`/frame objects and source-line echo are not emitted;
-  `scute_rt_error` remains for internal diagnostics.
-- macOS/arm64 is the primary validated target; macOS/amd64 (Rosetta) and Linux
-  arm64/amd64 are executed targets. Windows PE linking/execution is exercised by
-  the Windows CI test job; release artifacts still require separate
-  verification. All six runtime targets are available for cross-compilation.
-- The backend runs the documented Phase 7 subset in `LANGUAGE_SUPPORT.md`:
-  containers, functions, closures, decorators, classes/inheritance/metaclasses,
-  descriptors, operator overloading, introspection, exceptions/groups,
-  `with`, `match`, generators and async iteration, imports/packages, big
-  integers and the pinned native/pure-Python stdlib modules. Features outside
-  that matrix fail explicitly.
+  `scute_rt_error` remains for internal diagnostics and a few legacy arity
+  paths.
+- The runtime plus emitted IR helpers implement the documented Phase 11 subset
+  in `LANGUAGE_SUPPORT.md`: containers, functions/closures/decorators,
+  classes/inheritance/metaclasses/descriptors/operators/introspection,
+  exceptions/groups, `with`, `match`, generators and async iteration, big
+  integers/exact numerics, bytes/bytearray, file I/O and streams, `os`/
+  `os.stat_result`/`os.environ`/`os.path`, `time` sleep/ns clocks, expanded
+  `math` (libm-gated), import system with `sys.path`/`sys.modules`/`__import__`/
+  `importlib`, multi-portion namespace packages, embedded/installed pure-Python
+  packages, `_sdl2` FFI and the `pygame` package subset. Features outside that
+  matrix fail explicitly.
+- Target-aware bridges: generated file/OS helpers call a POSIX bridge
+  (`libSystem`/host libc) or a Windows kernel32 bridge; FFI modules use the
+  platform loader with explicit-root/default root search and eager symbol
+  resolution; math helpers emit libm calls only when `math` is reachable. Unused
+  bridges are stubs, keeping simple programs free of libc/libm/loader
+  references and SDK-free for cross-linking. Cross-target planning rejects
+  unsupported bridge requirements with explicit errors before `clang`.
+- macOS/arm64 is the primary validated target; macOS/amd64 (Rosetta), Linux
+  arm64/amd64 and Windows amd64/arm64 are executed targets in CI. All six
+  runtime targets are available for cross-compilation within the bridge limits.
 - Container storage uses a general chunked bump allocator emitted as
   target-independent LLVM IR; it maps fresh chunks through the runtime as needed
   and never reclaims memory (ADR-0010). Float cells use a separate fixed pool.
-  Sets iterate in insertion order rather than CPython hash order.
-- No Go runtime, bytecode VM or C runtime is linked into the executable.
-- Threads and the GIL: Scute does not implement a GIL. Concurrency is explicitly
-  unsupported until documented.
+  Bytes are inline immutable payloads; bytearrays keep a stable header around a
+  growable buffer; sets iterate in insertion order rather than CPython hash
+  order. SDL2 resources/windows are owned by the pygame wrapper and released on
+  explicit close/quit or process exit, not by finalizers.
+- No Go runtime, bytecode VM or general C runtime is linked into the executable.
+  Optional bridge calls to host libraries are confined to emitted LLVM helpers.
+- Threads and the GIL: Scute does not implement a GIL. Concurrency, FFI
+  callbacks and foreign-thread entry are explicitly unsupported.
 
 `docs/LANGUAGE_SUPPORT.md` tracks the native subset; everything else fails
 explicitly. `docs/COMPATIBILITY.md` records every deliberate divergence.
@@ -359,7 +412,12 @@ explicitly. `docs/COMPATIBILITY.md` records every deliberate divergence.
 - Object identity is handle identity. Interning for `None`, `True`, `False`,
   small integers and strings is not yet a compatibility claim.
 - Strings store UTF-8 bytes; indexing, slicing and `len` use code points while
-  comparison stays byte-oriented.
+  comparison stays byte-oriented. Bytes/bytearray store byte strings with only
+  UTF-8/ASCII/Latin-1 codecs and the documented method/error-handler subset.
+- Objects allocated by the runtime (including bytes/bytearray payloads, file/stat
+  records and pointer-handle boxes) are never reclaimed; FFI-owned SDL2
+  resources require explicit `close()`/`pygame.quit()` and pointer handles have
+  no lifetime tracking.
 - Memory limits, finalizer timing and `__del__` are documented divergences.
 
 
@@ -393,9 +451,18 @@ explicitly. `docs/COMPATIBILITY.md` records every deliberate divergence.
   `docs/LANGUAGE_SUPPORT.md`, and keep the IR stable where semantics allow.
 - **New diagnostic**: allocate a code range in the owning package, document the
   code, test the exact rendering.
-- **New native target or toolchain**: extend target selection, syscall layer and
-  toolchain discovery; keep generated code free of host-specific assumptions
-  where possible.
+- **New native target or toolchain**: extend target selection, syscall layer,
+  runtime entry/argv/clock support and toolchain discovery; add or adapt the
+  target-aware platform bridge and link flags; keep simple-program emission
+  free of host-specific assumptions where possible.
+- **New native binding (ADR-0015)**: add a compiler-owned binding declaration
+  (library candidates, struct layouts, typed functions), validate its C-shape
+  subset, and rely on the emitted loader/wrapper/binder seam. Python code must
+  not gain arbitrary `dlopen`/`dlsym` access; new SDL satellite libraries
+  (SDL2_ttf/SDL2_mixer/SDL2_image) need explicit declarations and tests.
+- **New platform bridge primitive**: add the signature to the bridge model and
+  implement it for POSIX and Windows bridges, keeping the unused-bridge stubs
+  and cross-target planning restrictions accurate.
 
 ---
 
@@ -404,8 +471,9 @@ explicitly. `docs/COMPATIBILITY.md` records every deliberate divergence.
 | Decision | Cost | Benefit | Revisit when |
 |----------|------|---------|--------------|
 | Textual LLVM IR instead of direct assembly | IR text is version-sensitive; LLVM IR is another interface | Portable instruction selection; inspectable output; runtime stays assembly | IR text becomes unmaintainable |
-| Hand-written assembly runtime instead of C | Slower feature development; ABI/syscall details per target | No libc, no C runtime, full control of values and syscalls | Runtime maintenance dominates progress |
-| Raw platform syscalls instead of libc | Platform-specific code; `errno` and stdio are unavailable | Minimal dependency; only `libSystem` for the loader on macOS | A second platform requires a syscall layer |
+| Hand-written assembly runtime instead of C | Slower feature development; ABI/syscall details per target; optional host bridges add C-ABI adapters | No general C runtime, full control of core values/syscalls, simple programs stay dependency-free | Runtime maintenance dominates progress |
+| Raw platform syscalls plus narrow host bridges instead of a libc runtime | Platform-specific bridge code per target; bridge calls are conditional and cannot cover arbitrary libc APIs | Minimal simple-program dependency while file/OS, FFI and math use real host primitives only when needed | A target needs a new primitive or host ABI not covered by the bridge |
+| Compiler-owned FFI declarations instead of an arbitrary FFI surface | Every binding/library is part of the compiler and needs validation/tests | Capability-granted C-ABI seam (ADR-0015) without exposing raw `dlopen`/symbol lookup to Python | A required native library needs a new declared binding |
 | Runtime memory strategy deferred | Finalizer timing and limits undefined | Avoids committing before the value model settles | A long-running or memory-constrained workload is required |
 | Byte offsets in AST | Need a `File` to render positions | Compact, copyable nodes; no duplicated bookkeeping | Never, unless positions become a hot path |
 | Concrete stage APIs, not a stage framework | Driver names stages explicitly | Readable data flow, no premature abstraction | A second pipeline (REPL, LSP) needs the same sequence |
@@ -441,19 +509,32 @@ during implementation:
 - unsupported constructs fail with explicit errors rather than falling back to
   another executor (see `LANGUAGE_SUPPORT.md`/`COMPATIBILITY.md`);
 - strings store UTF-8 bytes with codepoint indexing but byte-oriented
-  comparison;
-- there is no memory reclamation yet (bump allocator, no GC);
+  comparison; bytes/bytearray support only the documented codecs/methods;
+- there is no memory reclamation yet (bump allocator, no GC); SDL2 resources
+  require explicit close/quit;
 - traceback text carries frames/chains/notes but no source-line echo,
   `__traceback__` objects or nested uncaught group tree;
-- no GIL and no `threading` until a concurrency model is designed;
+- no GIL, `threading`, timers or FFI callbacks until a concurrency model is
+  designed;
 - `id()` values are runtime handles, not CPython addresses;
-- no CPython C-extension ABI;
-- standard library coverage is a compiled subset, not the full CPython library;
+- no CPython C-extension ABI; expansion happens only through compiler-owned
+  Scute-native FFI bindings (`_sdl2`) and the `pygame` subset, not upstream
+  CPython wheels;
+- standard library coverage is a compiled pinned subset covering the modules
+  listed in `STDLIB.md`, not the full CPython library; dynamic imports cannot
+  discover files not compiled into the artifact;
+- file I/O is unbuffered with no newline translation and restricted path/option
+  forms; `os.stat` uses integer-second timestamps (Windows zeros much metadata);
+  `os.environ` is a plain dict with limited OS-environment synchronization;
+- math uses host libm for extended helpers and is unavailable on Windows or
+  non-host cross builds; Linux-target FFI cross-builds and non-host POSIX
+  file/OS programs fail explicitly;
 - native executables are executed on macOS/arm64, macOS/amd64, Linux/arm64/amd64,
   Windows/amd64 and Windows/arm64; all six host targets are exercised by CI.
 
-None of these are implemented yet. They are listed so that no future
-implementation accidentally claims otherwise.
+These are current deliberate divergences or explicit boundaries, recorded so
+no future implementation accidentally claims otherwise. The authoritative
+per-feature list is `LANGUAGE_SUPPORT.md` and `COMPATIBILITY.md`.
 
 ---
 
@@ -465,6 +546,8 @@ implementation accidentally claims otherwise.
 - [ADR-0004: package layout and dependency direction](decisions/0004-package-layout.md)
 - [ADR-0005: lexer token ranges and CPython tokenize fidelity](decisions/0005-lexer-token-ranges.md)
 - [ADR-0007: native code generation](decisions/0007-native-codegen.md)
+- [ADR-0014: cross-compilation](decisions/0014-cross-compilation.md)
+- [ADR-0015: native extensions and FFI](decisions/0015-native-extensions.md)
 - [Native ABI](NATIVE.md)
 - [Backend evaluation](research/backend-evaluation.md)
 - [Frontend strategies](research/go-frontend-strategies.md)

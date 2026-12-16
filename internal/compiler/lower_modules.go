@@ -19,10 +19,13 @@ type moduleSource struct {
 	info *semantic.Info
 	// isPackage marks packages. A namespace package has no source file or AST:
 	// it is a directory portion with no __init__.py, so its body is empty.
-	isPackage  bool
-	packageDir string
-	globals    map[string]bool
-	exports    []string
+	isPackage   bool
+	packageDir  string
+	packageDirs []string
+	globals     map[string]bool
+	exports     []string
+	hasAll      bool
+	all         []string
 }
 
 // lowerProgramModules lowers modules into one IR program. The first module is
@@ -85,12 +88,19 @@ func lowerProgramModules(modules []moduleSource) (prog *ir.Program, err error) {
 		if index == 0 {
 			l.prog.Module = module
 		}
+		packagePaths := append([]string(nil), unit.packageDirs...)
+		if len(packagePaths) == 0 && unit.packageDir != "" {
+			packagePaths = append(packagePaths, unit.packageDir)
+		}
 		info := ir.ModuleInfo{
-			Name:        unit.name,
-			Function:    module,
-			Exports:     exports,
-			IsPackage:   unit.isPackage,
-			PackagePath: unit.packageDir,
+			Name:         unit.name,
+			Function:     module,
+			Exports:      exports,
+			IsPackage:    unit.isPackage,
+			PackagePath:  unit.packageDir,
+			PackagePaths: packagePaths,
+			HasAll:       unit.hasAll,
+			All:          append([]string(nil), unit.all...),
 		}
 		if unit.file != nil {
 			info.File = unit.file.Name()

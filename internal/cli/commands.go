@@ -17,9 +17,10 @@ func (a *App) check(ctx context.Context, args []string) int {
 	}
 
 	res, err := a.driver.Check(ctx, compiler.Options{
-		Filename:    file.Name(),
-		Source:      file.Text(),
-		SearchPaths: a.importSearchPaths(opts.SearchPaths),
+		Filename:     file.Name(),
+		Source:       file.Text(),
+		SearchPaths:  a.importSearchPaths(opts.SearchPaths),
+		LibraryPaths: a.librarySearchPaths(opts.LibraryPaths),
 	})
 	a.render(file, res.Diagnostics, opts.JSON)
 	return a.finish("check", res, err)
@@ -73,10 +74,11 @@ func (a *App) build(cmd string, ctx context.Context, args []string) int {
 	}
 	searchPaths := a.importSearchPaths(opts.SearchPaths)
 	res, err := a.driver.Build(ctx, compiler.Options{
-		Filename:    name,
-		Source:      data,
-		SearchPaths: searchPaths,
-		Target:      target.String(),
+		Filename:     name,
+		Source:       data,
+		SearchPaths:  searchPaths,
+		LibraryPaths: a.librarySearchPaths(opts.LibraryPaths),
+		Target:       target.String(),
 	}, output)
 	if res.File != nil {
 		a.render(res.File, res.Diagnostics, opts.JSON)
@@ -86,20 +88,16 @@ func (a *App) build(cmd string, ctx context.Context, args []string) int {
 
 // runProgram builds and executes the unit.
 func (a *App) runProgram(ctx context.Context, args []string) int {
-	rest, opts, exit, done := a.parseFlags("run", args, false)
+	file, programArgs, opts, exit, done := a.parseRunFlags(args)
 	if done {
 		return exit
 	}
-	if len(rest) != 1 {
-		if len(rest) == 0 {
-			fmt.Fprintln(a.env.Stderr, "scute: run: missing FILE")
-		} else {
-			fmt.Fprintf(a.env.Stderr, "scute: run: expected one FILE, got %d arguments\n", len(rest))
-		}
+	if file == "" {
+		fmt.Fprintln(a.env.Stderr, "scute: run: missing FILE")
 		fmt.Fprintf(a.env.Stderr, "usage: %s\n", commandUsage("run"))
 		return ExitUsage
 	}
-	name, data, err := readInput(rest[0], a.env.Stdin)
+	name, data, err := readInput(file, a.env.Stdin)
 	if err != nil {
 		fmt.Fprintf(a.env.Stderr, "scute: run: %v\n", err)
 		return ExitFailure
@@ -107,9 +105,11 @@ func (a *App) runProgram(ctx context.Context, args []string) int {
 
 	searchPaths := a.importSearchPaths(opts.SearchPaths)
 	res, err := a.driver.Run(ctx, compiler.Options{
-		Filename:    name,
-		Source:      data,
-		SearchPaths: searchPaths,
+		Filename:     name,
+		Source:       data,
+		SearchPaths:  searchPaths,
+		LibraryPaths: a.librarySearchPaths(opts.LibraryPaths),
+		ProgramArgs:  programArgs,
 	}, a.env.Stdin, a.env.Stdout, a.env.Stderr)
 	if res.File != nil {
 		a.render(res.File, res.Diagnostics, opts.JSON)

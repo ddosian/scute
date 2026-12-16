@@ -1,12 +1,13 @@
-# json -- pinned pure-Python subset for Scute (P7.32).
+# json -- pinned pure-Python subset for Scute (P7.32, extended P11.04).
 #
-# Supported: dumps, loads, JSONDecodeError.
+# Supported: dumps, loads, dump, load, JSONDecodeError.
 #
 # dumps serialises dict, list, tuple, str, int, float, bool and None. The
 # keyword arguments indent, separators, sort_keys and skipkeys follow CPython
 # 3.12 for ASCII and non-ASCII input; ensure_ascii is accepted but cannot
-# escape non-ASCII code points (see the divergence below). load/dump are absent
-# because Scute has no file objects.
+# escape non-ASCII code points (see the divergence below). dump writes the
+# dumps() text through fp.write and returns None; load reads fp.read() and
+# passes the text to loads().
 #
 # Divergences from CPython 3.12, all forced by the current language subset:
 #
@@ -446,3 +447,24 @@ def loads(s, *, cls=None, object_hook=None, parse_float=None, parse_int=None,
     if position != len(s):
         raise _decode_error("Extra data", s, position)
     return value
+
+
+def dump(obj, fp, *, skipkeys=False, ensure_ascii=True, check_circular=True,
+         allow_nan=True, indent=None, separators=None, sort_keys=False,
+         **keywords):
+    if len(keywords) > 0:
+        raise TypeError("dumps() got an unexpected keyword argument")
+    text = dumps(obj, skipkeys=skipkeys, ensure_ascii=ensure_ascii,
+                 check_circular=check_circular, allow_nan=allow_nan,
+                 indent=indent, separators=separators,
+                 sort_keys=sort_keys)
+    fp.write(text)
+    return None
+
+
+def load(fp, *, cls=None, object_hook=None, parse_float=None, parse_int=None,
+         parse_constant=None, object_pairs_hook=None, **keywords):
+    return loads(fp.read(), cls=cls, object_hook=object_hook,
+                 parse_float=parse_float, parse_int=parse_int,
+                 parse_constant=parse_constant,
+                 object_pairs_hook=object_pairs_hook)

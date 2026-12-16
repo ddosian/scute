@@ -55,8 +55,11 @@ type methodSpec struct {
 	max       int
 	list      bool
 	str       bool
+	bytes     bool
+	bytearray bool
 	dict      bool
 	set       bool
+	file      bool
 	generator bool
 }
 
@@ -64,26 +67,29 @@ type methodSpec struct {
 // dispatcher. Iterating this slice, never a map, keeps generated IR
 // deterministic.
 var methodSpecList = []methodSpec{
-	{name: "append", min: 1, max: 1, list: true},
-	{name: "extend", min: 1, max: 1, list: true},
-	{name: "insert", min: 2, max: 2, list: true},
-	{name: "pop", min: 0, max: 2, list: true, dict: true},
-	{name: "remove", min: 1, max: 1, list: true, set: true},
-	{name: "index", min: 1, max: 1, list: true},
-	{name: "count", min: 1, max: 1, list: true, str: true},
-	{name: "reverse", min: 0, max: 0, list: true},
+	{name: "append", min: 1, max: 1, list: true, bytearray: true},
+	{name: "extend", min: 1, max: 1, list: true, bytearray: true},
+	{name: "insert", min: 2, max: 2, list: true, bytearray: true},
+	{name: "pop", min: 0, max: 2, list: true, dict: true, bytearray: true},
+	{name: "remove", min: 1, max: 1, list: true, set: true, bytearray: true},
+	{name: "index", min: 1, max: 1, list: true, bytes: true, bytearray: true},
+	{name: "count", min: 1, max: 1, list: true, str: true, bytes: true, bytearray: true},
+	{name: "reverse", min: 0, max: 0, list: true, bytearray: true},
 	{name: "sort", min: 0, max: 0, list: true},
-	{name: "clear", min: 0, max: 0, list: true, dict: true, set: true},
-	{name: "copy", min: 0, max: 0, list: true, dict: true, set: true},
-	{name: "upper", min: 0, max: 0, str: true},
-	{name: "lower", min: 0, max: 0, str: true},
-	{name: "strip", min: 0, max: 0, str: true},
-	{name: "split", min: 0, max: 1, str: true},
-	{name: "join", min: 1, max: 1, str: true},
-	{name: "startswith", min: 1, max: 1, str: true},
-	{name: "endswith", min: 1, max: 1, str: true},
-	{name: "replace", min: 2, max: 2, str: true},
-	{name: "find", min: 1, max: 1, str: true},
+	{name: "clear", min: 0, max: 0, list: true, dict: true, set: true, bytearray: true},
+	{name: "copy", min: 0, max: 0, list: true, dict: true, set: true, bytearray: true},
+	{name: "upper", min: 0, max: 0, str: true, bytes: true, bytearray: true},
+	{name: "lower", min: 0, max: 0, str: true, bytes: true, bytearray: true},
+	{name: "strip", min: 0, max: 0, str: true, bytes: true, bytearray: true},
+	{name: "split", min: 0, max: 1, str: true, bytes: true, bytearray: true},
+	{name: "join", min: 1, max: 1, str: true, bytes: true, bytearray: true},
+	{name: "startswith", min: 1, max: 1, str: true, bytes: true, bytearray: true},
+	{name: "endswith", min: 1, max: 1, str: true, bytes: true, bytearray: true},
+	{name: "replace", min: 2, max: 2, str: true, bytes: true, bytearray: true},
+	{name: "find", min: 1, max: 1, str: true, bytes: true, bytearray: true},
+	{name: "decode", min: 0, max: 2, bytes: true, bytearray: true},
+	{name: "encode", min: 0, max: 2, str: true},
+	{name: "hex", min: 0, max: 0, bytes: true, bytearray: true},
 	{name: "get", min: 1, max: 2, dict: true},
 	{name: "keys", min: 0, max: 0, dict: true},
 	{name: "values", min: 0, max: 0, dict: true},
@@ -93,7 +99,18 @@ var methodSpecList = []methodSpec{
 	{name: "discard", min: 1, max: 1, set: true},
 	{name: "send", min: 1, max: 1, generator: true},
 	{name: "throw", min: 1, max: 3, generator: true},
-	{name: "close", min: 0, max: 0, generator: true},
+	{name: "close", min: 0, max: 0, generator: true, file: true},
+	{name: "read", min: 0, max: 1, file: true},
+	{name: "readline", min: 0, max: 0, file: true},
+	{name: "readlines", min: 0, max: 0, file: true},
+	{name: "write", min: 1, max: 1, file: true},
+	{name: "writelines", min: 1, max: 1, file: true},
+	{name: "flush", min: 0, max: 0, file: true},
+	{name: "seek", min: 1, max: 2, file: true},
+	{name: "tell", min: 0, max: 0, file: true},
+	{name: "truncate", min: 0, max: 1, file: true},
+	{name: "__enter__", min: 0, max: 0, file: true},
+	{name: "__exit__", min: 3, max: 3, file: true},
 }
 
 // methodSpecByName indexes methodSpecList for lookup during emission.
@@ -280,7 +297,9 @@ func (e *emitter) builtinMethodCall(instr *ir.Instruction, binding methodBinding
 		if err != nil {
 			return err
 		}
-		args[i] = value
+		if i < len(args) {
+			args[i] = value
+		}
 	}
 	e.assign(instr, fmt.Sprintf("call i64 @scute_method_%s(i64 %s, i64 %s, i64 %s, i64 %d)",
 		spec.name, binding.receiver, args[0], args[1], count))
@@ -336,6 +355,17 @@ func (e *emitter) dispatchedGeneratorMethodCall(instr *ir.Instruction, binding m
 	e.line("  %s = load i64, ptr %s", kind, pointer)
 	isGenerator := e.temp()
 	e.line("  %s = icmp eq i64 %s, %d", isGenerator, kind, containerKindGenerator)
+	isFile := e.temp()
+	e.line("  %s = icmp eq i64 %s, %d", isFile, kind, containerKindFile)
+	fileLabel := e.label("genmethod_file")
+	checkGen := e.label("genmethod_checkgen")
+	e.line("  br i1 %s, label %%%s, label %%%s", isFile, fileLabel, checkGen)
+	e.line("%s:", fileLabel)
+	fileResult := e.temp()
+	e.line("  %s = call i64 @scute_m_file_close(i64 %s, i64 3, i64 3, i64 0)",
+		fileResult, binding.receiver)
+	e.line("  br label %%%s", done)
+	e.line("%s:", checkGen)
 	e.line("  br i1 %s, label %%%s, label %%%s", isGenerator, generator, user)
 
 	e.line("%s:", user)
@@ -383,7 +413,8 @@ func (e *emitter) dispatchedGeneratorMethodCall(instr *ir.Instruction, binding m
 	}
 	e.line("  br label %%%s", done)
 	e.line("%s:", done)
-	e.assign(instr, fmt.Sprintf("phi i64 [ %s, %%%s ], [ %s, %%%s ]", userResult, userResultBlock, builtinResult, arityOK))
+	e.assign(instr, fmt.Sprintf("phi i64 [ %s, %%%s ], [ %s, %%%s ], [ %s, %%%s ]",
+		userResult, userResultBlock, builtinResult, arityOK, fileResult, fileLabel))
 	return nil
 }
 
@@ -516,6 +547,7 @@ func (e *emitter) dispatchedMethodCall(instr *ir.Instruction, binding methodBind
 func (e *emitter) emitMethodSupport() {
 	e.emitListMethodSupport()
 	e.emitStrMethodSupport()
+	e.emitBytesMethodSupport()
 	e.emitDictMethodSupport()
 	e.emitSetMethodSupport()
 	for _, spec := range methodSpecList {
@@ -534,12 +566,13 @@ func (e *emitter) emitMethodDispatcher(spec methodSpec) {
 	e.line("define internal i64 @scute_method_%s(i64 %%recv, i64 %%a0, i64 %%a1, i64 %%argc) {", spec.name)
 	e.line("entry:")
 	e.line("  %%tag = and i64 %%recv, 7")
+	hasObject := spec.dict || spec.set || spec.bytes || spec.bytearray || spec.file
 	if spec.list {
 		next := "check_str"
 		switch {
 		case spec.str:
 			next = "check_str"
-		case spec.dict || spec.set:
+		case hasObject:
 			next = "check_obj"
 		default:
 			next = "bad"
@@ -554,14 +587,14 @@ func (e *emitter) emitMethodDispatcher(spec methodSpec) {
 			e.line("  br label %%check_str")
 		}
 		next := "bad"
-		if spec.dict || spec.set {
+		if hasObject {
 			next = "check_obj"
 		}
 		e.line("check_str:")
 		e.line("  %%is_str = icmp eq i64 %%tag, 4")
 		e.line("  br i1 %%is_str, label %%do_str, label %%%s", next)
 	}
-	if spec.dict || spec.set {
+	if hasObject {
 		if !spec.list && !spec.str {
 			e.line("  br label %%check_obj")
 		}
@@ -573,20 +606,37 @@ func (e *emitter) emitMethodDispatcher(spec methodSpec) {
 		e.line("  %%oaddr = and i64 %%resolved, -8")
 		e.line("  %%optr = inttoptr i64 %%oaddr to ptr")
 		e.line("  %%kind = load i64, ptr %%optr")
+		type objectCheck struct {
+			name   string
+			kind   int
+			target string
+		}
+		var checks []objectCheck
 		if spec.dict {
-			next := "bad"
-			if spec.set {
-				next = "check_set"
-			}
-			e.line("  %%is_dict = icmp eq i64 %%kind, %d", containerKindDict)
-			e.line("  br i1 %%is_dict, label %%do_dict, label %%%s", next)
+			checks = append(checks, objectCheck{"dict", containerKindDict, "do_dict"})
 		}
 		if spec.set {
-			if spec.dict {
-				e.line("check_set:")
+			checks = append(checks, objectCheck{"set", containerKindSet, "do_set"})
+		}
+		if spec.bytes {
+			checks = append(checks, objectCheck{"bytes", containerKindBytes, "do_bytes"})
+		}
+		if spec.bytearray {
+			checks = append(checks, objectCheck{"bytearray", containerKindByteArray, "do_bytes"})
+		}
+		if spec.file {
+			checks = append(checks, objectCheck{"file", containerKindFile, "do_file"})
+		}
+		for index, check := range checks {
+			if index > 0 {
+				e.line("check_%s:", check.name)
 			}
-			e.line("  %%is_set = icmp eq i64 %%kind, %d", containerKindSet)
-			e.line("  br i1 %%is_set, label %%do_set, label %%bad")
+			e.line("  %%is_%s = icmp eq i64 %%kind, %d", check.name, check.kind)
+			next := "bad"
+			if index+1 < len(checks) {
+				next = "check_" + checks[index+1].name
+			}
+			e.line("  br i1 %%is_%s, label %%%s, label %%%s", check.name, check.target, next)
 		}
 	}
 	e.line("bad:")
@@ -611,6 +661,16 @@ func (e *emitter) emitMethodDispatcher(spec methodSpec) {
 		e.line("do_set:")
 		e.line("  %%set_result = call i64 @scute_m_set_%s(i64 %%resolved, i64 %%a0, i64 %%a1, i64 %%argc)", spec.name)
 		e.line("  ret i64 %%set_result")
+	}
+	if spec.bytes || spec.bytearray {
+		e.line("do_bytes:")
+		e.line("  %%bytes_result = call i64 @scute_m_bytes_%s(i64 %%resolved, i64 %%a0, i64 %%a1, i64 %%argc)", spec.name)
+		e.line("  ret i64 %%bytes_result")
+	}
+	if spec.file {
+		e.line("do_file:")
+		e.line("  %%file_result = call i64 @scute_m_file_%s(i64 %%resolved, i64 %%a0, i64 %%a1, i64 %%argc)", spec.name)
+		e.line("  ret i64 %%file_result")
 	}
 	e.line("}")
 	e.line("")

@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/ddosian/scute/internal/ast"
+	"github.com/ddosian/scute/internal/literal"
+	"github.com/ddosian/scute/internal/native"
 	"github.com/ddosian/scute/internal/semantic"
 	"github.com/ddosian/scute/internal/source"
 	"github.com/ddosian/scute/internal/stdlib"
@@ -34,6 +37,9 @@ const (
 	// boundary yet (Phase 11 P11.04), so the module is reported as present but
 	// unsupported rather than missing.
 	CodeNativeExtensionUnsupported diagnostics.Code = "IMP006"
+	// CodeImportAllNotFound reports a star import from a module whose static
+	// __all__ names an export the module does not define.
+	CodeImportAllNotFound diagnostics.Code = "IMP007"
 )
 
 // moduleUnit is a module or package in the import graph. Native built-in
@@ -65,11 +71,83 @@ type moduleUnit struct {
 	stars       []string
 	globals     map[string]bool
 	exports     []string
+	// hasAll and all record a module-level __all__ statically assigned to a
+	// list or tuple of string literals. allSpans gives each name's source
+	// range so a missing __all__ name can be diagnosed at its definition.
+	hasAll   bool
+	all      []string
+	allSpans []source.Range
 }
 
 func (u *moduleUnit) finish() {
 	u.globals = moduleGlobalsForAST(u.info, u.mod, u.stars)
 	u.exports = moduleExports(u.globals)
+	u.all, u.allSpans, u.hasAll = staticModuleAll(u.mod)
+}
+
+// staticModuleAll returns the names in a module-level __all__ assignment when
+// every top-level assignment to __all__ is a list or tuple of string literals.
+// A later dynamic assignment invalidates the static view so the module falls
+// back to the default public-name star-import behavior.
+func staticModuleAll(mod *ast.Module) ([]string, []source.Range, bool) {
+	if mod == nil {
+		return nil, nil, false
+	}
+	var names []string
+	var spans []source.Range
+	found := false
+	record := func(value ast.Expr) {
+		parsed, parsedSpans, ok := staticStringSequence(value)
+		if !ok {
+			names, spans, found = nil, nil, false
+			return
+		}
+		names, spans, found = parsed, parsedSpans, true
+	}
+	for _, stmt := range mod.Body {
+		switch s := stmt.(type) {
+		case *ast.Assign:
+			for _, target := range s.Targets {
+				if name, ok := target.(*ast.Name); ok && name.ID == "__all__" {
+					record(s.Value)
+				}
+			}
+		case *ast.AnnAssign:
+			if name, ok := s.Target.(*ast.Name); ok && name.ID == "__all__" && s.Value != nil {
+				record(s.Value)
+			}
+		}
+	}
+	if !found {
+		return nil, nil, false
+	}
+	return names, spans, true
+}
+
+// staticStringSequence extracts a list or tuple of string literals. Values are
+// decoded through the shared literal decoder so prefixes and escapes match
+// runtime string construction.
+func staticStringSequence(expr ast.Expr) ([]string, []source.Range, bool) {
+	var elts []ast.Expr
+	switch value := expr.(type) {
+	case *ast.List:
+		elts = value.Elts
+	case *ast.Tuple:
+		elts = value.Elts
+	default:
+		return nil, nil, false
+	}
+	names := make([]string, 0, len(elts))
+	spans := make([]source.Range, 0, len(elts))
+	for _, elt := range elts {
+		constant, ok := elt.(*ast.Constant)
+		if !ok || constant.Kind != ast.Str {
+			return nil, nil, false
+		}
+		names = append(names, literal.DecodeString(constant.Text))
+		spans = append(spans, constant.Span())
+	}
+	return names, spans, true
 }
 
 func (u *moduleUnit) hasExport(name string) bool {
@@ -97,6 +175,25 @@ type moduleLoader struct {
 	state map[string]importState
 	stack []string
 
+	// dynamicImports records that some __import__ or importlib.import_module
+	// call has a non-literal module name. After the static graph is walked,
+	// all embedded pure-Python built-in modules are compiled into the artifact
+	// so the runtime dispatcher can resolve any built-in module name.
+	dynamicImports bool
+
+	// target is the canonical executable target name used in diagnostics such
+	// as IMP006. Empty means the host target.
+	target string
+
+	// nativeBindings records FFI-backed built-in modules reachable from the
+	// program so the backend links loader support only when needed.
+	nativeBindings map[string]bool
+
+	// nativeModules records non-pure-Python built-in modules reachable from
+	// the program (including through dynamic imports) so the backend can gate
+	// target support such as libm linking.
+	nativeModules map[string]bool
+
 	diags []diagnostics.Diagnostic
 }
 
@@ -112,13 +209,20 @@ const (
 // module is first in the returned slice. Diagnostics are user-facing errors;
 // the returned error is reserved for operational failures such as a cancelled
 // context.
-func (d *Driver) loadModuleGraph(ctx context.Context, opts Options, res Result) ([]*moduleUnit, []diagnostics.Diagnostic, error) {
+func (d *Driver) loadModuleGraph(ctx context.Context, opts Options, res Result) ([]*moduleUnit, []string, []string, []diagnostics.Diagnostic, error) {
+	targetName := opts.Target
+	if targetName == "" {
+		targetName = native.HostTarget().String()
+	}
 	loader := &moduleLoader{
-		ctx:    ctx,
-		driver: d,
-		dirs:   moduleSearchPath(opts),
-		byName: make(map[string]*moduleUnit),
-		state:  make(map[string]importState),
+		ctx:            ctx,
+		driver:         d,
+		dirs:           moduleSearchPath(opts),
+		byName:         make(map[string]*moduleUnit),
+		state:          make(map[string]importState),
+		target:         targetName,
+		nativeBindings: make(map[string]bool),
+		nativeModules:  make(map[string]bool),
 	}
 	main := &moduleUnit{name: "__main__", file: res.File, mod: res.AST, info: res.Semantic}
 	loader.units = append(loader.units, main)
@@ -127,13 +231,37 @@ func (d *Driver) loadModuleGraph(ctx context.Context, opts Options, res Result) 
 	loader.stack = append(loader.stack, main.name)
 	main.finish()
 	loader.walk(main)
+	if loader.dynamicImports {
+		loader.loadDynamicBuiltinModules(main)
+		// A runtime dynamic import may name any FFI-backed built-in binding or
+		// native built-in module, so include them whenever the artifact has a
+		// dynamic import dispatcher that could reach one.
+		for _, mod := range stdlib.Modules() {
+			if mod.RequiresFFI {
+				loader.nativeBindings[mod.Name] = true
+			}
+			if !mod.PurePython {
+				loader.nativeModules[mod.Name] = true
+			}
+		}
+	}
 	main.finish()
 	loader.state[main.name] = importDone
 	loader.stack = loader.stack[:0]
 	if err := ctx.Err(); err != nil {
-		return nil, loader.diags, err
+		return nil, nil, nil, loader.diags, err
 	}
-	return loader.units, loader.diags, nil
+	var bindings []string
+	var nativeModules []string
+	for _, mod := range stdlib.Modules() {
+		if mod.RequiresFFI && loader.nativeBindings[mod.Name] {
+			bindings = append(bindings, mod.Name)
+		}
+		if !mod.PurePython && loader.nativeModules[mod.Name] {
+			nativeModules = append(nativeModules, mod.Name)
+		}
+	}
+	return loader.units, bindings, nativeModules, loader.diags, nil
 }
 
 // moduleSearchPath returns the local module directories: the entry source's
@@ -160,6 +288,27 @@ func moduleSearchPath(opts Options) []string {
 		unique = append(unique, clean)
 	}
 	return unique
+}
+
+// librarySearchPaths cleans and deduplicates the explicit native FFI library
+// roots. Order is preserved so CLI flags take precedence over environment
+// entries; non-existent roots are kept so the runtime loader can report them
+// in a catchable ImportError rather than silently ignoring them.
+func librarySearchPaths(opts Options) []string {
+	seen := make(map[string]bool, len(opts.LibraryPaths))
+	out := make([]string, 0, len(opts.LibraryPaths))
+	for _, root := range opts.LibraryPaths {
+		if root == "" {
+			continue
+		}
+		clean := filepath.Clean(root)
+		if seen[clean] {
+			continue
+		}
+		seen[clean] = true
+		out = append(out, clean)
+	}
+	return out
 }
 
 func (l *moduleLoader) addDiag(unit *moduleUnit, r source.Range, code diagnostics.Code, format string, args ...any) {
@@ -190,9 +339,226 @@ func (l *moduleLoader) walk(unit *moduleUnit) {
 			}
 		case *ast.ImportFrom:
 			l.walkImportFrom(unit, n)
+		case *ast.Call:
+			l.walkDynamicImportCall(unit, n)
 		}
 		return true
 	})
+}
+
+// walkDynamicImportCall statically discovers literal targets of
+// __import__("name") and importlib.import_module("name", package) calls so the
+// native artifact contains their modules. Runtime dynamic names still go
+// through the generated import dispatcher, which only resolves modules compiled
+// into the artifact plus built-in modules and raises ModuleNotFoundError for
+// anything else.
+func (l *moduleLoader) walkDynamicImportCall(unit *moduleUnit, call *ast.Call) {
+	// Embedded pure-Python modules (notably importlib itself) delegate to
+	// __import__ with a runtime name internally. Their private helper call is
+	// not user dynamic-import demand and must not pull every pure built-in
+	// module into every artifact that merely imports importlib.
+	if unit.builtin {
+		return
+	}
+	span := call.Span()
+	switch fn := call.Func.(type) {
+	case *ast.Name:
+		if fn.ID != "__import__" {
+			return
+		}
+		name, ok := l.dynamicImportNameArgument(call, 0, "name")
+		if !ok {
+			l.dynamicImports = true
+			return
+		}
+		if level, ok := dynamicImportIntArgument(call, 4, "level"); ok && level != 0 {
+			// Non-zero relative levels are explicitly rejected at run time;
+			// discover nothing rather than pretending they are absolute.
+			return
+		}
+		l.loadDynamicTarget(unit, name, span)
+		// Literal fromlist entries may name submodules of a package. Import
+		// them when they resolve; entries that are plain attributes are not
+		// diagnosed here because only the runtime module contents can say.
+		for _, member := range dynamicImportFromList(call) {
+			if _, ok := l.resolve(name + "." + member); ok {
+				l.load(unit, name+"."+member, span)
+			}
+		}
+	case *ast.Attribute:
+		base, ok := fn.Value.(*ast.Name)
+		if !ok || base.ID != "importlib" || fn.Attr != "import_module" {
+			return
+		}
+		name, ok := l.dynamicImportNameArgument(call, 0, "name")
+		if !ok {
+			l.dynamicImports = true
+			return
+		}
+		if strings.HasPrefix(name, ".") {
+			packageName, ok := dynamicImportPackageArgument(unit, call)
+			if !ok {
+				l.dynamicImports = true
+				return
+			}
+			absolute, ok := resolveRelativeDynamicName(name, packageName)
+			if !ok {
+				return
+			}
+			name = absolute
+		}
+		l.loadDynamicTarget(unit, name, span)
+	}
+}
+
+// loadDynamicTarget loads a statically discovered literal dynamic-import
+// target when it exists locally or in the built-in registry. A valid but
+// unknown name is intentionally not a compile diagnostic: the runtime
+// dispatcher checks sys.modules overrides first and then raises a catchable
+// ModuleNotFoundError when the call executes. Malformed names with traversal
+// or path separators are rejected at compile time before any path is built.
+func (l *moduleLoader) loadDynamicTarget(unit *moduleUnit, name string, span source.Range) {
+	if !validModuleName(name) {
+		dirs := strings.Join(l.dirs, ", ")
+		l.addDiag(unit, span, CodeModuleNotFound,
+			"cannot find module %q (searched: %s); it is not in the documented standard-library subset",
+			name, dirs)
+		return
+	}
+	if _, ok := l.resolve(name); !ok {
+		if _, builtin := stdlib.Lookup(name); !builtin {
+			return
+		}
+	}
+	l.load(unit, name, span)
+}
+
+// loadDynamicBuiltinModules compiles every embedded pure-Python built-in
+// module into the artifact so a runtime dynamic import name can resolve any
+// built-in module, not just the ones mentioned statically.
+func (l *moduleLoader) loadDynamicBuiltinModules(main *moduleUnit) {
+	for _, mod := range stdlib.Modules() {
+		if !mod.PurePython {
+			continue
+		}
+		if _, ok := l.byName[mod.Name]; ok {
+			continue
+		}
+		l.load(main, mod.Name, main.mod.Span())
+	}
+}
+
+// dynamicImportNameArgument returns a literal string first argument (or a
+// name= keyword argument) of a dynamic import call.
+func (l *moduleLoader) dynamicImportNameArgument(call *ast.Call, index int, keyword string) (string, bool) {
+	if len(call.Args) > index {
+		if value, ok := dynamicImportLiteral(call.Args[index]); ok {
+			return value, true
+		}
+	}
+	for _, kw := range call.Keywords {
+		if kw.Arg == keyword {
+			return dynamicImportLiteral(kw.Value)
+		}
+	}
+	return "", false
+}
+
+func dynamicImportLiteral(expr ast.Expr) (string, bool) {
+	constant, ok := expr.(*ast.Constant)
+	if !ok || constant.Kind != ast.Str {
+		return "", false
+	}
+	return literal.DecodeString(constant.Text), true
+}
+
+func dynamicImportIntArgument(call *ast.Call, index int, keyword string) (int, bool) {
+	var expr ast.Expr
+	if len(call.Args) > index {
+		expr = call.Args[index]
+	} else {
+		for _, kw := range call.Keywords {
+			if kw.Arg == keyword {
+				expr = kw.Value
+				break
+			}
+		}
+	}
+	constant, ok := expr.(*ast.Constant)
+	if !ok || constant.Kind != ast.Int {
+		return 0, false
+	}
+	value, err := strconv.Atoi(strings.ReplaceAll(constant.Text, "_", ""))
+	if err != nil {
+		return 0, false
+	}
+	return value, true
+}
+
+func dynamicImportFromList(call *ast.Call) []string {
+	var expr ast.Expr
+	if len(call.Args) > 3 {
+		expr = call.Args[3]
+	} else {
+		for _, kw := range call.Keywords {
+			if kw.Arg == "fromlist" {
+				expr = kw.Value
+				break
+			}
+		}
+	}
+	if expr == nil {
+		return nil
+	}
+	names, _, ok := staticStringSequence(expr)
+	if !ok {
+		return nil
+	}
+	return names
+}
+
+func dynamicImportPackageArgument(unit *moduleUnit, call *ast.Call) (string, bool) {
+	var expr ast.Expr
+	if len(call.Args) > 1 {
+		expr = call.Args[1]
+	} else {
+		for _, kw := range call.Keywords {
+			if kw.Arg == "package" {
+				expr = kw.Value
+				break
+			}
+		}
+	}
+	if expr == nil {
+		return "", false
+	}
+	if name, ok := expr.(*ast.Name); ok && name.ID == "__package__" {
+		pkg := packageOf(unit)
+		return pkg, pkg != ""
+	}
+	return dynamicImportLiteral(expr)
+}
+
+// resolveRelativeDynamicName turns importlib's relative name and package
+// argument into an absolute module name.
+func resolveRelativeDynamicName(name, packageName string) (string, bool) {
+	level := 0
+	for level < len(name) && name[level] == '.' {
+		level++
+	}
+	if level == 0 || packageName == "" {
+		return "", false
+	}
+	parts := strings.Split(packageName, ".")
+	drop := level - 1
+	if drop >= len(parts) {
+		return "", false
+	}
+	base := strings.Join(parts[:len(parts)-drop], ".")
+	if tail := name[level:]; tail != "" {
+		base += "." + tail
+	}
+	return base, true
 }
 
 func (l *moduleLoader) walkImportFrom(unit *moduleUnit, n *ast.ImportFrom) {
@@ -221,6 +587,26 @@ func (l *moduleLoader) walkImportFrom(unit *moduleUnit, n *ast.ImportFrom) {
 					"star import from built-in module %q is not supported yet", module)
 				continue
 			}
+			if target.hasAll {
+				for index, name := range target.all {
+					if !target.hasExport(name) {
+						r := alias.Span()
+						if index < len(target.allSpans) {
+							r = target.allSpans[index]
+						}
+						diagUnit := target
+						if target.file == nil {
+							diagUnit = unit
+							r = alias.Span()
+						}
+						l.addDiag(diagUnit, r, CodeImportAllNotFound,
+							"module %q lists %q in __all__ but does not define it", module, name)
+						continue
+					}
+					unit.stars = append(unit.stars, name)
+				}
+				continue
+			}
 			for _, name := range target.exports {
 				if !strings.HasPrefix(name, "_") {
 					unit.stars = append(unit.stars, name)
@@ -234,8 +620,9 @@ func (l *moduleLoader) walkImportFrom(unit *moduleUnit, n *ast.ImportFrom) {
 				// very from-import (or another still-running statement).
 				// Compile the submodule so the backend can fall back to it if
 				// the attribute is not present yet.
-				if _, ok := l.resolve(module + "." + alias.Name); ok {
-					l.load(unit, module+"."+alias.Name, alias.Span())
+				submodule := module + "." + alias.Name
+				if l.submoduleExists(target, submodule) {
+					l.load(unit, submodule, alias.Span())
 				}
 			}
 			continue
@@ -244,7 +631,7 @@ func (l *moduleLoader) walkImportFrom(unit *moduleUnit, n *ast.ImportFrom) {
 		// `from pkg import mod` imports pkg.mod when pkg has no `mod` global.
 		submodule := module + "." + alias.Name
 		if target.isPackage {
-			if _, ok := l.resolve(submodule); ok {
+			if l.submoduleExists(target, submodule) {
 				l.load(unit, submodule, alias.Span())
 				continue
 			}
@@ -327,34 +714,86 @@ func (l *moduleLoader) load(from *moduleUnit, name string, span source.Range) *m
 		return l.byName[name]
 	}
 
+	if !validModuleName(name) {
+		dirs := strings.Join(l.dirs, ", ")
+		l.addDiag(from, span, CodeModuleNotFound,
+			"cannot find module %q (searched: %s); it is not in the documented standard-library subset",
+			name, dirs)
+		l.state[name] = importDone
+		return nil
+	}
+
+	var parentUnit *moduleUnit
 	if dot := strings.LastIndexByte(name, '.'); dot >= 0 {
-		parent := l.load(from, name[:dot], span)
-		if parent == nil {
+		parentUnit = l.load(from, name[:dot], span)
+		if parentUnit == nil {
 			l.state[name] = importDone
 			return nil
 		}
-		if !parent.isPackage {
+		if !parentUnit.isPackage {
 			l.addDiag(from, span, CodeModuleNotFound,
-				"cannot import module %q: %q is not a package", name, parent.name)
+				"cannot import module %q: %q is not a package", name, parentUnit.name)
 			l.state[name] = importDone
 			return nil
+		}
+		// Loading the parent may have imported this submodule already (for
+		// example a package __init__ doing `from . import mod`). Return the
+		// already-loaded unit instead of compiling it twice.
+		if l.state[name] == importDone {
+			return l.byName[name]
 		}
 	}
 
-	loc, ok := l.resolve(name)
+	// An embedded package owns its submodules: once the parent resolved to a
+	// built-in package, local files cannot contribute children. Conversely a
+	// local package shadows the built-in package entirely, so a missing local
+	// child never falls back to an embedded submodule.
+	var loc moduleLocation
+	var ok bool
+	if parentUnit == nil || !parentUnit.builtin {
+		loc, ok = l.resolve(name)
+	}
 	if !ok {
-		if mod, ok := stdlib.Lookup(name); ok {
-			if data, pure := stdlib.Source(name); pure {
-				return l.loadPureModule(mod, data)
+		if parentUnit == nil || parentUnit.builtin {
+			if mod, found := stdlib.Lookup(name); found {
+				if mod.RequiresFFI {
+					if l.nativeBindings == nil {
+						l.nativeBindings = make(map[string]bool)
+					}
+					l.nativeBindings[mod.Name] = true
+				}
+				if !mod.PurePython {
+					if l.nativeModules == nil {
+						l.nativeModules = make(map[string]bool)
+					}
+					l.nativeModules[mod.Name] = true
+				}
+				if data, pure := stdlib.Source(name); pure {
+					return l.loadPureModule(mod, data)
+				}
+				if parentUnit == nil {
+					unit := &moduleUnit{
+						name:      mod.Name,
+						builtin:   true,
+						isPackage: mod.IsPackage,
+						exports:   mod.Exports(),
+					}
+					if mod.IsPackage {
+						unit.packageDir = mod.PackagePath()
+						unit.packageDirs = []string{unit.packageDir}
+					}
+					l.byName[name] = unit
+					l.state[name] = importDone
+					if mod.Name == "os" {
+						// os is a native package whose path attribute is the
+						// embedded pure-Python posixpath module. Pull it into
+						// the artifact whenever os is imported so `os.path`
+						// and `import os.path` share one compiled module.
+						l.load(unit, "os.path", span)
+					}
+					return unit
+				}
 			}
-			unit := &moduleUnit{
-				name:    mod.Name,
-				builtin: true,
-				exports: mod.Exports(),
-			}
-			l.byName[name] = unit
-			l.state[name] = importDone
-			return unit
 		}
 		dirs := strings.Join(l.dirs, ", ")
 		l.addDiag(from, span, CodeModuleNotFound,
@@ -366,8 +805,8 @@ func (l *moduleLoader) load(from *moduleUnit, name string, span source.Range) *m
 
 	if loc.extension {
 		l.addDiag(from, span, CodeNativeExtensionUnsupported,
-			"cannot import module %q: found native extension module %q; native extension modules are not supported yet (Phase 11 P11.04)",
-			name, loc.path)
+			"cannot import module %q: found native extension module %q; native extension modules are not supported yet on target %s (IMP006): Scute does not implement the CPython C-API/ABI; use a Scute-native binding such as the pygame compatibility package or pure Python sources",
+			name, loc.path, l.target)
 		l.state[name] = importDone
 		return nil
 	}
@@ -426,9 +865,18 @@ func (l *moduleLoader) load(from *moduleUnit, name string, span source.Range) *m
 // comes from the embedded library rather than the filesystem.
 func (l *moduleLoader) loadPureModule(mod *stdlib.Module, data []byte) *moduleUnit {
 	name := mod.Name
+	filename, ok := stdlib.SourceFile(name)
+	if !ok {
+		filename = "<stdlib>/" + name + ".py"
+	}
 	unit := &moduleUnit{
-		name:    name,
-		builtin: true,
+		name:      name,
+		builtin:   true,
+		isPackage: mod.IsPackage,
+	}
+	if mod.IsPackage {
+		unit.packageDir = mod.PackagePath()
+		unit.packageDirs = []string{unit.packageDir}
 	}
 	l.units = append(l.units, unit)
 	l.byName[name] = unit
@@ -440,7 +888,7 @@ func (l *moduleLoader) loadPureModule(mod *stdlib.Module, data []byte) *moduleUn
 	}()
 
 	res, err := l.driver.frontend(l.ctx, Options{
-		Filename: "<stdlib>/" + name + ".py",
+		Filename: filename,
 		Source:   data,
 	})
 	if err != nil {
@@ -459,6 +907,21 @@ func (l *moduleLoader) loadPureModule(mod *stdlib.Module, data []byte) *moduleUn
 	l.walk(unit)
 	unit.finish()
 	return unit
+}
+
+// submoduleExists reports whether full names a submodule of target. Embedded
+// packages resolve only against the embedded registry; local packages resolve
+// only against the local search path.
+func (l *moduleLoader) submoduleExists(target *moduleUnit, full string) bool {
+	if target == nil || !target.isPackage {
+		return false
+	}
+	if target.builtin {
+		mod, ok := stdlib.Lookup(full)
+		return ok && mod.PurePython
+	}
+	_, ok := l.resolve(full)
+	return ok
 }
 
 // isAncestorModule reports whether name is the importing unit itself or one of
@@ -534,6 +997,22 @@ func (l *moduleLoader) resolve(name string) (moduleLocation, bool) {
 		roots = found.searchDirs()
 	}
 	return loc, true
+}
+
+// validModuleName reports whether name is a dotted sequence of local module
+// path components. It rejects traversal, separators and volume syntax before
+// any filesystem path is assembled, including for dynamic import literals that
+// bypass the parser's identifier restriction.
+func validModuleName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, part := range strings.Split(name, ".") {
+		if !validModulePart(part) {
+			return false
+		}
+	}
+	return true
 }
 
 // validModulePart reports whether a dotted import component is a single local
@@ -655,14 +1134,17 @@ func moduleSources(units []*moduleUnit) []moduleSource {
 	sources := make([]moduleSource, len(units))
 	for i, unit := range units {
 		sources[i] = moduleSource{
-			name:       unit.name,
-			file:       unit.file,
-			mod:        unit.mod,
-			info:       unit.info,
-			isPackage:  unit.isPackage,
-			packageDir: unit.packageDir,
-			globals:    unit.globals,
-			exports:    unit.exports,
+			name:        unit.name,
+			file:        unit.file,
+			mod:         unit.mod,
+			info:        unit.info,
+			isPackage:   unit.isPackage,
+			packageDir:  unit.packageDir,
+			packageDirs: append([]string(nil), unit.packageDirs...),
+			globals:     unit.globals,
+			exports:     unit.exports,
+			hasAll:      unit.hasAll,
+			all:         append([]string(nil), unit.all...),
 		}
 	}
 	return sources

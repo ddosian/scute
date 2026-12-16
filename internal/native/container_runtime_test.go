@@ -272,14 +272,36 @@ func TestNativeContainerErrors(t *testing.T) {
 	}
 }
 
+// TestNativePrintRejectsKeywordArguments originally asserted the pre-P11.03
+// rejection of print keyword arguments. It now deliberately verifies the
+// supported sep/end/flush keywords and the explicit rejection of unknown ones;
+// the historical name is kept because docs/LANGUAGE_SUPPORT.md cites it.
 func TestNativePrintRejectsKeywordArguments(t *testing.T) {
 	requireNativeRuntime(t)
 	t.Parallel()
 
+	run := runNative(t, `print(1, 2, sep=",", end="!\n")
+print("styled", sep="|", end="\n", flush=True)
+try:
+    print(1, sep=2)
+except TypeError:
+    print("sep-error")
+try:
+    print(1, end=2)
+except TypeError:
+    print("end-error")
+`)
+	if run.status != 0 {
+		t.Fatalf("exit status = %d, stderr:\n%s", run.status, run.stderr)
+	}
+	if run.stdout != "1,2!\nstyled\nsep-error\nend-error\n" {
+		t.Fatalf("stdout = %q", run.stdout)
+	}
+
 	driver := compiler.New()
 	res, err := driver.Compile(context.Background(), compiler.Options{
 		Filename: "kwargs.py",
-		Source:   []byte("print(1, sep=',')\n"),
+		Source:   []byte("print(1, bad=2)\n"),
 	})
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
@@ -289,12 +311,12 @@ func TestNativePrintRejectsKeywordArguments(t *testing.T) {
 		t.Cleanup(func() { os.RemoveAll(artifact.TempDir) })
 	}
 	if buildErr == nil {
-		t.Fatal("native backend accepted print with a keyword argument")
+		t.Fatal("native backend accepted print with an unknown keyword argument")
 	}
 	if !compiler.IsUnsupported(buildErr) {
 		t.Errorf("error = %v, want an explicit unsupported diagnostic", buildErr)
 	}
-	if !strings.Contains(buildErr.Error(), "non-positional") {
-		t.Errorf("error = %v, want it to name the rejected argument form", buildErr)
+	if !strings.Contains(buildErr.Error(), "keyword argument") {
+		t.Errorf("error = %v, want it to name the rejected keyword argument", buildErr)
 	}
 }

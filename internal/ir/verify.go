@@ -91,8 +91,18 @@ func Verify(p *Program) error {
 		if info.Function == p.Module {
 			hasEntry = true
 		}
-		if info.IsPackage && info.PackagePath == "" {
+		if info.IsPackage && info.PackagePath == "" && len(info.PackagePaths) == 0 {
 			return &VerifyError{Function: info.Function, Message: "package module " + info.Name + " has no __path__"}
+		}
+		for _, path := range info.PackagePaths {
+			if path == "" {
+				return &VerifyError{Function: info.Function, Message: "package module " + info.Name + " has an empty __path__ entry"}
+			}
+		}
+		for _, name := range info.All {
+			if name == "" {
+				return &VerifyError{Function: info.Function, Message: "module " + info.Name + " has an empty __all__ entry"}
+			}
 		}
 		for j, name := range info.Exports {
 			if name == "" {

@@ -95,7 +95,7 @@ func (e *emitter) icStoreField(cache string, field int, value string) {
 // ordinary class/module lookup. They stay on the slow path.
 func cacheableAttrName(name string) bool {
 	switch name {
-	case "__dict__", "__class__", "__mro__":
+	case "__dict__", "__class__", "__mro__", "closed":
 		return false
 	}
 	return true

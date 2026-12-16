@@ -39,13 +39,24 @@ check_mapping:
   br i1 %%is_mapping, label %%mapping, label %%check_bigint
 check_bigint:
   %%is_bigint = icmp eq i64 %%kind, %d
-  br i1 %%is_bigint, label %%bigint, label %%check_instance
+  br i1 %%is_bigint, label %%bigint, label %%check_buffer
+check_buffer:
+  %%is_bytes = icmp eq i64 %%kind, %d
+  %%is_bytearray = icmp eq i64 %%kind, %d
+  %%is_buffer = or i1 %%is_bytes, %%is_bytearray
+  br i1 %%is_buffer, label %%buffer, label %%check_instance
 check_instance:
   %%is_instance = icmp eq i64 %%kind, %d
   br i1 %%is_instance, label %%instance, label %%iterator
 instance:
   %%itraw = call i64 @scute_instance_truth(i64 %%resolved)
   ret i64 %%itraw
+buffer:
+  %%buflenp = getelementptr i64, ptr %%optr, i64 1
+  %%buflen = load i64, ptr %%buflenp
+  %%buftruth = icmp ne i64 %%buflen, 0
+  %%bufraw = zext i1 %%buftruth to i64
+  ret i64 %%bufraw
 mapping:
   %%mlenp = getelementptr i64, ptr %%optr, i64 1
   %%mlen = load i64, ptr %%mlenp
@@ -78,7 +89,8 @@ entry:
   ret i64 %%tagged
 }
 
-`, containerKindDict, containerKindSet, containerKindBigInt, containerKindInstance)
+`, containerKindDict, containerKindSet, containerKindBigInt,
+		containerKindBytes, containerKindByteArray, containerKindInstance)
 }
 
 func (e *emitter) emitPrintSupport() {

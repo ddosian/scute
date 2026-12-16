@@ -476,24 +476,7 @@ func (e *emitter) checkPositional(name string, instr *ir.Instruction) error {
 }
 
 func (e *emitter) emitPrint(instr *ir.Instruction) error {
-	if err := e.checkPositional("print", instr); err != nil {
-		return err
-	}
-	for i, arg := range instr.Call {
-		if i > 0 {
-			space := e.str(" ")
-			e.line("  call void @scute_rt_write_raw(ptr %s)", space)
-		}
-		value, err := e.value(arg.Value)
-		if err != nil {
-			return err
-		}
-		e.line("  call void @scute_print_value(i64 %s)", value)
-	}
-	newline := e.str("\n")
-	e.line("  call void @scute_rt_write_raw(ptr %s)", newline)
-	e.assign(instr, fmt.Sprintf("i64 %d", tagNone))
-	return nil
+	return e.emitPrintEnhanced(instr)
 }
 
 func (e *emitter) emitLen(instr *ir.Instruction) error {

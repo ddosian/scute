@@ -13,12 +13,11 @@ import (
 
 // Built-in standard-library modules.
 //
-// P7.30 exposes a small, documented subset as native modules: sys, math, os and
-// an importable builtins. Module objects use the same kind-21 layout as local
-// modules. Constants are materialised into the module dictionary; functions are
-// not first-class values yet, so LOAD_ATTR marks the result as a direct call and
-// the emitter lowers it to a helper. This mirrors the existing built-in method
-// rule: use stdlib functions directly, do not store them as values.
+// P7.30/P11 expose a documented subset as native modules: sys, math, os, time,
+// builtins and the _sdl2 FFI binding. Module objects use the same kind-21 layout
+// as local modules. Constants are materialised into the module dictionary;
+// math/time/os/FFI functions are first-class function values backed by generated
+// binders, while builtins functions are lowered as direct-call bindings.
 //
 // The registry lives in internal/stdlib so the compiler can resolve imports and
 // validate from-import names without depending on the native emitter.
@@ -32,6 +31,19 @@ func stdlibCallName(module, name string) string {
 
 // loadStdlibAttr handles LOAD_ATTR on a statically known built-in module.
 func (e *emitter) loadStdlibAttr(mod *stdlib.Module, instr *ir.Instruction) error {
+	if mod.Name == "os" && instr.Name == "path" {
+		value, err := e.ensureModule("os.path")
+		if err != nil {
+			return err
+		}
+		e.assign(instr, "i64 "+value)
+		return nil
+	}
+	if mod.Name == "builtins" && instr.Name == "__import__" {
+		// __import__ is prebound as a real function value, so builtins.__import__
+		// supports both direct calls and aliasing.
+		return e.loadObjectAttr(instr)
+	}
 	entry, ok := mod.Entry(instr.Name)
 	if !ok {
 		// A module always exposes its namespace as __dict__, even when the
@@ -53,8 +65,15 @@ func (e *emitter) loadStdlibAttr(mod *stdlib.Module, instr *ir.Instruction) erro
 		e.assign(instr, "i64 0")
 		return nil
 	}
-	// math functions are real function values in the module dictionary, so
-	// they can be called directly, aliased, stored and passed.
+	if mod.Name == "os" {
+		e.markPlatform()
+	}
+	if mod.RequiresFFI {
+		e.markFFI()
+	}
+	// math, time, os and FFI binding functions are real function values in the
+	// module dictionary, so they can be called directly, aliased, stored and
+	// passed.
 	return e.loadObjectAttr(instr)
 }
 
@@ -62,37 +81,102 @@ func (e *emitter) loadStdlibAttr(mod *stdlib.Module, instr *ir.Instruction) erro
 // and returns its tagged value. The object is cached in a mutable global slot so
 // repeated imports in different functions observe the same object.
 func (e *emitter) ensureBuiltinModule(mod *stdlib.Module) (string, error) {
+	if mod.Name == "os" {
+		e.markPlatform()
+	}
+	if mod.RequiresFFI {
+		e.markFFI()
+	}
 	slot := e.global(".builtin_module." + mod.Name)
+	check := e.label("bmod_check")
 	build := e.label("bmod_build")
+	loaded := e.label("bmod_loaded")
+	overrideHit := e.label("bmod_override")
 	done := e.label("bmod_done")
+	name := e.taggedString(mod.Name)
+
+	// Honor a sys.modules override before the built-in cache. sys.modules
+	// itself is created without calling ensureBuiltinModule, so building sys
+	// never recurses into this path.
+	override := e.temp()
+	e.line("  %s = call i64 @scute_sys_modules_lookup(i64 %s)", override, name)
+	hasOverride := e.temp()
+	e.line("  %s = icmp ne i64 %s, 0", hasOverride, override)
+	e.line("  br i1 %s, label %%%s, label %%%s", hasOverride, overrideHit, check)
+	e.line("%s:", overrideHit)
+	e.line("  br label %%%s", done)
+
+	e.line("%s:", check)
 	cached := e.temp()
 	e.line("  %s = load i64, ptr %s", cached, slot)
 	missing := e.temp()
 	e.line("  %s = icmp eq i64 %s, %d", missing, cached, tagNone)
-	e.line("  br i1 %s, label %%%s, label %%%s", missing, build, done)
+	e.line("  br i1 %s, label %%%s, label %%%s", missing, build, loaded)
+	e.line("%s:", loaded)
+	e.line("  br label %%%s", done)
+
 	e.line("%s:", build)
 	dict, err := e.buildBuiltinModuleDict(mod)
 	if err != nil {
 		return "", err
 	}
-	name := e.taggedString(mod.Name)
-	object := e.temp()
+	object := ""
+	failed := ""
+	built := build
+	if mod.RequiresFFI {
+		// Eager library/symbol resolution runs inside buildBuiltinModuleDict.
+		// If it raised a catchable ImportError, abort module construction
+		// without caching a partial/synthetic module object.
+		pending := e.temp()
+		e.line("  %s = load i64, ptr @.scute_pending_exception", pending)
+		raised := e.temp()
+		e.line("  %s = icmp ne i64 %s, 0", raised, pending)
+		okLabel := e.label("bmod_ffi_ok")
+		failed = e.label("bmod_ffi_failed")
+		e.line("  br i1 %s, label %%%s, label %%%s", raised, failed, okLabel)
+		e.line("%s:", okLabel)
+		built = okLabel
+	}
+	object = e.temp()
 	e.line("  %s = call i64 @scute_module_new(i64 %s, i64 %s)", object, name, dict)
+	e.line("  call void @scute_sys_modules_put(i64 %s, i64 %s)", name, object)
 	e.line("  store i64 %s, ptr %s", object, slot)
 	e.line("  br label %%%s", done)
+	if mod.RequiresFFI {
+		e.line("%s:", failed)
+		e.line("  br label %%%s", done)
+	}
+
 	e.line("%s:", done)
 	result := e.temp()
-	e.line("  %s = load i64, ptr %s", result, slot)
+	if mod.RequiresFFI {
+		e.line("  %s = phi i64 [ %s, %%%s ], [ %s, %%%s ], [ %s, %%%s ], [ %d, %%%s ]",
+			result, override, overrideHit, cached, loaded, object, built, tagNone, failed)
+	} else {
+		e.line("  %s = phi i64 [ %s, %%%s ], [ %s, %%%s ], [ %s, %%%s ]",
+			result, override, overrideHit, cached, loaded, object, built)
+	}
 	return result, nil
 }
 
 // buildBuiltinModuleDict materialises the module's constant entries. Function
 // entries are deliberately absent: they are direct-call bindings, not values.
 func (e *emitter) buildBuiltinModuleDict(mod *stdlib.Module) (string, error) {
+	if mod.RequiresFFI {
+		// Resolve the binding's library and symbols eagerly before populating
+		// the module. Failure sets the cooperative ImportError channel; the
+		// caller detects it and aborts module creation.
+		e.emitFFIInitCall(mod.Name)
+	}
 	dict := e.temp()
 	e.line("  %s = call i64 @scute_dict_new(i64 0)", dict)
 	current := dict
 	for _, entry := range mod.Entries {
+		if mod.Name == "os" && entry.Name == "path" {
+			// os.path is the embedded posixpath module; LOAD_ATTR and
+			// from os import path emit it directly rather than as a constant.
+			continue
+		}
 		var value string
 		switch {
 		case entry.Kind == stdlib.Constant:
@@ -101,8 +185,19 @@ func (e *emitter) buildBuiltinModuleDict(mod *stdlib.Module) (string, error) {
 				return "", err
 			}
 			value = constant
-		case (mod.Name == "math" || mod.Name == "time") && entry.Kind == stdlib.Function:
+		case mod.RequiresFFI && entry.Kind == stdlib.Function:
+			if !e.usesFFI {
+				// The loader stub raised ImportError; the dictionary contents
+				// are never observed. Skip binder references so non-FFI builds
+				// do not need the wrappers linked.
+				continue
+			}
 			value = e.stdlibFunctionValue(mod.Name, entry.Name)
+		case (mod.Name == "math" || mod.Name == "time" || mod.Name == "os") && entry.Kind == stdlib.Function:
+			value = e.stdlibFunctionValue(mod.Name, entry.Name)
+		case mod.Name == "builtins" && entry.Name == "__import__":
+			value = e.temp()
+			e.line("  %s = load i64, ptr %s", value, e.global("__import__"))
 		default:
 			// builtins functions are direct-call bindings, not values; os has
 			// no functions. They are handled by LOAD_ATTR.
@@ -147,8 +242,23 @@ func (e *emitter) stdlibFunctionValue(module, name string) string {
 }
 
 func stdlibArity(module, name string) int {
+	if module == "_sdl2" {
+		if arity, ok := ffiPythonArity(module, name); ok {
+			return arity
+		}
+		return sdlHelperArity(name)
+	}
 	if module == "time" {
+		if name == "sleep" {
+			return 1
+		}
 		return 0
+	}
+	if module == "os" {
+		return osArity(name)
+	}
+	if module == "math" {
+		return mathFunctionArity(name)
 	}
 	if name == "copysign" {
 		return 2
@@ -168,13 +278,28 @@ func (e *emitter) stdlibConstant(module, name string) (string, error) {
 	case "sys.version_info":
 		return e.versionInfoTuple(), nil
 	case "sys.platform":
-		return e.taggedString(hostPlatform()), nil
+		return e.taggedString(hostPlatformFor(e.target)), nil
 	case "sys.maxsize":
 		return e.bigIntValue(big.NewInt(math.MaxInt64)), nil
 	case "sys.byteorder":
 		return e.taggedString("little"), nil
 	case "sys.float_repr_style":
 		return e.taggedString("short"), nil
+	case "sys.path":
+		return e.sysPathList(), nil
+	case "sys.modules":
+		return "call i64 @scute_sys_modules_dict()", nil
+	case "sys.argv":
+		return "call i64 @scute_build_argv()", nil
+	case "sys.stdin":
+		e.markPlatform()
+		return "call i64 @scute_sys_stream(i64 0)", nil
+	case "sys.stdout":
+		e.markPlatform()
+		return "call i64 @scute_sys_stream(i64 1)", nil
+	case "sys.stderr":
+		e.markPlatform()
+		return "call i64 @scute_sys_stream(i64 2)", nil
 
 	case "math.__name__":
 		return e.taggedString("math"), nil
@@ -196,25 +321,28 @@ func (e *emitter) stdlibConstant(module, name string) (string, error) {
 	case "os.__doc__":
 		return e.taggedString("Scute native os subset"), nil
 	case "os.name":
-		if runtime.GOOS == "windows" {
+		if targetOS(e.target) == "windows" {
 			return e.taggedString("nt"), nil
 		}
 		return e.taggedString("posix"), nil
 	case "os.sep":
-		if runtime.GOOS == "windows" {
+		if targetOS(e.target) == "windows" {
 			return e.taggedString(`\`), nil
 		}
 		return e.taggedString("/"), nil
 	case "os.linesep":
-		if runtime.GOOS == "windows" {
+		if targetOS(e.target) == "windows" {
 			return e.taggedString("\r\n"), nil
 		}
 		return e.taggedString("\n"), nil
 	case "os.pathsep":
-		if runtime.GOOS == "windows" {
+		if targetOS(e.target) == "windows" {
 			return e.taggedString(";"), nil
 		}
 		return e.taggedString(":"), nil
+	case "os.environ":
+		e.markPlatform()
+		return "call i64 @scute_os_environ_object()", nil
 	case "os.curdir":
 		return e.taggedString("."), nil
 	case "os.pardir":
@@ -229,6 +357,13 @@ func (e *emitter) stdlibConstant(module, name string) (string, error) {
 		return e.taggedString("builtins"), nil
 	case "builtins.__doc__":
 		return e.taggedString("Scute native builtins subset"), nil
+
+	case "_sdl2.__name__":
+		return e.taggedString("_sdl2"), nil
+	case "_sdl2.__doc__":
+		return e.taggedString("Scute native SDL2 FFI binding subset"), nil
+	case "_sdl2.SDL_PIXELFORMAT_RGBA32":
+		return fmt.Sprintf("i64 %d", (int64(0x16762004)<<3)|tagInt), nil
 	}
 	return "", fmt.Errorf("native: no value for standard-library constant %s.%s", module, name)
 }
@@ -254,7 +389,18 @@ func (e *emitter) versionInfoTuple() string {
 }
 
 func hostPlatform() string {
-	switch runtime.GOOS {
+	return hostPlatformFor(Target{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH})
+}
+
+func targetOS(target Target) string {
+	if target.GOOS == "" {
+		return runtime.GOOS
+	}
+	return target.GOOS
+}
+
+func hostPlatformFor(target Target) string {
+	switch targetOS(target) {
 	case "darwin":
 		return "darwin"
 	case "linux":
@@ -262,14 +408,32 @@ func hostPlatform() string {
 	case "windows":
 		return "win32"
 	default:
-		return runtime.GOOS
+		return targetOS(target)
 	}
+}
+
+// sysPathList materialises the compiled program's effective search path as a
+// mutable Python list. Mutating this runtime list does not change compile-time
+// module resolution: imports were already resolved to modules compiled into
+// the artifact.
+func (e *emitter) sysPathList() string {
+	paths := e.program.SearchPaths
+	if paths == nil {
+		paths = []string{}
+	}
+	list := e.temp()
+	e.line("  %s = call i64 @scute_list_new(i64 %d)", list, len(paths))
+	for index, dir := range paths {
+		e.line("  call void @scute_list_init(i64 %s, i64 %d, i64 %s)", list, index, e.taggedString(dir))
+	}
+	return list
 }
 
 // emitStdlibSupport emits the native math helpers. sqrt uses the LLVM
 // intrinsic (an inline instruction on every supported target) and floor/ceil/
 // trunc reuse the hand-written float helpers, so no libm symbol is required.
 func (e *emitter) emitStdlibSupport(m containerMessages) {
+	e.emitDynamicImportSupport()
 	badType := e.str("TypeError: must be real number")
 	domainError := e.str("ValueError: math domain error")
 
@@ -288,15 +452,28 @@ integer:
   ret double %%number
 check_float:
   %%is_float = icmp eq i64 %%tag, 5
-  br i1 %%is_float, label %%floating, label %%bad
+  br i1 %%is_float, label %%floating, label %%check_big
 floating:
   %%addr = and i64 %%value, -8
   %%ptr = inttoptr i64 %%addr to ptr
   %%number2 = load double, ptr %%ptr
   ret double %%number2
+check_big:
+  %%is_obj = icmp eq i64 %%tag, 0
+  br i1 %%is_obj, label %%big_check, label %%bad
+big_check:
+  %%big_raw = call i64 @scute_is_bigint(i64 %%value)
+  %%is_big = icmp ne i64 %%big_raw, 0
+  br i1 %%is_big, label %%big, label %%bad
+big:
+  %%tagged_big = call i64 @scute_bigint_to_float(i64 %%value)
+  %%baddr = and i64 %%tagged_big, -8
+  %%bptr = inttoptr i64 %%baddr to ptr
+  %%bnumber = load double, ptr %%bptr
+  ret double %%bnumber
 bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret double 0.0
 }
 
 define internal i64 @scute_math_float(double %%value) {
@@ -315,8 +492,8 @@ ok:
   %%tagged = call i64 @scute_math_float(double %%result)
   ret i64 %%tagged
 domain:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 }
 
 define internal i64 @scute_math_fabs(i64 %%value) {
@@ -342,8 +519,8 @@ convert:
   %%tagged = call i64 @scute_tag_int(i64 %%integer)
   ret i64 %%tagged
 bad:
-  call void @scute_rt_error(ptr %s)
-  unreachable
+  call void @scute_raise(ptr %s)
+  ret i64 3
 }
 
 define internal i64 @scute_math_floor(i64 %%value) {
@@ -426,36 +603,160 @@ entry:
 		}
 		e.line("  ret i64 %%result")
 		e.line("err:")
-		e.line("  call void @scute_rt_error(ptr %s)", arityError)
-		e.line("  unreachable")
+		e.line("  call void @scute_raise(ptr %s)", arityError)
+		e.line("  ret i64 3")
 		e.line("}")
 		e.line("")
 	}
+	if e.usesMath {
+		e.emitMathExtendedSupport()
+	}
 	e.emitTimeSupport()
+	e.emitOSSupport()
+	e.emitFFISupport()
 }
 
 func (e *emitter) emitTimeSupport() {
 	arityError := e.str("TypeError: time function called with the wrong arguments")
-	e.line("declare i64 @scute_rt_time_us()")
-	for _, name := range []string{"time", "perf_counter", "monotonic"} {
-		e.line("define internal i64 @scute_bind_time_%s(i32 %%argc, ptr %%argv, i64 %%kwdict, i64 %%closure) {", name)
-		e.line("entry:")
-		e.line("  %%haskw = icmp ne i64 %%kwdict, 0")
-		e.line("  %%badargc = icmp ne i32 %%argc, 0")
-		e.line("  %%bad = or i1 %%haskw, %%badargc")
-		e.line("  br i1 %%bad, label %%err, label %%ok")
-		e.line("ok:")
-		e.line("  %%us = call i64 @scute_rt_time_us()")
-		e.line("  %%usf = sitofp i64 %%us to double")
-		e.line("  %%secs = fdiv double %%usf, 1000000.0")
-		e.line("  %%tagged = call i64 @scute_float_make(double %%secs)")
-		e.line("  ret i64 %%tagged")
-		e.line("err:")
-		e.line("  call void @scute_rt_error(ptr %s)", arityError)
-		e.line("  unreachable")
-		e.line("}")
-		e.line("")
-	}
+	sleepArity := e.str("TypeError: time.sleep() takes exactly one argument")
+	e.bytesIR(`declare i64 @scute_rt_time_us()
+declare i64 @scute_rt_time_ns()
+declare i64 @scute_rt_monotonic_ns()
+declare void @scute_rt_sleep_ns(i64)
+
+define internal i64 @scute_time_tag_ns(i64 %value) {
+entry:
+  %high = icmp sgt i64 %value, 1152921504606846975
+  %low = icmp slt i64 %value, -1152921504606846976
+  %big = or i1 %high, %low
+  br i1 %big, label %promote, label %small
+small:
+  %tagged = call i64 @scute_tag_int(i64 %value)
+  ret i64 %tagged
+promote:
+  %bigvalue = call i64 @scute_bigint_from_raw(i64 %value)
+  ret i64 %bigvalue
+}
+
+define internal i64 @scute_bind_time_time(i32 %argc, ptr %argv, i64 %kwdict, i64 %closure) {
+entry:
+  %haskw = icmp ne i64 %kwdict, 0
+  %badargc = icmp ne i32 %argc, 0
+  %bad = or i1 %haskw, %badargc
+  br i1 %bad, label %err, label %ok
+ok:
+  %us = call i64 @scute_rt_time_us()
+  %usf = sitofp i64 %us to double
+  %secs = fdiv double %usf, 1000000.0
+  %tagged = call i64 @scute_float_make(double %secs)
+  ret i64 %tagged
+err:
+  call void @scute_rt_error(ptr @@ARITY@@)
+  unreachable
+}
+
+define internal i64 @scute_bind_time_perf_counter(i32 %argc, ptr %argv, i64 %kwdict, i64 %closure) {
+entry:
+  %haskw = icmp ne i64 %kwdict, 0
+  %badargc = icmp ne i32 %argc, 0
+  %bad = or i1 %haskw, %badargc
+  br i1 %bad, label %err, label %ok
+ok:
+  %ns = call i64 @scute_rt_monotonic_ns()
+  %nsf = sitofp i64 %ns to double
+  %secs = fdiv double %nsf, 1000000000.0
+  %tagged = call i64 @scute_float_make(double %secs)
+  ret i64 %tagged
+err:
+  call void @scute_rt_error(ptr @@ARITY@@)
+  unreachable
+}
+
+define internal i64 @scute_bind_time_monotonic(i32 %argc, ptr %argv, i64 %kwdict, i64 %closure) {
+entry:
+  %haskw = icmp ne i64 %kwdict, 0
+  %badargc = icmp ne i32 %argc, 0
+  %bad = or i1 %haskw, %badargc
+  br i1 %bad, label %err, label %ok
+ok:
+  %ns = call i64 @scute_rt_monotonic_ns()
+  %nsf = sitofp i64 %ns to double
+  %secs = fdiv double %nsf, 1000000000.0
+  %tagged = call i64 @scute_float_make(double %secs)
+  ret i64 %tagged
+err:
+  call void @scute_rt_error(ptr @@ARITY@@)
+  unreachable
+}
+
+define internal i64 @scute_bind_time_sleep(i32 %argc, ptr %argv, i64 %kwdict, i64 %closure) {
+entry:
+  %haskw = icmp ne i64 %kwdict, 0
+  %badargc = icmp ne i32 %argc, 1
+  %bad = or i1 %haskw, %badargc
+  br i1 %bad, label %err, label %ok
+ok:
+  %a0p = getelementptr i64, ptr %argv, i64 0
+  %a0 = load i64, ptr %a0p
+  %seconds = call double @scute_math_arg(i64 %a0)
+  %negative = fcmp olt double %seconds, 0.0
+  %clamped0 = select i1 %negative, double 0.0, double %seconds
+  %huge = fcmp ogt double %clamped0, 1.0e9
+  %clamped = select i1 %huge, double 1.0e9, double %clamped0
+  %nanos_d = fmul double %clamped, 1.0e9
+  %nanos = fptosi double %nanos_d to i64
+  call void @scute_rt_sleep_ns(i64 %nanos)
+  ret i64 3
+err:
+  call void @scute_rt_error(ptr @@SLEEPARITY@@)
+  unreachable
+}
+
+define internal i64 @scute_bind_time_time_ns(i32 %argc, ptr %argv, i64 %kwdict, i64 %closure) {
+entry:
+  %haskw = icmp ne i64 %kwdict, 0
+  %badargc = icmp ne i32 %argc, 0
+  %bad = or i1 %haskw, %badargc
+  br i1 %bad, label %err, label %ok
+ok:
+  %ns = call i64 @scute_rt_time_ns()
+  %tagged = call i64 @scute_time_tag_ns(i64 %ns)
+  ret i64 %tagged
+err:
+  call void @scute_rt_error(ptr @@ARITY@@)
+  unreachable
+}
+
+define internal i64 @scute_bind_time_perf_counter_ns(i32 %argc, ptr %argv, i64 %kwdict, i64 %closure) {
+entry:
+  %haskw = icmp ne i64 %kwdict, 0
+  %badargc = icmp ne i32 %argc, 0
+  %bad = or i1 %haskw, %badargc
+  br i1 %bad, label %err, label %ok
+ok:
+  %ns = call i64 @scute_rt_monotonic_ns()
+  %tagged = call i64 @scute_time_tag_ns(i64 %ns)
+  ret i64 %tagged
+err:
+  call void @scute_rt_error(ptr @@ARITY@@)
+  unreachable
+}
+
+define internal i64 @scute_bind_time_monotonic_ns(i32 %argc, ptr %argv, i64 %kwdict, i64 %closure) {
+entry:
+  %haskw = icmp ne i64 %kwdict, 0
+  %badargc = icmp ne i32 %argc, 0
+  %bad = or i1 %haskw, %badargc
+  br i1 %bad, label %err, label %ok
+ok:
+  %ns = call i64 @scute_rt_monotonic_ns()
+  %tagged = call i64 @scute_time_tag_ns(i64 %ns)
+  ret i64 %tagged
+err:
+  call void @scute_rt_error(ptr @@ARITY@@)
+  unreachable
+}
+`, "@@ARITY@@", arityError, "@@SLEEPARITY@@", sleepArity)
 }
 
 // mathFunctions is the fixed binder order for math function values.

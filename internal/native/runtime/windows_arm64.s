@@ -39,6 +39,9 @@
 .extern ExitProcess
 .extern VirtualAlloc
 .extern GetSystemTimeAsFileTime
+.extern GetCommandLineA
+.extern GetTickCount64
+.extern Sleep
 
 // Check that \value fits the signed 61-bit integer payload range.
 .macro CHECK_RANGE value, err
@@ -94,6 +97,80 @@ scute_rt_time_us:
     mov x2, #10
     udiv x0, x0, x2
     add sp, sp, #16
+    ret
+
+// ---------------------------------------------------------------------------
+// long scute_rt_time_ns(void)
+// Wall-clock nanoseconds since the Unix epoch through GetSystemTimeAsFileTime.
+// ---------------------------------------------------------------------------
+.globl scute_rt_time_ns
+.p2align 2
+scute_rt_time_ns:
+    stp x29, x30, [sp, #-32]!
+    mov x29, sp
+    sub sp, sp, #16
+    mov x0, sp
+    bl GetSystemTimeAsFileTime
+    ldr x0, [sp]
+    movz x1, #0x8000
+    movk x1, #0xD53E, lsl #16
+    movk x1, #0xB1DE, lsl #32
+    movk x1, #0x019D, lsl #48
+    sub x0, x0, x1
+    mov x2, #100
+    mul x0, x0, x2
+    add sp, sp, #16
+    ldp x29, x30, [sp], #32
+    ret
+
+// ---------------------------------------------------------------------------
+// long scute_rt_monotonic_ns(void)
+// Monotonic milliseconds from GetTickCount64 scaled to nanoseconds.
+// ---------------------------------------------------------------------------
+.globl scute_rt_monotonic_ns
+.p2align 2
+scute_rt_monotonic_ns:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    bl GetTickCount64
+    movz x1, #0x4240
+    movk x1, #0x000F, lsl #16
+    mul x0, x0, x1
+    ldp x29, x30, [sp], #16
+    ret
+
+// ---------------------------------------------------------------------------
+// void scute_rt_sleep_ns(long nanos)
+// Sleeps by rounding nanoseconds up to milliseconds and calling Sleep.
+// ---------------------------------------------------------------------------
+.globl scute_rt_sleep_ns
+.p2align 2
+scute_rt_sleep_ns:
+    cmp x0, #0
+    b.le Lsleep_ns_done
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    movz x3, #0x423F
+    movk x3, #0x000F, lsl #16
+    add x1, x0, x3
+    movz x2, #0x4240
+    movk x2, #0x000F, lsl #16
+    udiv x0, x1, x2
+    bl Sleep
+    ldp x29, x30, [sp], #16
+Lsleep_ns_done:
+    ret
+
+// ---------------------------------------------------------------------------
+// const char* scute_rt_command_line(void)
+// ---------------------------------------------------------------------------
+.globl scute_rt_command_line
+.p2align 2
+scute_rt_command_line:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    bl GetCommandLineA
+    ldp x29, x30, [sp], #16
     ret
 
 // ---------------------------------------------------------------------------

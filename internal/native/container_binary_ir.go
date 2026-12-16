@@ -202,13 +202,42 @@ check_str:
 check_percent:
   %%op_mod0 = icmp eq i64 %%op, 5
   %%str_mod = and i1 %%a_str, %%op_mod0
-  br i1 %%str_mod, label %%percent_format, label %%check_seq
+  br i1 %%str_mod, label %%percent_format, label %%check_bytes
 percent_format:
   ; A percent sign on a str is Python's percent-formatting operator, not
   ; modulo. The formatting implementation is a feature gap, so say so instead
   ; of raising the generic arithmetic TypeError.
   call void @scute_raise(ptr %s)
   ret i64 3
+check_bytes:
+  %%ak = call i64 @scute_bytes_kind(i64 %%a)
+  %%bk = call i64 @scute_bytes_kind(i64 %%b)
+  %%ak_nonzero = icmp ne i64 %%ak, 0
+  %%bk_nonzero = icmp ne i64 %%bk, 0
+  %%any_bytes = or i1 %%ak_nonzero, %%bk_nonzero
+  br i1 %%any_bytes, label %%bytes_op, label %%check_seq
+bytes_op:
+  br i1 %%op_add, label %%bytes_add, label %%bytes_check_mul
+bytes_add:
+  %%both_bytes = and i1 %%ak_nonzero, %%bk_nonzero
+  br i1 %%both_bytes, label %%bytes_add_ok, label %%delegate
+bytes_add_ok:
+  %%bjoined = call i64 @scute_bytes_concat(i64 %%a, i64 %%b, i64 %%ak)
+  ret i64 %%bjoined
+bytes_check_mul:
+  br i1 %%op_mul, label %%bytes_mul, label %%delegate
+bytes_mul:
+  %%bytes_right_int = and i1 %%ak_nonzero, %%b_small
+  br i1 %%bytes_right_int, label %%bytes_mul_left, label %%bytes_mul_right_check
+bytes_mul_left:
+  %%brep_a = call i64 @scute_bytes_repeat(i64 %%a, i64 %%b)
+  ret i64 %%brep_a
+bytes_mul_right_check:
+  %%bytes_left_int = and i1 %%bk_nonzero, %%a_small
+  br i1 %%bytes_left_int, label %%bytes_mul_right, label %%delegate
+bytes_mul_right:
+  %%brep_b = call i64 @scute_bytes_repeat(i64 %%b, i64 %%a)
+  ret i64 %%brep_b
 check_seq:
   %%a_list = icmp eq i64 %%at, 6
   %%b_list = icmp eq i64 %%bt, 6

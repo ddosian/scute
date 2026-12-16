@@ -127,9 +127,9 @@ func TestNativePureStdlibBatch2CompileDiagnostics(t *testing.T) {
 		message string
 	}{
 		{
-			name:    "json dump is unavailable",
-			source:  "from json import dump\n",
-			message: `cannot import name "dump" from built-in module "json"`,
+			name:    "json encoder is unavailable",
+			source:  "from json import JSONEncoder\n",
+			message: `cannot import name "JSONEncoder" from built-in module "json"`,
 		},
 		{
 			name:    "re purge is unavailable",
@@ -193,7 +193,7 @@ from pathlib import Path
 from dataclasses import dataclass
 
 try:
-    re.compile("(?=a)")
+    re.compile("(?<=a)")
 except re.error:
     print("regex rejected")
 
@@ -218,12 +218,14 @@ try:
 except TypeError:
     print("frozen rejected")
 
+print(Path.cwd().is_absolute())
+
 try:
-    Path.cwd()
-except AttributeError:
-    print("filesystem absent")
+    Path("x").stat(follow_symlinks=False)
+except NotImplementedError:
+    print("symlink stat rejected")
 `)
-	want := "regex rejected\njson type rejected\nunicode rejected\nfrozen rejected\nfilesystem absent\n"
+	want := "regex rejected\njson type rejected\nunicode rejected\nfrozen rejected\nTrue\nsymlink stat rejected\n"
 	if run.stdout != want {
 		t.Fatalf("stdout = %q, want %q (stderr: %s)", run.stdout, want, run.stderr)
 	}

@@ -19,11 +19,30 @@
 // The runtime uses Linux syscalls directly (write = 64, exit = 93) through
 // svc #0. No libc functions are called.
 
+.data
+.p2align 3
+.globl scute_rt_argc_value
+.hidden scute_rt_argc_value
+scute_rt_argc_value:
+    .quad 0
+.globl scute_rt_argv_value
+.hidden scute_rt_argv_value
+scute_rt_argv_value:
+    .quad 0
+
 .text
 
 .globl _start
 .p2align 2
 _start:
+    ldr x9, [sp]
+    add x10, sp, #8
+    adrp x11, :got:scute_rt_argc_value
+    ldr x11, [x11, :got_lo12:scute_rt_argc_value]
+    str x9, [x11]
+    adrp x11, :got:scute_rt_argv_value
+    ldr x11, [x11, :got_lo12:scute_rt_argv_value]
+    str x10, [x11]
     bl main
     bl scute_rt_exit
 
@@ -98,6 +117,68 @@ scute_rt_time_us:
 Ltime_failed:
     add sp, sp, #32
     mov x0, #0
+    ret
+
+// ---------------------------------------------------------------------------
+// long scute_rt_time_ns(void)
+// Wall-clock nanoseconds since the Unix epoch through clock_gettime.
+// ---------------------------------------------------------------------------
+.globl scute_rt_time_ns
+.p2align 2
+scute_rt_time_ns:
+    mov x2, #0
+    b Lclock_ns
+.globl scute_rt_monotonic_ns
+.p2align 2
+scute_rt_monotonic_ns:
+    mov x2, #1
+Lclock_ns:
+    sub sp, sp, #32
+    mov x0, x2
+    mov x1, sp
+    mov x8, #113
+    svc #0
+    cbnz x0, Lclock_ns_failed
+    ldr x0, [sp]
+    ldr x1, [sp, #8]
+    movz x3, #0xCA00
+    movk x3, #0x3B9A, lsl #16
+    mul x0, x0, x3
+    add x0, x0, x1
+    add sp, sp, #32
+    ret
+Lclock_ns_failed:
+    add sp, sp, #32
+    mov x0, #0
+    ret
+
+// ---------------------------------------------------------------------------
+// void scute_rt_sleep_ns(long nanos)
+// Sleeps through nanosleep. A non-positive duration returns immediately.
+// ---------------------------------------------------------------------------
+.globl scute_rt_sleep_ns
+.p2align 2
+scute_rt_sleep_ns:
+    cmp x0, #0
+    b.le Lsleep_ns_done
+    sub sp, sp, #32
+    movz x9, #0xCA00
+    movk x9, #0x3B9A, lsl #16
+    udiv x2, x0, x9
+    mul x3, x2, x9
+    sub x3, x0, x3
+    str x2, [sp]
+    str x3, [sp, #8]
+    str xzr, [sp, #16]
+    str xzr, [sp, #24]
+    mov x0, sp
+    mov x1, sp
+    add x0, sp, #0
+    add x1, sp, #16
+    mov x8, #101
+    svc #0
+    add sp, sp, #32
+Lsleep_ns_done:
     ret
 
 // ---------------------------------------------------------------------------

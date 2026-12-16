@@ -14,16 +14,24 @@ the only package that knows the full sequence.
 `compiler.Driver` exposes four entry points that share the same frontend:
 
 ```go
-Check(ctx, Options) (Result, error)           // source -> semantic diagnostics
-Compile(ctx, Options) (Result, error)         // frontend + lowering -> verified IR
+Check(ctx, Options) (Result, error)           // source -> semantic diagnostics (no import graph)
+Compile(ctx, Options) (Result, error)         // frontend + import graph + lowering/opt -> verified IR
 Build(ctx, Options, output) (Result, error)   // verified IR -> native executable
 Run(ctx, Options, stdin, stdout, stderr)      // build temporary executable + execute
 ```
 
-`Options` carries the display filename and the source bytes. `Result` carries
-the loaded `*source.File`, the parsed AST, semantic info, verified IR, the
-diagnostics collected, the executable path and the program exit status. `scute
-build` and `scute compile` map onto `Build`; `scute run` maps onto `Run`.
+`Options` carries the display filename, source bytes, `DisableOptimization`,
+`DisableImportResolution` (single-module acceptance scans), `OptimizerTrace`,
+`SearchPaths` (entry directory is prepended by the driver; `-I`/`--import-path`
+and `PYTHONPATH`), `LibraryPaths` (`--library-path` and `SCUTE_LIBRARY_PATH`),
+`Target`, `ProgramArgs` (passed by `Run` after the executable path) and
+`WorkingDir` (used by `Run` as the child process working directory). `Result`
+carries the loaded `*source.File`, parsed AST, semantic info, verified/optimised
+IR (`SearchPaths`, `LibraryPaths`, `NativeBindings`, `NativeModules`, and module
+metadata with all package paths/`__all__`), diagnostics, output path and exit
+status. `scute check` maps onto `Check`; `scute build`/`compile` onto `Build`;
+`scute run` onto `Run`, which executes only the host target and forwards
+`ProgramArgs`/`WorkingDir` and standard streams.
 
 Failure classification:
 
@@ -234,6 +242,22 @@ typed control-flow graph.
 
 Responsibilities:
 
+- before lowering, `internal/compiler/imports.go` builds the module graph:
+  resolve local `.py` modules, regular packages, multi-portion PEP 420
+  namespace packages, installed pure packages on `SearchPaths` and embedded
+  pure-Python packages/modules (compiled through the normal frontend with
+  `<stdlib>` display filenames); reject missing modules (`IMP001`), static
+  cycles (`IMP002`), unsupported import forms (`IMP003`), missing from-import
+  names (`IMP004`), bad relative imports (`IMP005`), extension-only modules
+  (`IMP006`) and missing static `__all__` exports (`IMP007`); discover literal
+  `__import__`/`importlib.import_module` targets (with traversal confinement and
+  deferred missing literals); for non-literal dynamic imports load all embedded
+  pure-Python built-ins and mark native/FFI built-ins reachable; honor static
+  list/tuple string-literal `__all__` for star exports; record package primary
+  and all namespace paths; distinguish local/embedded/built-in modules so local
+  sources shadow embedded packages and built-ins; track `NativeBindings` (FFI
+  modules such as `_sdl2`) and `NativeModules` (native modules such as `math`)
+  for link gating;
 - make Python evaluation order explicit, left to right, with single evaluation
   of augmented-assignment targets and subexpressions;
 - lower short-circuit boolean operators and chained comparisons without
@@ -243,6 +267,12 @@ Responsibilities:
   regions;
 - lower function and class creation, defaults, decorators, closures and cells;
 - lower comprehensions and generators into functions and suspension protocols;
+- lower modules as additional top-level units with namespaced globals, module
+  objects, `sys.modules` registration hooks, `__import__` dispatch, package
+  `__path__` metadata, `__all__` star imports and `sys.path`/`sys.argv`
+  materialization;
+- lower bytes/file/stat/FFI pointer kinds and calls to their emitted helpers
+  and target-aware platform/FFI/math bridges;
 - attach source ranges to instructions and line entries.
 
 Guarantees:
@@ -293,28 +323,40 @@ after every transformation. A verifier failure is a compiler bug.
 
 ## 8. Stage: optimizer
 
-**Package:** `internal/optimizer` (planned)
+**Package:** `internal/optimizer` (implemented, Phase 8)
 
 Input: verified IR.
 
-Produces: verified IR with identical observable behaviour.
+Produces: verified IR with identical observable behaviour. `Optimize` runs the
+default pipeline in fixed-point rounds (`OptimizeWithTrace` writes a
+deterministic pass/change/IR trace when requested); every pass verifies the IR
+after mutating it. The ordered default pipeline is: `constant-fold`,
+`constant-propagation`, `constant-fold` again,
+`local-elimination`, `inline`, `control-flow-simplify`, `loop-rotation`,
+`dead-code-elimination`. Cached analyses are invalidated after each mutating
+pass.
 
 Rules:
 
 - passes are explicit, ordered and deterministic;
-- each pass documents which invariants it preserves and what it requires;
-- constant folding must implement Python semantics exactly, including
-  arbitrary-precision integers, float edge cases and exceptions raised by the
-  folded operation;
+- constant folding covers exact arbitrary-precision integers up to the
+  runtime's result-size bound, decoded string literals and numeric operations
+  whose Python semantics and exception contract match the runtime (including
+  float/mixed edge handling); no host shortcuts;
+- local elimination removes dead ordinary-local stores/redundant loads and
+  exposes single-definition local callees; selective inlining expands only
+  bounded non-raising direct calls; control-flow simplification and DCE remove
+  unreachable blocks/unused constants; loop rotation keeps guarded semantics;
 - no pass may change evaluation order, exception identity, traceback line
   information representing a real source operation, or object identity that
   Python can observe;
-- the verifier runs after the pass pipeline;
-- optimised and unoptimised execution must agree on the full differential
-  corpus.
+- the verifier runs after every pass and the full pipeline;
+- optimised and unoptimised execution must agree on the differential fixtures
+  and corpus (covered by the equivalence/fuzz suites).
 
-Initially the optimizer is empty. It exists as a package boundary so passes have
-a home, not as a placeholder that claims optimisation.
+Native inline caches for attribute/dict-subscript lookup are emitted by the
+backend (`internal/native/inline_cache_ir.go`) with epoch invalidation under
+monkey patching rather than IR passes here.
 
 ---
 
@@ -343,11 +385,15 @@ differs from the host, then invokes `clang`:
 clang -O2 -nostdlib -w [-target TRIPLE -fuse-ld=lld] -o OUTPUT module.ll runtime.s [link flags]
 ```
 
-Host link flags:
+Host link flags (conditional on bridge requirements `emitNeeds`):
 
-- macOS: `-Wl,-e,_start -lSystem`;
-- Linux: `-Wl,-e,_start`;
-- Windows: `-Wl,/entry:scute_start -Wl,/subsystem:console -Wl,kernel32.lib`.
+- macOS: `-Wl,-e,_start -lSystem` (libSystem serves dyld and the optional POSIX
+  file/OS bridge; simple programs call no libc);
+- Linux: `-Wl,-e,_start`; host-target builds append `-lc` when platform/FFI/math
+  is needed, `-ldl` for FFI and `-lm` for math. Simple Linux programs stay
+  libc-free;
+- Windows: `-Wl,/entry:scute_start -Wl,/subsystem:console -Wl,kernel32.lib`;
+  kernel32 supplies runtime and expanded platform/FFI bridge symbols.
 
 Cross-target link flags additionally pass `-target` for the target triple and
 `-fuse-ld=lld`, plus target support assets:
@@ -355,45 +401,73 @@ Cross-target link flags additionally pass `-target` for the target triple and
 - Darwin cross: `-L<build-dir> -lSystem` with an embedded `libSystem.tbd` stub
   (no macOS SDK needed);
 - Windows cross: `-Wl,-libpath:<build-dir> -Wl,kernel32.lib` with an embedded
-  minimal `kernel32` import library for amd64 or arm64 (no Windows SDK needed);
-- Linux cross: the same `-Wl,-e,_start` entry flag with lld producing ELF.
+  expanded `kernel32` import library for amd64 or arm64 (no Windows SDK needed);
+- Linux cross: the same `-Wl,-e,_start` entry flag with lld producing ELF; any
+  needed libc/libm/dl metadata is unavailable in this no-sysroot path.
 
-Supported targets are `darwin/arm64`, `darwin/amd64`, `linux/arm64`,
-`linux/amd64`, `windows/amd64` and `windows/arm64` (ADR-0014). Cross builds
-require clang with all LLVM targets and `ld.lld`, `ld64.lld` and `lld-link` on
-`PATH`. On macOS, `libSystem` is linked only for the dynamic loader; generated
-code and the runtime do not call libc. The resulting executable is made mode
-`0755`. `native.Artifact` carries the executable path and, for `scute run`, the
+`native.Compile` rejects before `clang` where bridge requirements are
+unsupported for the target: POSIX platform-bridge (file/OS) programs cannot be
+cross-compiled to non-host POSIX targets; Linux-target FFI programs cannot be
+cross-compiled from another host; any math/libm program fails for Windows and
+non-host targets (host Linux links `-lm`); Windows-target file/OS programs use
+the kernel32 bridge. Supported targets are `darwin/arm64`, `darwin/amd64`,
+`linux/arm64`, `linux/amd64`, `windows/amd64` and `windows/arm64` (ADR-0014).
+Cross builds require clang with all LLVM targets and `ld.lld`, `ld64.lld` and
+`lld-link` on `PATH`. The resulting executable is made mode `0755`.
+`native.Artifact` carries the executable path and, for `scute run`, the
 temporary directory to remove.
 
 Contract:
 
 - receives no AST, symbol tables or source file; the driver owns paths and
-  process execution;
-- the generated LLVM IR is deterministic for identical input and options;
+  process execution and passes the IR metadata (`SearchPaths`, `LibraryPaths`,
+  `NativeBindings`, `NativeModules`, module/package/`__all__` metadata);
+- the generated LLVM IR is target-aware and deterministic for identical input,
+  options and target;
 - unsupported IR operations, literals, parameter kinds, cells/free variables,
-  starred displays, keyword call arguments and other unimplemented constructs
-  return an explicit `native: ... not supported yet` error before `clang` runs;
+  starred displays/call arguments, keyword call arguments and other
+  unimplemented constructs return an explicit `native: ... not supported yet`
+  error before `clang` runs; validation of FFI declarations rejects unsupported
+  C shapes explicitly at emission time;
 - `clang` is `SCUTE_CLANG` when set, otherwise `clang` from `PATH`; its stdout
   and stderr are captured and returned with the failure;
 - output is written directly to the requested path. Atomic publication is a
   follow-up, not a current guarantee;
 - native executables are platform- and toolchain-specific and have no artifact
   compatibility promise;
-- the runtime and linker flags are selected by the requested target
-  (`GOOS`/`GOARCH`), defaulting to the host; an unknown target or missing runtime
-  is an explicit operational error;
+- the runtime, emitted bridges and linker flags are selected by the requested
+  target (`GOOS`/`GOARCH`), defaulting to the host; an unknown target or missing
+  runtime is an explicit operational error;
 - Windows targets append `.exe` to an output path that lacks it; CLI default
   output paths follow the target OS.
 
 Instruction selection is direct: each supported verified IR operation becomes
-LLVM IR plus calls into the assembly runtime. The backend compiles the textual
-IR with `clang -O2`; because optimisation and instruction selection can lower
-aggregate zeroing/copies and string scans to standard-libc symbols even under
-`-nostdlib`, every module embeds small freestanding `memset`, `memcpy`,
-`memmove`, `memcmp`, `bcmp`, `bzero`, `__bzero` and `strlen` definitions using
-volatile byte accesses. This keeps generated executables free of libc calls on
-all six targets, including cross-links with no target sysroot.
+LLVM IR plus calls into the assembly runtime or target-independent emitted
+helpers. The backend compiles the textual IR with `clang -O2`; because
+optimisation and instruction selection can lower aggregate zeroing/copies and
+string scans to standard-libc symbols even under `-nostdlib`, every module
+embeds small freestanding `memset`, `memcpy`, `memmove`, `memcmp`, `bcmp`,
+`bzero`, `__bzero` and `strlen` definitions using volatile byte accesses. This
+keeps simple generated executables free of libc calls on all six targets,
+including cross-links with no target sysroot; only programs that use optional
+host bridges reference their expected libc/libm/loader/kernel32 symbols.
+
+Target-aware emission also gates and emits:
+
+- the POSIX or Windows platform bridge (`scute_os_*` wrappers/declarations)
+  only when file I/O, `os`, streams, environment or stat is used; otherwise
+  internal stubs call `scute_rt_error`;
+- FFI loader/wrapper/binder IR (`scute_ffi_*`, `dlopen`/`dlsym`/`dlerror` or
+  `LoadLibraryExW`/`GetProcAddress`/`GetLastError`) only when
+  `ir.Program.NativeBindings`/reached `_sdl2` imports require it; otherwise
+  stub init helpers emit no loader symbols. Library roots come from
+  `ir.Program.LibraryPaths`, resolved at runtime when the FFI module is
+  imported;
+- extended math IR/libm declarations only when `ir.Program.NativeModules`/
+  imports reach `math` (`usesMath`); core math helpers remain hand-written;
+- bytes/bytearray (kinds 34/35) and file/stat/pointer (36–38) helpers and their
+  runtime support, plus `sys.path`/`sys.modules`/`sys.argv`/stream and dynamic
+  import dispatcher helpers.
 
 Scalar operations emit guarded inline fast paths before calling the generic
 helpers: int/bool add/subtract/multiply, ordering/equality comparisons and
@@ -403,57 +477,51 @@ helper. The contract is specified in [NATIVE.md](NATIVE.md).
 
 ### Implemented native subset
 
-The bootstrap native backend supports, on macOS/arm64:
+The native backend supports the documented subset on all six targets (see
+`docs/LANGUAGE_SUPPORT.md` for the authoritative rows and evidence):
 
-- module-level code;
-- integer, float, boolean, string, `None`, list, tuple, dict, set and `range`
-  values;
-- `print` with positional arguments;
-- f-strings, string concatenation/repetition, comparison and substring
-  membership;
-- `str`/`repr`/`bool`/`int`/`float` conversions;
-- `list`/`tuple`/`sorted`/`sum`/`min`/`max`/`enumerate`/`zip`/`reversed`/
-  `abs`/`all`/`any` builtins;
-- direct built-in methods on lists, dicts, sets and strings, and user-defined
-  bound methods;
-- arithmetic, comparisons and big-integer add/sub/mul with exact printing,
-  including container equality, membership and set operators;
-- `len` for `str`, `list`, `tuple`, `dict`, `set` and `range`;
-- assignment, including list item assignment and dict assignment/deletion;
-- `if` and `while`;
-- `for` over list, tuple, dict, set, `range` and `str`, with `break`, `continue`
-  and loop `else`;
-- list, dict and set comprehensions;
-- slicing, unpacking and sequence/structure displays;
-- user-defined functions with positional, keyword, default, keyword-only,
-  `*args` and `**kwargs` parameters, `return` and recursion;
-- closures, cells, indirect calls and function decorators;
-- class and instance namespaces, `__init__`, attribute access, bound methods and
-  one-argument `type()`;
-- descriptors, `property`, `__set_name__`, attribute hooks and `__slots__`;
-- multiple/diamond inheritance, C3 MRO, `__mro__` and `super()`;
-- built-in type objects, `isinstance`/`issubclass`, `getattr`/`setattr`/
-  `delattr`, `vars`/`dir`/`__dict__` and `__getattribute__`;
-- rich comparisons, reflected/in-place operator hooks and `NotImplemented`;
-- basic generators (`yield`, `next`, `for` and single-pass exhaustion);
-- exception values with `raise`/`raise ... from`, uncaught reporting,
-  catchable lookup/arithmetic/unpack/iteration failures and minimal
-  `try`/`except`/`finally`;
-- `with` / synchronous context managers;
-- local absolute modules, packages and relative imports;
-- the pinned `sys`/`math`/`os`/`time`/`builtins` standard-library subset;
-- f-string `.[0-9]f` fixed-point format specs;
-- big-integer arithmetic, bitwise, shifts, power, floor-div/mod, comparisons,
-  conversions and exact mixed numeric semantics.
+- module-level code; `int` with exact big integers, `float`, `bool`, `None`,
+  `str`, `bytes`, `bytearray`, `list`, `tuple`, `dict`, `set`, `range`;
+  `print` with `sep`/`end`/`file`/`flush`; f-strings with `.[0-9]f` specs;
+- containers/slicing/unpacking/comprehensions, arithmetic/comparisons, dict
+  union, set operators, `len`, conversions, `sorted`/`sum`/`min`/`max`/
+  `enumerate`/`zip`/`reversed`/`abs`/`all`/`any`/`next` builtins;
+- functions/closures/cells/indirect calls/decorators with full positional,
+  keyword, default, keyword-only, `*args`/`**kwargs` binding; recursion;
+- classes/instances, bound methods, descriptors/properties/`__slots__`,
+  multiple/diamond inheritance with C3 MRO/`super()`, metaclasses/class hooks,
+  introspection, operator overloading, `with`, `match`;
+- full exception support (built-in/user classes, chains, groups/`except*`,
+  notes, uncaught traceback frames with flattened uncaught group text);
+- generators with `yield from`/`send`/`throw`/`close`, generator expressions,
+  single-shot coroutines and synchronous async iteration/`async for`/`async
+  with` (no scheduler);
+- bytes/bytearray with UTF-8/ASCII/Latin-1 codecs and documented methods;
+  file I/O/open/file objects/streams over the target platform bridge;
+- imports: static module graph with `sys.path` snapshot, `sys.modules`, real
+  `__import__`/`importlib.import_module`, literal dynamic discovery,
+  multi-portion namespace packages (all `__path__` portions), embedded and
+  installed pure packages, static `__all__` star imports, `IMP` diagnostics;
+- native `sys`/`math`/`os`/`os.path`/`time`/`builtins` and compiler-declared
+  `_sdl2` FFI binding; embedded pure-Python `collections` (with
+  `collections.abc`/`OrderedDict`), `itertools`, `functools`, `json`, `re`,
+  `pathlib`, `dataclasses`, `bisect`, `heapq`, `string`, `textwrap`,
+  `statistics`, `importlib`, `io`, `csv`, `posixpath`/`os.path`, `abc`,
+  `enum`, `types`, `typing`, `datetime` and the Scute-native `pygame` subset;
+- f-string `.[0-9]f` fixed-point format specs; big-integer/exact numeric
+  semantics.
 
-Everything else — metaclasses and class hooks, full `try`/`except`/`else`
-review and user exception classes, traceback frames, implicit exception context
-and groups, `yield from`, `send`/`throw`/`close`, generator expressions, the
-standard library outside the documented subset, `match`, async,
-`int(s, base)`/`hex`/`oct`/`bin`, unary operator dunders, some float-power/repr
-ulp edges, star-expanded call arguments and unsupported built-in method forms —
-is unsupported. The backend returns an explicit error naming the construct.
-There is no fallback to a bytecode VM.
+Everything else — `__traceback__`/source-line echo, `%` formatting, other
+f-string specs, `int(s, base)`/`hex`/`oct`/`bin`, unary operator dunders,
+metaclass `__call__`/class-header `**kwargs`, star-expanded call arguments,
+unsupported built-in method forms, `memoryview`/unlisted codecs, buffered or
+newline-translating file options, PathLike/bytes paths, OS `lstat`/process APIs,
+arbitrary Python FFI declarations, CPython binary extensions (`IMP006`),
+SDL2_ttf/mixer/non-BMP SDL2_image features, threads/GIL/callbacks, and
+cross-target cases blocked by bridge/link requirements — is unsupported. The
+backend returns an explicit error naming the construct (or an explicit runtime
+error where compile-time decision is impossible). There is no fallback to a
+bytecode VM.
 
 Testing: deterministic LLVM IR emission, rejection of unsupported IR, native
 execution of the supported subset, integration tests for `build`/`compile`/`run`
@@ -476,34 +544,51 @@ results.
 
 Responsibilities:
 
-- the 64-bit tagged value model (integer, boolean, `None`, string);
-- runtime-owned storage; allocation and reclamation are not implemented yet;
-- runtime routines for truthiness, unary/binary operations, comparison, printing
-  and error reporting (`scute_rt_*` declarations in the generated IR);
+- the 64-bit tagged value model (integer, boolean, `None`, string, float, list,
+  tuple and boxed kinds 8–38 including bytes/bytearray/file/stat/FFI handles);
+- runtime-owned storage with a general mapping-based allocator and fixed float
+  pool; allocation/reclamation semantics are documented in `NATIVE.md` §11
+  (no GC yet);
+- assembly runtime routines for truthiness, unary/binary/comparison primitives,
+  printing/writing, error reporting, mapping, process entry/exit, `argc`/`argv`
+  capture (Windows command-line forwarding), wall/monotonic clocks and sleep
+  (`scute_rt_*` declarations in generated IR);
+- emitted target-independent LLVM IR helpers for containers, strings,
+  bytes/bytearray/codecs, files/streams, OS/environment/stat, modules/imports,
+  exceptions/frames, classes/descriptors/generators/coroutines and math
+  (including host bridge/wrapper/loader IR when required);
 - process entry (`_start` on macOS/Linux, `scute_start` on Windows) and exit
-  through the platform path;
-- raw syscalls: `write` for stdout/stderr, `exit` for status, later
-  `mmap`/`munmap` for allocation.
+  through the platform path; raw syscalls on Darwin/Linux and kernel32 calls
+  on Windows (plus optional target-aware host bridges only when used).
 
-Error handling is deliberately bootstrap-level:
+Error handling:
 
-- runtime errors (division by zero, integer overflow, unsupported type, missing
-  global) call `scute_rt_error`, which writes a short message to stderr and exits
-  with a non-zero status;
-- there are no exception values, `try`/`except`, traceback frames or
-  source-line metadata yet;
+- converted Python failures (lookup/call/attribute, arithmetic/comparison,
+  unpack, iteration, unhashable/exhausted-next, OS/file/codec, FFI marshalling
+  and math type/domain/range errors) publish exceptions on the cooperative
+  channel (ADR-0012) and are catchable by `try`/`except`/`except*`; uncaught
+  exceptions render file/line/function frames, chains and notes and exit 1.
+- `scute_rt_error` remains for internal invariants and a few legacy arity
+  paths (for example some `time` binders): it writes a short message to stderr
+  and exits non-zero.
+- `__traceback__` objects, source-line echo and the nested uncaught group tree
+  are not emitted (see `COMPATIBILITY.md`).
 - the runtime never parses Python source and has no bytecode input.
 
 The former Go `internal/runtime` object model and the `internal/vm`/`internal/irvm`
-executors have been deleted. There is no C runtime.
+executors have been deleted. There is no general C runtime or generated C;
+optional host bridges call libc/kernel32/libm/loader symbols only in programs
+that need file/OS, FFI or math support.
 
-Deliberate divergences (64-bit integers, UTF-8 byte strings, no memory
-reclamation, no exceptions, limited builtins) are recorded in
+Deliberate divergences (no memory reclamation, UTF-8/limited bytes codecs,
+unbuffered files/integer stat times/Darwin monotonic alias, frozen runtime
+import path/dynamic-import limits, host-libm math, compiler-owned FFI/pygame
+subset, flattened uncaught groups) are recorded in
 [COMPATIBILITY.md](COMPATIBILITY.md).
 
-Testing: runtime coverage through source-driven native execution tests, CPython
-differentials over the supported subset, error-path and exit-status tests, and
-toolchain-failure tests.
+Testing: source-driven native execution tests, differential fixtures/corpus,
+file/OS/bytes/FFI/pygame runtime tests, error-path/exit-status tests, cross-link
+restriction tests and toolchain-failure tests.
 
 
 
@@ -554,15 +639,36 @@ stage -> diagnostics.Bag -> Result.Diagnostics -> CLI renderer -> stderr
 Implemented commands for the native backend:
 
 ```
-scute check FILE [--json]                               frontend diagnostics only; no toolchain needed
-scute build FILE [-o PATH] [--target OS/ARCH] [--json]  full pipeline; writes a target executable
-scute compile FILE [-o PATH] [--target OS/ARCH] [--json] alias for build
-scute run FILE [--json]                                 build a temporary host executable and run it
+scute check FILE [-I DIR] [--import-path DIR] [--library-path DIR] [--json]
+scute build FILE [-o PATH] [--target OS/ARCH] [-I DIR] [--import-path DIR]
+                 [--library-path DIR] [--json]
+scute compile FILE [-o PATH] [--target OS/ARCH] [-I DIR] [--import-path DIR]
+                   [--library-path DIR] [--json]
+scute run FILE [ARG...] [-I DIR] [--import-path DIR] [--library-path DIR]
+           [--json]
 ```
 
-- `--json` may appear before or after `FILE`; `build`/`compile` also accept
-  `--json=true|false`. JSON diagnostics go to stderr so `run` program output on
-  stdout is unchanged.
+- `--json` may appear before or after `FILE` for check/build/compile;
+  `build`/`compile` also accept `--json=true|false`. For `run`, option parsing
+  stops at `FILE`, so global flags (`-I`/`--import-path`/`--library-path`/
+  `--json`) must appear before `FILE`; everything after `FILE` is a program
+  argument passed through verbatim (even if it looks like a flag). JSON
+  diagnostics go to stderr so `run` program output on stdout is unchanged.
+- `-I DIR` / `--import-path DIR` (also `=DIR`) repeat to add import search
+  roots after the entry file's directory; `PYTHONPATH` entries are appended in
+  order. Roots are cleaned and deduplicated, missing roots are tolerated and
+  empty directories are usage errors. The effective clean list is exported to
+  the program as runtime `sys.path`.
+- `--library-path DIR` (also `=DIR`) repeat to add native FFI shared-library
+  roots; `SCUTE_LIBRARY_PATH` path-list entries are appended. Roots are cleaned
+  and deduplicated; missing/non-directory roots are preserved so the runtime
+  can report them in a catchable `ImportError`. Non-empty roots disable the
+  platform-default library search. `scute check`/build never open libraries;
+  linking only records the roots and emits loader support for programs reaching
+  an FFI module.
+- `build`/`compile` write the executable directly to the output path and set
+  mode `0755`. Output is not published through a temporary rename yet; atomic
+  publication is a follow-up.
 
 - `build` compiles the entry module, links the assembly runtime and writes the
   executable. The default output is `FILE` without the `.py` suffix, or
@@ -578,25 +684,32 @@ scute run FILE [--json]                                 build a temporary host e
   `compile` require `-o` when the input is standard input.
 - `check` succeeds silently on a program with no source, lexical, parse or
   semantic errors. Failures are `SRC`/`LEX`/`PAR`/`SEM` diagnostics and exit 1.
-  `check` never discovers or invokes `clang`.
+  `check` stops after semantic analysis: it does not resolve the import graph,
+  emit `IMP` diagnostics, parse search-path contents, discover or invoke
+  `clang`, or open shared libraries. `-I`/`--library-path` are accepted and
+  validated syntactically for CLI compatibility; import diagnostics require
+  `build`/`compile`/`run`.
 - `build`, `compile` and `run` use `SCUTE_CLANG` when set, otherwise `clang` from
   `PATH`. Cross-target `build`/`compile` also require the LLVM lld linkers
   (`ld.lld`, `ld64.lld`, `lld-link`) on `PATH`. A missing or failing toolchain is
   an operational error with captured output, never a missing-stage message.
-- `build` and `compile` write the executable directly to the output path and set
-  mode `0755`. Output is not published through a temporary rename yet; atomic
-  publication is a follow-up.
-- `run` builds a host executable into a temporary directory, executes it,
+  Bridge/link-planning failures (POSIX bridge cross-compile, Linux FFI
+  cross-build, Windows/non-host math) are explicit errors before `clang`.
+- `run` builds a host executable into a temporary directory, executes it with
+  `ProgramArgs` (arguments after `FILE`) and the current working directory,
   forwards stdin/stdout/stderr, propagates the program's exit status, and
   removes the temporary files. Compiler and toolchain failures use status 1.
   `run` does not accept `--target`; its Go API rejects non-host targets.
 - `run` accepts Python source only. There is no bytecode input mode and no
   `.scbc` artifact.
-- The bootstrap backend compiles a single module. Imports are unsupported and
-  produce an explicit backend error.
+- The backend compiles the entry module plus its reachable local/embedded pure
+  modules/packages into one artifact. Imports and relative imports are resolved
+  during compilation; unsupported modules produce `IMP` diagnostics and
+  dynamic imports resolve only over compiled/built-in modules.
 - Unsupported constructs are reported as `scute: <command>: native: ...` errors,
-  not as source diagnostics, and exit 1.
-- Program arguments are not yet forwarded to `run`.
+  not as source diagnostics, and exit 1. FFI library open failures and missing
+  symbols occur at runtime as catchable `ImportError` naming module/library/
+  candidate/root/symbol/target/loader error.
 - Help text is part of the interface and is covered by tests.
 
 ---
@@ -643,10 +756,10 @@ Planned, not implemented:
 | AST | `internal/ast` | Implemented, tested (node model, Walk, Print) |
 | parser | `internal/parser` | Implemented, tested (unit, golden AST, recovery, repository corpus, CPython acceptance corpus, 3.12 stdlib parse, fuzz) |
 | semantic | `internal/semantic` | Implemented, tested (scopes, closures, metadata, validation, C3, goldens, CPython differentials, 3.12 stdlib) |
-| IR + verifier | `internal/ir` | Implemented, tested (golden dumps, verifier negative tests, stdlib lowering) |
-| optimizer | `internal/optimizer` | Not started |
-| native codegen | `internal/native` | Implemented bootstrap: deterministic LLVM IR, link step, explicit unsupported-feature errors; Phase 6 complete |
-| assembly runtime | `internal/native/runtime/` | Six target runtimes; macOS/Linux executed, Windows shim-tested |
-| driver | `internal/compiler` | Frontend, lowering, verification, `Build` and `Run` wired to the native backend |
-| CLI | `internal/cli` | `check`, `build`, `compile`, `run`, `version`, `help`; native bootstrap path tested |
+| IR + verifier | `internal/ir` | Implemented, tested (golden dumps, verifier negative tests, stdlib lowering, import/module/search-path/library-path metadata) |
+| optimizer | `internal/optimizer` | Implemented, tested (fixed-point pass pipeline, constant fold/prop, local elimination, inlining, CFG/loop rotation, DCE, trace, equivalence/fuzz) |
+| native codegen | `internal/native` | Implemented: target-aware deterministic LLVM IR, conditional platform/FFI/libm bridges, explicit unsupported-feature and cross-link errors; Phase 11 surface |
+| assembly runtime | `internal/native/runtime/` | Six target runtimes; all six executed natively by CI; exception/clock/argv/entry support |
+| driver | `internal/compiler` | Frontend, import graph, lowering, verification, optimizer, `Build`/`Run` with search/library paths, program args and working directory |
+| CLI | `internal/cli` | `check`, `build`, `compile`, `run`, `version`, `help`; `-I`/`--import-path`, `--library-path`, `run FILE [ARG...]` and JSON diagnostics tested |
 | bytecode backend, VM, IR executor, Go runtime | — | Deleted with the native-target decision |

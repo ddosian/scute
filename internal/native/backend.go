@@ -60,9 +60,34 @@ func Compile(ctx context.Context, program *ir.Program, opts Options) (Artifact, 
 	if err != nil {
 		return Artifact{}, err
 	}
-	text, err := EmitLLVM(program)
+	text, needs, err := emitForTarget(program, target)
 	if err != nil {
 		return Artifact{}, err
+	}
+	if needs.platform && target != HostTarget() && target.GOOS != "windows" {
+		return Artifact{}, fmt.Errorf(
+			"native: %s target needs platform C runtime symbols for file/OS support; "+
+				"cross-compiling this program from %s is not supported (build on %s or avoid file/OS calls)",
+			target, HostTarget(), target)
+	}
+	if needs.ffi && target.GOOS == "linux" && target != HostTarget() {
+		return Artifact{}, fmt.Errorf(
+			"native: %s target needs Linux dynamic-loader link metadata (libdl/libc) for FFI support; "+
+				"cross-compiling FFI programs from %s is not supported (build on %s or avoid FFI binding imports)",
+			target, HostTarget(), target)
+	}
+	if needs.math {
+		if target.GOOS == "windows" {
+			return Artifact{}, fmt.Errorf(
+				"native: windows target does not provide the C math library (libm); "+
+					"the native math module functions that require libm are unsupported on %s", target)
+		}
+		if target != HostTarget() {
+			return Artifact{}, fmt.Errorf(
+				"native: %s target needs the C math library (libm) for math support; "+
+					"cross-compiling this program from %s is not supported (build on %s or avoid math functions that require libm)",
+				target, HostTarget(), target)
+		}
 	}
 	dir, err := os.MkdirTemp("", "scute-native-")
 	if err != nil {
@@ -113,7 +138,7 @@ func Compile(ctx context.Context, program *ir.Program, opts Options) (Artifact, 
 	if clang == "" {
 		clang = "clang"
 	}
-	args, err := clangArgs(target, HostTarget(), output, irPath, filepath.Join(dir, "runtime.s"), dir)
+	args, err := clangArgsUsing(target, HostTarget(), output, irPath, filepath.Join(dir, "runtime.s"), dir, needs)
 	if err != nil {
 		os.RemoveAll(dir)
 		return Artifact{}, err
@@ -160,6 +185,10 @@ func writeCrossLinkSupport(target Target, dir string) error {
 }
 
 func clangArgs(target, host Target, output, irPath, runtimePath, supportDir string) ([]string, error) {
+	return clangArgsUsing(target, host, output, irPath, runtimePath, supportDir, emitNeeds{})
+}
+
+func clangArgsUsing(target, host Target, output, irPath, runtimePath, supportDir string, needs emitNeeds) ([]string, error) {
 	triple := target.llvmTriple()
 	if triple == "" {
 		return nil, fmt.Errorf("native: linking is not supported on %s", target)
@@ -182,6 +211,19 @@ func clangArgs(target, host Target, output, irPath, runtimePath, supportDir stri
 		args = append(args, "-lSystem")
 	case "linux":
 		args = append(args, "-Wl,-e,_start")
+		if (needs.platform || needs.ffi || needs.math) && !cross {
+			// POSIX file/OS primitives call libc (open/read/write/stat/...),
+			// the FFI loader calls dlopen/dlsym/dlerror, and math functions
+			// call libm. Simple programs stay libc-free so cross-linking
+			// needs no SDK.
+			args = append(args, "-lc")
+			if needs.ffi {
+				args = append(args, "-ldl")
+			}
+			if needs.math {
+				args = append(args, "-lm")
+			}
+		}
 	case "windows":
 		args = append(args, "-Wl,/entry:scute_start", "-Wl,/subsystem:console")
 		if cross {

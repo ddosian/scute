@@ -304,7 +304,21 @@ checkexc:
   br i1 %%isexc, label %%exception_attr, label %%checkmodule
 checkmodule:
   %%ismodule = icmp eq i64 %%kind, %d
-  br i1 %%ismodule, label %%module_lookup, label %%checkproperty
+  br i1 %%ismodule, label %%module_lookup, label %%checkfile
+checkfile:
+  ; containerKindFile = 36
+  %%isfile = icmp eq i64 %%kind, 36
+  br i1 %%isfile, label %%file_attr, label %%checkstat
+checkstat:
+  ; containerKindStat = 37
+  %%isstat = icmp eq i64 %%kind, 37
+  br i1 %%isstat, label %%stat_attr, label %%checkproperty
+file_attr:
+  %%fileattr = call i64 @scute_file_attr_get(i64 %%obj, i64 %%key)
+  ret i64 %%fileattr
+stat_attr:
+  %%statattr = call i64 @scute_stat_attr(i64 %%obj, i64 %%key)
+  ret i64 %%statattr
 module_lookup:
   %%ismoduledict = icmp eq i64 %%key, %%dictkey
   br i1 %%ismoduledict, label %%module_return_dict, label %%module_find

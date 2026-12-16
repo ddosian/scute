@@ -10,6 +10,7 @@ import (
 
 	"github.com/ddosian/scute/internal/ir"
 	"github.com/ddosian/scute/internal/literal"
+	"github.com/ddosian/scute/internal/stdlib"
 )
 
 // Tagged value layout. Tag 5 is a pointer to an 8-byte heap cell holding a
@@ -27,39 +28,49 @@ const (
 )
 
 type emitter struct {
-	program       *ir.Program
-	out           strings.Builder
-	strings       map[string]string
-	stringList    []string
-	bigints       map[string]string
-	bigintList    []bigIntConst
-	globals       map[string]string
-	globalList    []string
-	nextTemp      int
-	nextLabel     int
-	valueFunc     map[int]*ir.Function
-	globalFunc    map[string]*ir.Function
-	defaults      map[*ir.Function]*functionDefaults
-	builtin       map[int]string
-	shadowed      map[string]bool
-	appendCells   map[int]string
-	unpackNames   map[unpackShape]string
-	unpackList    []unpackShape
-	zipNames      map[int]string
-	zipList       []int
-	methods       map[int]methodBinding
-	superValues   map[int]bool
-	uses          map[int]*valueUse
-	classAttrs    map[string]bool
-	msgs          containerMessages
-	moduleNames   map[*ir.Function]string
-	modules       map[string]*ir.ModuleInfo
-	moduleValues  map[int]string
-	moduleSlots   map[*ir.Slot]string
-	moduleGlobals map[string]string
-	moduleIndex   map[*ir.Function]int
-	icCount       int
-	icSlots       []string
+	program      *ir.Program
+	target       Target
+	usesPlatform bool
+	usesFFI      bool
+	usesMath     bool
+	// suppressPlatform avoids marking the program as needing real platform
+	// bindings while emitting dynamic-import resolvers for every built-in
+	// module: those functions exist in the module but may never execute.
+	suppressPlatform bool
+	out              strings.Builder
+	strings          map[string]string
+	stringList       []string
+	bigints          map[string]string
+	bigintList       []bigIntConst
+	bytesConsts      map[string]int
+	bytesList        [][]byte
+	globals          map[string]string
+	globalList       []string
+	nextTemp         int
+	nextLabel        int
+	valueFunc        map[int]*ir.Function
+	globalFunc       map[string]*ir.Function
+	defaults         map[*ir.Function]*functionDefaults
+	builtin          map[int]string
+	shadowed         map[string]bool
+	appendCells      map[int]string
+	unpackNames      map[unpackShape]string
+	unpackList       []unpackShape
+	zipNames         map[int]string
+	zipList          []int
+	methods          map[int]methodBinding
+	superValues      map[int]bool
+	uses             map[int]*valueUse
+	classAttrs       map[string]bool
+	msgs             containerMessages
+	moduleNames      map[*ir.Function]string
+	modules          map[string]*ir.ModuleInfo
+	moduleValues     map[int]string
+	moduleSlots      map[*ir.Slot]string
+	moduleGlobals    map[string]string
+	moduleIndex      map[*ir.Function]int
+	icCount          int
+	icSlots          []string
 
 	// genFrame and genSpill switch value storage to the generator heap frame
 	// while a generator resume body is being emitted. genAsync selects the
@@ -84,14 +95,33 @@ type emitter struct {
 	unwind string
 }
 
+// emitNeeds reports which optional runtime bridges the emitted module
+// references. Simple programs need neither, keeping SDK-free cross builds and
+// linking unchanged.
+type emitNeeds struct {
+	platform bool
+	ffi      bool
+	math     bool
+}
+
 func emit(program *ir.Program) (string, error) {
+	text, _, err := emitForTarget(program, HostTarget())
+	return text, err
+}
+
+func emitForTarget(program *ir.Program, target Target) (string, emitNeeds, error) {
 	if program == nil || program.Module == nil {
-		return "", fmt.Errorf("native: program has no module")
+		return "", emitNeeds{}, fmt.Errorf("native: program has no module")
+	}
+	if err := validateFFIBindings(ffiBindings()); err != nil {
+		return "", emitNeeds{}, &UnsupportedError{Err: err}
 	}
 	e := &emitter{
 		program:       program,
+		target:        target,
 		strings:       make(map[string]string),
 		bigints:       make(map[string]string),
+		bytesConsts:   make(map[string]int),
 		globals:       make(map[string]string),
 		valueFunc:     make(map[int]*ir.Function),
 		globalFunc:    make(map[string]*ir.Function),
@@ -112,39 +142,51 @@ func emit(program *ir.Program) (string, error) {
 		moduleGlobals: make(map[string]string),
 		moduleIndex:   make(map[*ir.Function]int),
 	}
+	for _, name := range program.NativeBindings {
+		if mod, ok := stdlib.Lookup(name); ok && mod.RequiresFFI {
+			e.usesFFI = true
+		}
+	}
 	for i := range program.Modules {
 		info := &program.Modules[i]
 		e.modules[info.Name] = info
 		e.moduleNames[info.Function] = info.Name
 		e.moduleIndex[info.Function] = i
 	}
+	e.scanMathUsage()
 	e.scan()
 	e.scanModuleValues()
 	m := e.containerMessages()
 	e.msgs = m
 	for index, fn := range program.Functions {
 		if fn == nil {
-			return "", fmt.Errorf("native: nil function")
+			return "", emitNeeds{}, fmt.Errorf("native: nil function")
 		}
 		if err := e.function(index, fn, m); err != nil {
 			if strings.Contains(err.Error(), "not supported") {
-				return "", &UnsupportedError{Err: err}
+				return "", emitNeeds{}, &UnsupportedError{Err: err}
 			}
-			return "", err
+			return "", emitNeeds{}, err
 		}
 		layout, err := e.layoutOf(fn)
 		if err != nil {
-			return "", err
+			return "", emitNeeds{}, err
 		}
 		if err := e.functionBinder(index, fn, layout); err != nil {
-			return "", err
+			return "", emitNeeds{}, err
 		}
 	}
 	e.main()
 	e.floatHelpers()
 	e.emitFreestandingRuntime()
 	e.containerHelpers(m)
-	return e.finish(), nil
+	return e.finish(), emitNeeds{platform: e.usesPlatform, ffi: e.usesFFI, math: e.usesMath}, nil
+}
+
+func (e *emitter) markPlatform() {
+	if !e.suppressPlatform {
+		e.usesPlatform = true
+	}
 }
 
 func (e *emitter) scan() {
@@ -155,6 +197,13 @@ func (e *emitter) scan() {
 		module := e.moduleNameOf(fn)
 		for _, block := range fn.Blocks {
 			for _, instr := range block.Instructions {
+				if instr.Op == ir.OpImport {
+					for _, spec := range instr.Imports {
+						if mod, ok := stdlib.Lookup(spec.Module); ok && mod.RequiresFFI {
+							e.usesFFI = true
+						}
+					}
+				}
 				if instr.Op == ir.OpMatchPattern {
 					for _, name := range patternGlobalCaptures(instr.Pattern) {
 						key := ir.ModuleGlobalName(module, name)
@@ -288,6 +337,13 @@ func (e *emitter) scanModuleValues() {
 						if name := e.moduleSlots[instr.Slot]; name != "" {
 							changed = e.markResultModule(instr, name) || changed
 						}
+					case ir.OpLoadAttr:
+						if base, ok := e.valueIsModule(instr, 0); ok {
+							sub := base + "." + instr.Name
+							if e.modules[sub] != nil || e.moduleExists(sub) {
+								changed = e.markResultModule(instr, sub) || changed
+							}
+						}
 					}
 				}
 			}
@@ -309,6 +365,19 @@ func (e *emitter) markResultModule(instr *ir.Instruction, name string) bool {
 	}
 	e.moduleValues[instr.Results[0].ID] = name
 	return true
+}
+
+// moduleExists reports whether name is a compiled module in this program or a
+// built-in native module. It is used to propagate module identity through
+// attribute loads such as pygame.display.
+func (e *emitter) moduleExists(name string) bool {
+	if e.modules[name] != nil {
+		return true
+	}
+	if mod, ok := stdlib.Lookup(name); ok && !mod.PurePython {
+		return true
+	}
+	return false
 }
 
 // scanStarShadow records builtins that a from-import * rebinds at module
@@ -469,6 +538,7 @@ func checksPending(instr *ir.Instruction) bool {
 	}
 	switch instr.Op {
 	case ir.OpCall,
+		ir.OpBuildSet, ir.OpBuildMap,
 		ir.OpLoadItem, ir.OpStoreItem, ir.OpDeleteItem,
 		ir.OpLoadAttr, ir.OpStoreAttr, ir.OpDeleteAttr,
 		ir.OpWithEnter, ir.OpWithExit,
@@ -660,9 +730,9 @@ func (e *emitter) instruction(fn *ir.Function, block *ir.Block, instr *ir.Instru
 		e.assign(instr, fmt.Sprintf("call i64 @scute_await_value(i64 %s)", value))
 		return nil
 	case ir.OpImport:
-		return e.importValue(instr)
+		return e.importValue(block, instr)
 	case ir.OpImportStar:
-		return e.importStar(fn, instr)
+		return e.importStar(block, fn, instr)
 	case ir.OpCall:
 		return e.call(fn, instr)
 	case ir.OpLoadAttr:
@@ -831,7 +901,14 @@ func (e *emitter) constValue(instr *ir.Instruction) error {
 		bits := math.Float64bits(value)
 		e.assign(instr, fmt.Sprintf("call i64 @scute_rt_float_from_bits(i64 %d)", int64(bits)))
 	case ir.BytesType:
-		return fmt.Errorf("native: bytes are not supported yet")
+		var data []byte
+		if lit.Raw != "" {
+			data = []byte(literal.DecodeString(lit.Raw))
+		} else if lit.Bytes != nil {
+			data = lit.Bytes
+		}
+		name := e.bytesConst(data)
+		e.assign(instr, fmt.Sprintf("call i64 @scute_bytes_new(ptr %s, i64 %d)", name, len(data)))
 	case ir.EllipsisType:
 		return fmt.Errorf("native: Ellipsis is not supported yet")
 	default:
@@ -876,6 +953,12 @@ func (e *emitter) call(fn *ir.Function, instr *ir.Instruction) error {
 			return e.emitIntBuiltin(instr)
 		case "float":
 			return e.emitFloatBuiltin(instr)
+		case "open":
+			return e.emitOpenBuiltin(instr)
+		case "bytes":
+			return e.emitBytesBuiltin(instr, false)
+		case "bytearray":
+			return e.emitBytesBuiltin(instr, true)
 		case "type":
 			return e.emitTypeBuiltin(fn, instr)
 		case "isinstance":
@@ -1045,7 +1128,9 @@ func (e *emitter) main() {
 	e.line("entry:")
 	name := e.taggedString("__main__")
 	e.line("  store i64 %s, ptr %s", name, e.global("__name__"))
+	e.emitImportPrelude()
 	e.line("  %%result = call i64 @scute_fn_%d(i32 0, ptr null, i64 0)", index)
+	e.emitImportEpilogue()
 	e.line("  %%pending = load i64, ptr @.scute_pending_exception")
 	e.line("  %%raised = icmp ne i64 %%pending, 0")
 	e.line("  br i1 %%raised, label %%uncaught, label %%done")
@@ -1083,6 +1168,14 @@ func (e *emitter) finish() string {
 	for i, value := range e.stringList {
 		bytes := append([]byte(value), 0)
 		out.WriteString(fmt.Sprintf("@.str%d = private unnamed_addr constant [%d x i8] c\"%s\", align 8\n", i, len(bytes), llvmString(bytes)))
+	}
+	for i, data := range e.bytesList {
+		if len(data) == 0 {
+			out.WriteString(fmt.Sprintf("@.bytes%d = private unnamed_addr constant [1 x i8] zeroinitializer, align 1\n", i))
+			continue
+		}
+		out.WriteString(fmt.Sprintf("@.bytes%d = private unnamed_addr constant [%d x i8] c\"%s\", align 1\n",
+			i, len(data), llvmString(data)))
 	}
 	for i, constant := range e.bigintList {
 		if len(constant.limbs) == 0 {

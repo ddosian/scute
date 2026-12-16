@@ -94,6 +94,11 @@ const (
 	containerKindAsyncAnExt     = 31 // P7.24: awaitable returned by __anext__/asend
 	containerKindAsyncAClose    = 32 // P7.24: awaitable returned by aclose
 	containerKindAsyncAThrow    = 33 // P7.24: awaitable returned by athrow
+	containerKindBytes          = 34 // P11.03: immutable byte string
+	containerKindByteArray      = 35 // P11.03: mutable byte array with stable header
+	containerKindFile           = 36 // P11.03: file/stream object
+	containerKindStat           = 37 // P11.03: os.stat_result record
+	containerKindNativePtr      = 38 // P11.04: boxed foreign pointer handle
 	containerDepthLimit         = 100
 	containerMaxIntValue        = (1 << 60) - 1
 	containerMinIntValue        = -(1 << 60)
@@ -133,6 +138,7 @@ func (e *emitter) containerHelpers(m containerMessages) {
 	e.emitCompareSupport(m)
 	e.emitBinarySupport(m)
 	e.emitStringSupport(m)
+	e.emitBytesSupport(m)
 	e.emitConversionSupport(m)
 	e.emitBuiltinIterSupport(m)
 	e.emitBuiltinOrderSupport()
@@ -155,6 +161,8 @@ func (e *emitter) containerHelpers(m containerMessages) {
 	e.emitMatchSupport()
 	e.emitBoundMethodSupport(m)
 	e.emitStdlibSupport(m)
+	e.emitFileIOSupport(m)
+	e.emitPlatformSupport(m)
 	e.emitFormatSupport(m)
 	e.emitPrintSupport()
 }
@@ -581,7 +589,33 @@ check_map:
   br i1 %%is_dict, label %%dict, label %%check_set
 check_set:
   %%is_set = icmp eq i64 %%okind, %d
-  br i1 %%is_set, label %%set, label %%check_type
+  br i1 %%is_set, label %%set, label %%check_bytes
+check_bytes:
+  %%is_bytes = icmp eq i64 %%okind, %d
+  %%is_bytearray = icmp eq i64 %%okind, %d
+  %%is_buf = or i1 %%is_bytes, %%is_bytearray
+  br i1 %%is_buf, label %%bytes_repr, label %%check_file
+check_file:
+  ; containerKindFile = 36
+  %%is_file = icmp eq i64 %%okind, 36
+  br i1 %%is_file, label %%file_repr, label %%check_stat
+check_stat:
+  ; containerKindStat = 37
+  %%is_stat = icmp eq i64 %%okind, 37
+  br i1 %%is_stat, label %%stat_repr, label %%check_native_ptr
+check_native_ptr:
+  ; containerKindNativePtr = 38
+  %%is_native_ptr = icmp eq i64 %%okind, 38
+  br i1 %%is_native_ptr, label %%native_ptr_repr, label %%check_type
+file_repr:
+  %%freprpos = call i64 @scute_file_repr_into(i64 %%oresolved, ptr %%buf, i64 %%pos)
+  ret i64 %%freprpos
+stat_repr:
+  %%sreprpos = call i64 @scute_stat_repr_into(i64 %%oresolved, ptr %%buf, i64 %%pos)
+  ret i64 %%sreprpos
+native_ptr_repr:
+  %%npreprpos = call i64 @scute_repr_cstr(ptr %s, ptr %%buf, i64 %%pos)
+  ret i64 %%npreprpos
 check_type:
   %%is_type = icmp eq i64 %%okind, %d
   br i1 %%is_type, label %%type_repr, label %%check_exception
@@ -635,6 +669,9 @@ set:
 bigint:
   %%bigpos = call i64 @scute_bigint_repr(i64 %%value, ptr %%buf, i64 %%pos)
   ret i64 %%bigpos
+bytes_repr:
+  %%bpos = call i64 @scute_bytes_repr_into(i64 %%oresolved, ptr %%buf, i64 %%pos)
+  ret i64 %%bpos
 check_str:
   br i1 %%is_str, label %%string, label %%scalar
 scalar:
@@ -784,7 +821,9 @@ deep_error:
 
 `,
 		containerReprLimit, m.reprFull,
-		containerKindDict, containerKindSet, containerKindType, containerKindException,
+		containerKindDict, containerKindSet, containerKindBytes, containerKindByteArray,
+		e.str("<native_pointer>"),
+		containerKindType, containerKindException,
 		containerKindInstance, containerKindBoundMethod, containerKindBigInt,
 		containerKindNotImplemented, e.str("NotImplemented"),
 		openClass, closeClass,

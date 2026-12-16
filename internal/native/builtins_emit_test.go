@@ -105,7 +105,7 @@ func TestNativeBuiltinRecognition(t *testing.T) {
 			t.Errorf("nativeBuiltin(%q) = false, want true", name)
 		}
 	}
-	if nativeBuiltin("open") {
-		t.Error("nativeBuiltin(\"open\") = true, want false")
+	if !nativeBuiltin("open") {
+		t.Error("nativeBuiltin(\"open\") = false, want true")
 	}
 }

@@ -64,7 +64,10 @@ check_dict:
   br i1 %%is_dict, label %%dict_bad, label %%check_set
 check_set:
   %%is_set = icmp eq i64 %%kind, %d
-  br i1 %%is_set, label %%set_bad, label %%check_instance
+  br i1 %%is_set, label %%set_bad, label %%check_bytearray
+check_bytearray:
+  %%is_bytearray = icmp eq i64 %%kind, %d
+  br i1 %%is_bytearray, label %%bytearray_bad, label %%check_instance
 check_instance:
   %%is_instance = icmp eq i64 %%kind, %d
   br i1 %%is_instance, label %%instance, label %%done
@@ -109,9 +112,13 @@ set_bad:
 slice_bad:
   call void @scute_rt_error(ptr %s)
   unreachable
+bytearray_bad:
+  call void @scute_raise(ptr %s)
+  ret void
 }
 
 `, containerKindMoved, m.notObject, containerKindSlice, containerKindDict, containerKindSet,
-		containerKindInstance,
-		m.unhashableList, m.unhashableDict, m.unhashableSet, m.unhashableSlice)
+		containerKindByteArray, containerKindInstance,
+		m.unhashableList, m.unhashableDict, m.unhashableSet, m.unhashableSlice,
+		e.str("TypeError: unhashable type: 'bytearray'"))
 }

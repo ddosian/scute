@@ -105,6 +105,7 @@ func runCorpusBuild(t *testing.T, mainPath string, disableOptimization bool) run
 		Filename:            mainPath,
 		Source:              source,
 		DisableOptimization: disableOptimization,
+		WorkingDir:          filepath.Dir(mainPath),
 	}, strings.NewReader(""), &stdout, &stderr)
 	result := runResult{
 		stdout: normalizeNewlines(stdout.String()),

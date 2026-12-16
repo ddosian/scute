@@ -174,7 +174,19 @@ check_set:
   %%a_set = icmp eq i64 %%akind, %d
   %%b_set = icmp eq i64 %%bkind, %d
   %%both_set = and i1 %%a_set, %%b_set
-  br i1 %%both_set, label %%set_equal, label %%false
+  br i1 %%both_set, label %%set_equal, label %%check_buffer
+check_buffer:
+  %%a_buf0 = icmp eq i64 %%akind, %d
+  %%a_buf1 = icmp eq i64 %%akind, %d
+  %%a_buf = or i1 %%a_buf0, %%a_buf1
+  %%b_buf0 = icmp eq i64 %%bkind, %d
+  %%b_buf1 = icmp eq i64 %%bkind, %d
+  %%b_buf = or i1 %%b_buf0, %%b_buf1
+  %%both_buf = and i1 %%a_buf, %%b_buf
+  br i1 %%both_buf, label %%buffer_equal, label %%false
+buffer_equal:
+  %%beq = call i64 @scute_bytes_equal(i64 %%a, i64 %%b)
+  ret i64 %%beq
 range:
   %%rqual = call i64 @scute_range_equal(i64 %%a, i64 %%b)
   ret i64 %%rqual
@@ -212,7 +224,8 @@ false:
 }
 
 `, containerDepthLimit, m.orderRecursion, containerDepthLimit, m.orderRecursion,
-		containerKindDict, containerKindDict, containerKindSet, containerKindSet)
+		containerKindDict, containerKindDict, containerKindSet, containerKindSet,
+		containerKindBytes, containerKindByteArray, containerKindBytes, containerKindByteArray)
 }
 
 func (e *emitter) emitContainsSupport(m containerMessages) {
@@ -308,10 +321,18 @@ check_dict:
   br i1 %%is_dict, label %%dict_member, label %%check_set
 check_set:
   %%is_set = icmp eq i64 %%kind, %d
-  br i1 %%is_set, label %%set_member, label %%check_instance
+  br i1 %%is_set, label %%set_member, label %%check_buffer
+check_buffer:
+  %%is_bytes = icmp eq i64 %%kind, %d
+  %%is_bytearray = icmp eq i64 %%kind, %d
+  %%is_buffer = or i1 %%is_bytes, %%is_bytearray
+  br i1 %%is_buffer, label %%buffer_member, label %%check_instance
 check_instance:
   %%is_instance = icmp eq i64 %%kind, %d
   br i1 %%is_instance, label %%instance_member, label %%bad
+buffer_member:
+  %%bfound = call i64 @scute_bytes_contains(i64 %%needle, i64 %%resolved)
+  ret i64 %%bfound
 dict_member:
   %%infound = call i64 @scute_dict_contains(i64 %%resolved, i64 %%needle)
   ret i64 %%infound
@@ -363,7 +384,8 @@ bad:
   ret i64 0
 }
 
-`, containerKindDict, containerKindSet, containerKindInstance, m.stringMember, m.membership)
+`, containerKindDict, containerKindSet, containerKindBytes, containerKindByteArray,
+		containerKindInstance, m.stringMember, m.membership)
 }
 
 func (e *emitter) emitCompareSupport(m containerMessages) {
@@ -397,7 +419,17 @@ check_seq:
   %%both_list = and i1 %%a_list, %%b_list
   %%both_tuple = and i1 %%a_tuple, %%b_tuple
   %%both_seq = or i1 %%both_list, %%both_tuple
-  br i1 %%both_seq, label %%seq, label %%scalar
+  br i1 %%both_seq, label %%seq, label %%check_buffer
+check_buffer:
+  %%ak = call i64 @scute_bytes_kind(i64 %%a)
+  %%bk = call i64 @scute_bytes_kind(i64 %%b)
+  %%a_buf = icmp ne i64 %%ak, 0
+  %%b_buf = icmp ne i64 %%bk, 0
+  %%both_buf = and i1 %%a_buf, %%b_buf
+  br i1 %%both_buf, label %%buffer_order, label %%scalar
+buffer_order:
+  %%bcmp = call i64 @scute_bytes_compare(i64 %%a, i64 %%b)
+  ret i64 %%bcmp
 seq:
   %%livea = call i64 @scute_list_resolve(i64 %%a)
   %%liveb = call i64 @scute_list_resolve(i64 %%b)
@@ -559,7 +591,14 @@ check_seq_order:
   %%both_list = and i1 %%a_list, %%b_list
   %%both_tuple = and i1 %%a_tuple, %%b_tuple
   %%same_seq = or i1 %%both_list, %%both_tuple
-  br i1 %%same_seq, label %%order_seq, label %%check_any
+  br i1 %%same_seq, label %%order_seq, label %%check_bytes_order
+check_bytes_order:
+  %%ak = call i64 @scute_bytes_kind(i64 %%a)
+  %%bk = call i64 @scute_bytes_kind(i64 %%b)
+  %%a_buf = icmp ne i64 %%ak, 0
+  %%b_buf = icmp ne i64 %%bk, 0
+  %%both_buf = and i1 %%a_buf, %%b_buf
+  br i1 %%both_buf, label %%order_seq, label %%check_any
 check_any:
   %%ac0 = or i1 %%a_list, %%a_tuple
   %%ac = or i1 %%ac0, %%a_obj

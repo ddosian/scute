@@ -252,6 +252,30 @@ type Program struct {
 	Module    *Function
 	Modules   []ModuleInfo
 	Functions []*Function
+	// SearchPaths is the effective module search path in resolution order:
+	// the entry source directory followed by the configured search roots,
+	// cleaned and deduplicated by the compiler. The native backend exposes it
+	// as the runtime sys.path list. Runtime mutation of sys.path does not
+	// affect compile-time module resolution.
+	SearchPaths []string
+	// LibraryPaths lists the explicit shared-library search roots configured
+	// for native FFI bindings, cleaned and deduplicated in precedence order
+	// (CLI flags before SCUTE_LIBRARY_PATH). When non-empty, the runtime loader
+	// searches only these roots; when empty it uses the documented platform
+	// default roots plus the plain candidate library name. No library is opened
+	// at compile time.
+	LibraryPaths []string
+	// NativeBindings lists the FFI-backed built-in binding modules reachable
+	// from the program (statically or through a literal/dynamic import). The
+	// native backend links the platform loader only when this list is
+	// non-empty, keeping simple programs and SDK-free cross builds unchanged.
+	NativeBindings []string
+	// NativeModules lists the non-pure-Python built-in modules reachable from
+	// the program (statically or through a literal/dynamic import), in registry
+	// order. The native backend uses it to link libm only when math is
+	// reachable and to keep simple programs and SDK-free cross builds
+	// unchanged.
+	NativeModules []string
 }
 
 // ModuleInfo describes one Python module compiled into a program.
@@ -276,9 +300,18 @@ type ModuleInfo struct {
 	// directory portion (a namespace package). Package module objects expose
 	// __path__, the directories searched for submodules.
 	IsPackage bool
-	// PackagePath is the directory searched for a package's submodules. It is
-	// empty for plain modules.
-	PackagePath string
+	// PackagePath is the primary directory searched for a package's
+	// submodules. It is empty for plain modules. PackagePaths is the complete
+	// list in search-path order, so multi-portion PEP 420 namespace packages
+	// expose every portion through __path__; regular packages have one entry.
+	PackagePath  string
+	PackagePaths []string
+	// HasAll records whether the module statically assigns __all__ to a
+	// list or tuple of string literals. When set, All holds those names in
+	// source order and from-import * uses them verbatim (including underscore
+	// names and imported names) instead of filtering public exports.
+	HasAll bool
+	All    []string
 }
 
 // LineFor returns the one-based source line containing the byte offset, using

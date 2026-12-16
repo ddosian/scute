@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -82,22 +83,73 @@ func (a *App) importSearchPaths(explicit []string) []string {
 }
 
 // resolveImportPaths appends non-empty PYTHONPATH components after the explicit
-// roots. Explicit flags therefore take precedence over PYTHONPATH.
+// roots. Explicit flags therefore take precedence over PYTHONPATH. Entries are
+// cleaned and duplicate roots are dropped in first-seen order, matching the
+// compiler's effective search path.
 func resolveImportPaths(explicit []string, lookupEnv func(string) (string, bool)) []string {
 	if lookupEnv == nil {
 		lookupEnv = os.LookupEnv
 	}
-	paths := append([]string(nil), explicit...)
-	pythonPath, ok := lookupEnv("PYTHONPATH")
-	if !ok || pythonPath == "" {
-		return paths
+	var paths []string
+	seen := make(map[string]bool)
+	add := func(entry string) {
+		if entry == "" {
+			return
+		}
+		clean := filepath.Clean(entry)
+		if seen[clean] {
+			return
+		}
+		seen[clean] = true
+		paths = append(paths, clean)
 	}
-	for _, entry := range strings.Split(pythonPath, string(os.PathListSeparator)) {
-		if entry != "" {
-			paths = append(paths, entry)
+	for _, entry := range explicit {
+		add(entry)
+	}
+	if pythonPath, ok := lookupEnv("PYTHONPATH"); ok && pythonPath != "" {
+		for _, entry := range strings.Split(pythonPath, string(os.PathListSeparator)) {
+			add(entry)
 		}
 	}
 	return paths
+}
+
+// librarySearchPaths returns explicit native FFI library roots from
+// --library-path flags followed by SCUTE_LIBRARY_PATH path-list entries.
+// Explicit flags take precedence; entries are cleaned and deduplicated in
+// first-seen order. Missing or non-directory roots are preserved so the
+// runtime loader reports them in a catchable ImportError (and so explicit
+// roots disable the platform-default search).
+func resolveLibraryPaths(explicit []string, lookupEnv func(string) (string, bool)) []string {
+	if lookupEnv == nil {
+		lookupEnv = os.LookupEnv
+	}
+	var paths []string
+	seen := make(map[string]bool)
+	add := func(entry string) {
+		if entry == "" {
+			return
+		}
+		clean := filepath.Clean(entry)
+		if seen[clean] {
+			return
+		}
+		seen[clean] = true
+		paths = append(paths, clean)
+	}
+	for _, entry := range explicit {
+		add(entry)
+	}
+	if libraryPath, ok := lookupEnv("SCUTE_LIBRARY_PATH"); ok && libraryPath != "" {
+		for _, entry := range strings.Split(libraryPath, string(os.PathListSeparator)) {
+			add(entry)
+		}
+	}
+	return paths
+}
+
+func (a *App) librarySearchPaths(explicit []string) []string {
+	return resolveLibraryPaths(explicit, a.env.LookupEnv)
 }
 
 func (a *App) run(ctx context.Context, args []string) int {
@@ -145,51 +197,64 @@ type command struct {
 const importPathHelp = "Import search paths: repeat -I DIR or --import-path DIR (also -I=DIR and\n" +
 	"--import-path=DIR) to add directories in order. FILE's directory is searched\n" +
 	"first, explicit flags next, then PYTHONPATH entries; empty PYTHONPATH\n" +
-	"components are ignored and empty directories are rejected."
+	"components are ignored, duplicate roots are cleaned and merged in order,\n" +
+	"missing roots are tolerated, and empty directories are rejected."
+
+// libraryPathHelp documents the shared native FFI library-root flags. Library
+// roots are only consulted when the compiled program imports an FFI-backed
+// native binding module at run time; scute check and builds never open them.
+const libraryPathHelp = "Native library roots: repeat --library-path DIR (also\n" +
+	"--library-path=DIR), then SCUTE_LIBRARY_PATH path-list entries. Explicit roots\n" +
+	"are searched in order and disable the platform-default library search; when\n" +
+	"no explicit roots are supplied, the documented platform default roots and\n" +
+	"then the plain candidate library name are searched. Libraries are opened at\n" +
+	"run time only, never by scute check or by building."
 
 // commands lists subcommands in help order.
 var commands = []command{
 	{
 		name:    "check",
 		summary: "check a Python source file",
-		usage:   "scute check FILE [-I DIR] [--import-path DIR] [--json]",
+		usage:   "scute check FILE [-I DIR] [--import-path DIR] [--library-path DIR] [--json]",
 		details: "Runs the implemented frontend: source validation, lexical analysis,\n" +
 			"parsing and semantic analysis. No artifact is produced. Prints diagnostics\n" +
 			"and exits non-zero if the file does not compile. Use \"-\" to read standard\n" +
 			"input. With --json, diagnostics are emitted as a versioned JSON envelope on\n" +
-			"standard error.\n" + importPathHelp,
+			"standard error.\n" + importPathHelp + "\n" + libraryPathHelp,
 	},
 	{
 		name:    "build",
 		summary: "build a native executable from Python",
-		usage:   "scute build FILE [-o PATH] [--target OS/ARCH] [-I DIR] [--import-path DIR] [--json]",
+		usage:   "scute build FILE [-o PATH] [--target OS/ARCH] [-I DIR] [--import-path DIR] [--library-path DIR] [--json]",
 		details: "Compiles FILE to a native executable. The default output is FILE without\n" +
 			"its .py suffix; use -o PATH to choose. --target selects the executable\n" +
 			"target (for example linux/amd64 or windows/arm64); the default is the host.\n" +
 			"Supported targets: " + targetList() + ". Cross-target builds need clang and\n" +
 			"the LLVM lld linkers on PATH. Use \"-\" for standard input (requires -o). The\n" +
 			"backend currently supports a subset of Python. With --json, diagnostics are\n" +
-			"emitted as a versioned JSON envelope on standard error.\n" + importPathHelp,
+			"emitted as a versioned JSON envelope on standard error.\n" + importPathHelp + "\n" + libraryPathHelp,
 	},
 	{
 		name:    "compile",
 		summary: "compile a Python source file to a native executable",
-		usage:   "scute compile FILE [-o PATH] [--target OS/ARCH] [-I DIR] [--import-path DIR] [--json]",
+		usage:   "scute compile FILE [-o PATH] [--target OS/ARCH] [-I DIR] [--import-path DIR] [--library-path DIR] [--json]",
 		details: "Alias for build: compiles FILE to a native executable. The default\n" +
 			"output is FILE without its .py suffix; use -o PATH to choose. --target\n" +
 			"selects the executable target (for example linux/amd64 or windows/arm64);\n" +
 			"the default is the host. Cross-target builds need clang and the LLVM lld\n" +
 			"linkers on PATH. With --json, diagnostics are emitted as a versioned JSON\n" +
-			"envelope on standard error.\n" + importPathHelp,
+			"envelope on standard error.\n" + importPathHelp + "\n" + libraryPathHelp,
 	},
 	{
 		name:    "run",
 		summary: "compile and execute a Python source file",
-		usage:   "scute run FILE [-I DIR] [--import-path DIR] [--json]",
+		usage:   "scute run FILE [ARG...] [-I DIR] [--import-path DIR] [--library-path DIR] [--json]",
 		details: "Builds FILE to a temporary native executable and runs it. The program's\n" +
-			"standard streams and exit status pass through. Unsupported features fail\n" +
-			"with an explicit backend diagnostic. With --json, compiler diagnostics are\n" +
-			"emitted as a versioned JSON envelope on standard error.\n" + importPathHelp,
+			"standard streams and exit status pass through. Arguments after FILE are\n" +
+			"passed to the program and appear in sys.argv; option parsing stops at FILE\n" +
+			"(use -- before FILE when the file name starts with a dash). Unsupported\n" +
+			"features fail with an explicit backend diagnostic. With --json, compiler\n" +
+			"diagnostics are emitted as a versioned JSON envelope on standard error.\n" + importPathHelp + "\n" + libraryPathHelp,
 	},
 	{
 		name:    "version",
@@ -265,6 +330,9 @@ type flagOptions struct {
 	JSON bool
 	// SearchPaths lists explicit import directories in command-line order.
 	SearchPaths []string
+	// LibraryPaths lists explicit native FFI library roots in command-line
+	// order.
+	LibraryPaths []string
 	// Output is the -o/--output path for build and compile.
 	Output string
 	// Target is the --target specification for build and compile.
@@ -315,6 +383,25 @@ func (a *App) parseFlags(cmd string, args []string, allowBuildFlags bool) (rest 
 				return nil, opts, a.usageFailure(cmd, "%s requires a non-empty directory", name), true
 			}
 			opts.SearchPaths = append(opts.SearchPaths, dir)
+		case arg == "--library-path":
+			if i+1 >= len(args) {
+				return nil, opts, a.usageFailure(cmd, "%s requires a directory", arg), true
+			}
+			dir := args[i+1]
+			if dir == "" {
+				return nil, opts, a.usageFailure(cmd, "%s requires a non-empty directory", arg), true
+			}
+			if strings.HasPrefix(dir, "-") {
+				return nil, opts, a.usageFailure(cmd, "%s requires a directory, got %q", arg, dir), true
+			}
+			i++
+			opts.LibraryPaths = append(opts.LibraryPaths, dir)
+		case strings.HasPrefix(arg, "--library-path="):
+			name, dir, _ := strings.Cut(arg, "=")
+			if dir == "" {
+				return nil, opts, a.usageFailure(cmd, "%s requires a non-empty directory", name), true
+			}
+			opts.LibraryPaths = append(opts.LibraryPaths, dir)
 		case allowBuildFlags && (arg == "-o" || arg == "--output"):
 			if i+1 >= len(args) {
 				return nil, opts, a.usageFailure(cmd, "%s requires a path", arg), true
@@ -344,6 +431,80 @@ func (a *App) parseFlags(cmd string, args []string, allowBuildFlags bool) (rest 
 		}
 	}
 	return rest, opts, ExitOK, false
+}
+
+// parseRunFlags parses run options up to the FILE argument. Everything after
+// FILE is passed through verbatim as program arguments, even when it looks
+// like a scute flag.
+func (a *App) parseRunFlags(args []string) (file string, programArgs []string, opts flagOptions, exit int, done bool) {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--":
+			rest := args[i+1:]
+			if len(rest) > 0 {
+				return rest[0], rest[1:], opts, ExitOK, false
+			}
+			return "", nil, opts, ExitOK, false
+		case arg == "-h" || arg == "--help" || arg == "-help":
+			fmt.Fprint(a.env.Stdout, commandHelp(mustCommand("run")))
+			return "", nil, opts, ExitOK, true
+		case arg == "--json" || arg == "-json":
+			opts.JSON = true
+		case strings.HasPrefix(arg, "--json=") || strings.HasPrefix(arg, "-json="):
+			value := arg[strings.IndexByte(arg, '=')+1:]
+			parsed, err := strconv.ParseBool(value)
+			if err != nil {
+				return "", nil, opts, a.usageFailure("run", "invalid value %q for --json", value), true
+			}
+			opts.JSON = parsed
+		case arg == "-I" || arg == "--import-path":
+			if i+1 >= len(args) {
+				return "", nil, opts, a.usageFailure("run", "%s requires a directory", arg), true
+			}
+			dir := args[i+1]
+			if dir == "" {
+				return "", nil, opts, a.usageFailure("run", "%s requires a non-empty directory", arg), true
+			}
+			if strings.HasPrefix(dir, "-") {
+				return "", nil, opts, a.usageFailure("run", "%s requires a directory, got %q", arg, dir), true
+			}
+			i++
+			opts.SearchPaths = append(opts.SearchPaths, dir)
+		case strings.HasPrefix(arg, "-I=") || strings.HasPrefix(arg, "--import-path="):
+			name, dir, _ := strings.Cut(arg, "=")
+			if dir == "" {
+				return "", nil, opts, a.usageFailure("run", "%s requires a non-empty directory", name), true
+			}
+			opts.SearchPaths = append(opts.SearchPaths, dir)
+		case arg == "--library-path":
+			if i+1 >= len(args) {
+				return "", nil, opts, a.usageFailure("run", "%s requires a directory", arg), true
+			}
+			dir := args[i+1]
+			if dir == "" {
+				return "", nil, opts, a.usageFailure("run", "%s requires a non-empty directory", arg), true
+			}
+			if strings.HasPrefix(dir, "-") {
+				return "", nil, opts, a.usageFailure("run", "%s requires a directory, got %q", arg, dir), true
+			}
+			i++
+			opts.LibraryPaths = append(opts.LibraryPaths, dir)
+		case strings.HasPrefix(arg, "--library-path="):
+			name, dir, _ := strings.Cut(arg, "=")
+			if dir == "" {
+				return "", nil, opts, a.usageFailure("run", "%s requires a non-empty directory", name), true
+			}
+			opts.LibraryPaths = append(opts.LibraryPaths, dir)
+		case arg == "-":
+			return "-", args[i+1:], opts, ExitOK, false
+		case strings.HasPrefix(arg, "-"):
+			return "", nil, opts, a.usageFailure("run", "unknown flag %s", arg), true
+		default:
+			return arg, args[i+1:], opts, ExitOK, false
+		}
+	}
+	return "", nil, opts, ExitOK, false
 }
 
 // usageFailure reports a command-line usage error with the command's usage

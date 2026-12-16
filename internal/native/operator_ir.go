@@ -256,6 +256,14 @@ fallback:
 ; ordinary binary protocol (which itself tries the reflected hook).
 define internal i64 @scute_inplace_binary(i64 %%op, i64 %%a, i64 %%b, ptr %%inamep, ptr %%lnamep, ptr %%rnamep) {
 entry:
+  %%ov = call { i64, i64 } @scute_inplace_override(i64 %%op, i64 %%a, i64 %%b)
+  %%ovfound = extractvalue { i64, i64 } %%ov, 0
+  %%ovhandled = icmp ne i64 %%ovfound, 0
+  br i1 %%ovhandled, label %%ov_done, label %%dunder
+ov_done:
+  %%ovvalue = extractvalue { i64, i64 } %%ov, 1
+  ret i64 %%ovvalue
+dunder:
   %%iaddr = ptrtoint ptr %%inamep to i64
   %%iname = or i64 %%iaddr, %d
   %%pair = call { i64, i64 } @scute_try_dunder(i64 %%a, i64 %%b, i64 %%iname)

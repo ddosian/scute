@@ -140,13 +140,13 @@ func TestNativeStdlibCompileDiagnostics(t *testing.T) {
 	}{
 		{
 			name:    "missing module",
-			source:  "import csv\n",
+			source:  "import xml\n",
 			message: "not in the documented standard-library subset",
 		},
 		{
 			name:    "missing from-import name",
-			source:  "from math import pow\n",
-			message: "cannot import name \"pow\" from built-in module \"math\"",
+			source:  "from math import j0\n",
+			message: "cannot import name \"j0\" from built-in module \"math\"",
 		},
 		{
 			name:    "star import from builtin module",
@@ -195,8 +195,8 @@ func TestNativeStdlibUnsupportedAttribute(t *testing.T) {
 	}{
 		{
 			name:    "unknown math attribute",
-			source:  "import math\nmath.pow(2, 3)\n",
-			message: "math.pow is not supported yet",
+			source:  "import math\nmath.j0(2)\n",
+			message: "math.j0 is not supported yet",
 		},
 		{
 			name:    "builtins from-import",

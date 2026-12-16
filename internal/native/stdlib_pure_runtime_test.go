@@ -82,19 +82,19 @@ func TestNativePureStdlibCompileDiagnostics(t *testing.T) {
 			message: `cannot import name "namedtuple" from built-in module "collections"`,
 		},
 		{
-			name:    "batched collections name is unavailable",
-			source:  "from collections import OrderedDict\n",
-			message: `cannot import name "OrderedDict" from built-in module "collections"`,
+			name:    "collections ChainMap is unavailable",
+			source:  "from collections import ChainMap\n",
+			message: `cannot import name "ChainMap" from built-in module "collections"`,
 		},
 		{
 			name:    "functools name is unavailable",
-			source:  "from functools import cmp_to_key\n",
-			message: `cannot import name "cmp_to_key" from built-in module "functools"`,
+			source:  "from functools import singledispatch\n",
+			message: `cannot import name "singledispatch" from built-in module "functools"`,
 		},
 		{
 			name:    "itertools name is unavailable",
-			source:  "from itertools import product\n",
-			message: `cannot import name "product" from built-in module "itertools"`,
+			source:  "from itertools import dropwhile\n",
+			message: `cannot import name "dropwhile" from built-in module "itertools"`,
 		},
 		{
 			name:    "star import is rejected",
@@ -102,9 +102,9 @@ func TestNativePureStdlibCompileDiagnostics(t *testing.T) {
 			message: "star import from built-in module",
 		},
 		{
-			name:    "pure module is not a package",
-			source:  "import collections.abc\n",
-			message: `cannot import module "collections.abc": "collections" is not a package`,
+			name:    "missing embedded package submodule",
+			source:  "import collections.absent\n",
+			message: `cannot find module "collections.absent"`,
 		},
 	}
 
@@ -144,9 +144,9 @@ func TestNativePureStdlibFromImportsAreCompiled(t *testing.T) {
 
 	res, err := compiler.New().Compile(context.Background(), compiler.Options{
 		Filename: "pure_stdlib_accept.py",
-		Source: []byte(`from collections import Counter, defaultdict, deque
-from functools import partial, reduce, wraps
-from itertools import chain, count, islice, repeat, zip_longest
+		Source: []byte(`from collections import Counter, OrderedDict, defaultdict, deque
+from functools import cache, cmp_to_key, lru_cache, partial, reduce, total_ordering, wraps
+from itertools import accumulate, batched, chain, combinations, combinations_with_replacement, compress, count, cycle, groupby, islice, pairwise, permutations, product, repeat, starmap, tee, zip_longest
 `),
 	})
 	if err != nil {

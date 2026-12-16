@@ -6,5 +6,5 @@ current-version: 1356.0
 compatibility-version: 1.0
 exports:
   - targets: [ x86_64-macos, arm64-macos ]
-    symbols: [ dyld_stub_binder ]
+    symbols: [ dyld_stub_binder, _dlopen, _dlsym, _dlerror ]
 ...

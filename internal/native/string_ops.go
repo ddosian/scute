@@ -29,11 +29,12 @@ func nativeBuiltin(name string) bool {
 	switch name {
 	case "print", "len", "range", "dict", "set",
 		"str", "repr", "bool", "int", "float", "type",
+		"bytes", "bytearray",
 		"list", "tuple", "sorted", "sum", "min", "max",
 		"enumerate", "zip", "reversed", "abs", "all", "any", "next",
 		"property", "NotImplemented", "super", "object",
 		"isinstance", "issubclass", "getattr", "setattr", "delattr", "vars", "dir",
-		"classmethod", "staticmethod":
+		"classmethod", "staticmethod", "open":
 		return true
 	default:
 		return false

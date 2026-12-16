@@ -107,8 +107,12 @@ object:
   %%kind = load i64, ptr %%optr
   %%is_iter = icmp eq i64 %%kind, 8
   %%is_range = icmp eq i64 %%kind, 9
+  %%is_bytes = icmp eq i64 %%kind, %d
+  %%is_bytearray = icmp eq i64 %%kind, %d
+  %%is_buffer = or i1 %%is_bytes, %%is_bytearray
   %%okind = or i1 %%is_iter, %%is_range
-  br i1 %%okind, label %%ok, label %%check_slice
+  %%okbuf = or i1 %%okind, %%is_buffer
+  br i1 %%okbuf, label %%ok, label %%check_slice
 check_slice:
   %%is_slice = icmp eq i64 %%kind, 10
   %%omsg = select i1 %%is_slice, ptr %s, ptr %s
@@ -120,7 +124,7 @@ ok:
 }
 
 `, m.unpackInt, m.unpackOther, m.unpackBool, m.unpackNone, m.unpackFloat,
-		m.unpackOther, m.unpackSlice, m.unpackOther)
+		m.unpackOther, containerKindBytes, containerKindByteArray, m.unpackSlice, m.unpackOther)
 }
 
 // emitUnpackError formats one unpack ValueError into the representation buffer

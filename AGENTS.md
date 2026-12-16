@@ -41,7 +41,7 @@ integrated behaviour, not by lines of code or aspirational documentation.
 
 The frontend and typed CFG IR exist: source loading and encoding validation,
 structured diagnostics, a complete Python 3.12 tokenizer, parser and AST,
-semantic analysis, and a verified IR. Phases 0–10 are complete. The native
+semantic analysis, and a verified IR. Phases 0–11 are complete. The native
 backend emits textual LLVM IR and links hand-written assembly runtimes for
 macOS/arm64, macOS/amd64, Linux/arm64/amd64 and Windows/amd64/arm64; all six
 host targets are executed natively by the CI test matrix.
@@ -70,19 +70,38 @@ dict-subscript lookup with epoch invalidation under monkey patching. Phase 9
 (production readiness) and Phase 10 (cross-compilation) are complete: measured
 corpus and support-claim auditing, six-host CI, reproducible six-target release
 builds and artifact smoke tests are in place (`docs/PHASE9_REPORT.md`). Phase 11
-(imports and ecosystem compatibility, including full stdlib and native extension
-modules such as `pygame`) is in progress: import search paths, multi-portion
-namespace packages, `IMP006`, ADR-0015 and pure-Python stdlib batch 3 have
-landed; the remaining stdlib, `sys.path`/`sys.modules`, FFI loader and pygame
-remain.
+(imports and ecosystem compatibility) is complete: `-I`/`--import-path` and
+`PYTHONPATH`/`Options.SearchPaths` search roots with a runtime `sys.path`
+snapshot; installed pure-Python packages and multi-portion PEP 420 namespace
+packages with all portions in `__path__`; `__all__`/star imports and the
+`IMP006`/`IMP007` diagnostics; `sys.modules`, `sys.argv`/streams/`modules` and
+dynamic `__import__`/`importlib.import_module` over compiled and built-in
+modules; file I/O, `os`/`os.path`/`os.stat_result`/`os.environ`,
+`bytes`/`bytearray` and expanded `time`/`math`; an expanded pinned standard
+library including `io`, `csv`, `abc`, `collections.abc`, `enum`, `types`,
+`typing`, `datetime` and expanded `collections`/`itertools`/`functools`/`re`/
+`json`/`pathlib`; ADR-0015's compiler-declared `_sdl2`/SDL2 FFI boundary; and a
+Scute-native `pygame` compatibility subset over SDL2 with explicit boundaries
+and headless tests. The real-world corpus now passes `boundary_file_io` (50
+programs: 47 exact CPython matches, 3 documented boundaries); see
+`docs/PHASE11_REPORT.md`. Phase 12 (runtime memory and containers) is next.
 
 Not yet supported, and rejected with explicit errors where possible:
 `__traceback__` objects and source-line echo, custom `__await__`, a scheduler/
 `asyncio`/timers/threads, async-generator exception handling limits, unary
-operator dunders, `%` string formatting, f-string specs beyond `.[0-9]f`, file
-I/O and other standard-library modules outside the documented subset,
-`int(s, base)`/`hex`/`oct`/`bin`, metaclass `__call__`, class-header `**kwargs`
-and some float-power/repr ulp edges.
+operator dunders, `%` string formatting, f-string specs beyond `.[0-9]f`,
+`int(s, base)`/`hex`/`oct`/`bin`, metaclass `__call__`, class-header `**kwargs`,
+some float-power/repr ulp edges, full CPython 3.12 standard-library modules
+outside the pinned subsets in `docs/STDLIB.md`, CPython C-extension/ABI binary
+modules (`.so`/`.pyd`/`.dylib`, including upstream `pygame` wheels, which report
+`IMP006`), arbitrary user FFI (only compiler-declared `_sdl2` exists), runtime
+import finders/hooks/`__spec__` and filesystem discovery for non-literal dynamic
+imports, and memory reclamation/GC. `pygame` remains a Scute-native subset over
+SDL2 (no `font`/SDL2_ttf, `mixer`/SDL2_mixer, non-BMP images/SDL2_image,
+`transform`/`sprite`/`mask`, or automatic finalization). Linux-target FFI
+cross-builds, non-host POSIX file/OS programs, and any Windows or non-host
+math/libm program fail explicitly; pygame needs SDL2 at run time and defaults
+the video driver to headless `dummy` when `SDL_VIDEODRIVER` is unset.
 
 The former bytecode backend, `.scbc` format, bytecode VM, IR reference executor
 and Go runtime were deleted; bytecode is not part of the compiler or the
@@ -90,9 +109,12 @@ product. Unsupported constructs are reported explicitly and never silently
 accepted.
 
 `ROADMAP.md` is the source of truth for what is done and what is next.
-`docs/PHASE7_REPORT.md` is the Phase 7 close-out evidence, and
+`docs/PHASE7_REPORT.md` is the Phase 7 close-out evidence,
+`docs/PHASE9_REPORT.md` records production readiness,
+`docs/PHASE11_REPORT.md` is the Phase 11 close-out evidence, and
 `docs/PERFORMANCE.md` records the Phase 8 optimiser measurements.
-`docs/LANGUAGE_SUPPORT.md` is the source of truth for per-feature compatibility.
+`docs/LANGUAGE_SUPPORT.md` is the source of truth for per-feature compatibility
+and `docs/STDLIB.md` for the pinned standard-library and pygame subsets.
 
 ---
 

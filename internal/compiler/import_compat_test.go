@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,10 +45,13 @@ func TestMultiPortionNamespaceImportsAcrossSearchRoots(t *testing.T) {
 	if !ns.IsPackage {
 		t.Error("namespace package ns is not marked as a package")
 	}
-	// Runtime __path__ remains the deterministic primary (first) portion; the
-	// compiler still resolves submodules from every portion.
+	// PackagePath keeps the deterministic primary portion while PackagePaths
+	// lists every namespace portion in search-path order for runtime __path__.
 	if want := filepath.Join(root1, "ns"); ns.PackagePath != want {
-		t.Errorf("ns __path__ = %q, want primary portion %q", ns.PackagePath, want)
+		t.Errorf("ns PackagePath = %q, want primary portion %q", ns.PackagePath, want)
+	}
+	if want := []string{filepath.Join(root1, "ns"), filepath.Join(root2, "ns")}; !slices.Equal(ns.PackagePaths, want) {
+		t.Errorf("ns PackagePaths = %q, want %q", ns.PackagePaths, want)
 	}
 	if got, want := moduleNamed(t, res, "ns.a").File, filepath.Join(root1, "ns", "a.py"); got != want {
 		t.Errorf("ns.a file = %q, want %q", got, want)
@@ -83,7 +87,10 @@ func TestNestedNamespaceSubpackageSearchesAllPortions(t *testing.T) {
 		t.Error("nested namespace package ns.sub is not marked as a package")
 	}
 	if want := filepath.Join(root1, "ns", "sub"); sub.PackagePath != want {
-		t.Errorf("ns.sub __path__ = %q, want primary portion %q", sub.PackagePath, want)
+		t.Errorf("ns.sub PackagePath = %q, want primary portion %q", sub.PackagePath, want)
+	}
+	if want := []string{filepath.Join(root1, "ns", "sub"), filepath.Join(root2, "ns", "sub")}; !slices.Equal(sub.PackagePaths, want) {
+		t.Errorf("ns.sub PackagePaths = %q, want %q", sub.PackagePaths, want)
 	}
 	if got, want := moduleNamed(t, res, "ns.sub.x").File, filepath.Join(root1, "ns", "sub", "x.py"); got != want {
 		t.Errorf("ns.sub.x file = %q, want %q", got, want)

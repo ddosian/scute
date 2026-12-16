@@ -18,11 +18,27 @@
 // The runtime uses BSD syscalls directly (write = 4, exit = 1) through
 // svc #0x80. No libc functions are called.
 
+.data
+.p2align 3
+.globl _scute_rt_argc_value
+_scute_rt_argc_value:
+    .quad 0
+.globl _scute_rt_argv_value
+_scute_rt_argv_value:
+    .quad 0
+
 .text
 
 .globl _start
 .p2align 2
 _start:
+    # Darwin's dyld entry convention passes argc in x0 and argv in x1.
+    adrp x2, _scute_rt_argc_value@PAGE
+    add x2, x2, _scute_rt_argc_value@PAGEOFF
+    str x0, [x2]
+    adrp x2, _scute_rt_argv_value@PAGE
+    add x2, x2, _scute_rt_argv_value@PAGEOFF
+    str x1, [x2]
     bl _main
     bl _scute_rt_exit
 
@@ -95,6 +111,74 @@ _scute_rt_time_us:
 Ltime_failed:
     add sp, sp, #32
     mov x0, #0
+    ret
+
+// ---------------------------------------------------------------------------
+// long scute_rt_time_ns(void)
+// Wall-clock nanoseconds since the Unix epoch through gettimeofday.
+// Darwin has microsecond resolution through this syscall; the low three
+// decimal digits are therefore always zero. scute_rt_monotonic_ns currently
+// shares the wall clock on Darwin (documented divergence; Linux and Windows
+// use a real monotonic clock).
+// ---------------------------------------------------------------------------
+.globl _scute_rt_time_ns
+.p2align 2
+_scute_rt_time_ns:
+    sub sp, sp, #32
+    mov x0, sp
+    mov x1, #0
+    mov x16, #116
+    svc #0x80
+    b.cs Ltime_ns_failed
+    ldr x0, [sp]
+    ldr w1, [sp, #8]
+    movz x2, #0xCA00
+    movk x2, #0x3B9A, lsl #16
+    mul x0, x0, x2
+    mov x3, #1000
+    mul x1, x1, x3
+    add x0, x0, x1
+    add sp, sp, #32
+    ret
+Ltime_ns_failed:
+    add sp, sp, #32
+    mov x0, #0
+    ret
+
+.globl _scute_rt_monotonic_ns
+.p2align 2
+_scute_rt_monotonic_ns:
+    b _scute_rt_time_ns
+
+// ---------------------------------------------------------------------------
+// void scute_rt_sleep_ns(long nanos)
+// Sleeps through select(0, NULL, NULL, NULL, &timeval). A non-positive
+// duration returns immediately.
+// ---------------------------------------------------------------------------
+.globl _scute_rt_sleep_ns
+.p2align 2
+_scute_rt_sleep_ns:
+    cmp x0, #0
+    b.le Lsleep_ns_done
+    sub sp, sp, #16
+    movz x9, #0xCA00
+    movk x9, #0x3B9A, lsl #16
+    udiv x2, x0, x9
+    mul x3, x2, x9
+    sub x0, x0, x3
+    mov x1, #1000
+    udiv x0, x0, x1
+    str x2, [sp]
+    str x0, [sp, #8]
+    mov x0, #0
+    mov x1, #0
+    mov x2, #0
+    mov x3, #0
+    mov x4, sp
+    mov x16, #93
+    svc #0x80
+    add sp, sp, #16
+Lsleep_ns_done:
     ret
 
 // ---------------------------------------------------------------------------

@@ -29,6 +29,8 @@ func TestResolveImportPaths(t *testing.T) {
 		{"one root", nil, "/one", true, []string{"/one"}},
 		{"split and ignore empty", nil, sep + "/one" + sep + sep + "/two" + sep, true, []string{"/one", "/two"}},
 		{"explicit before pythonpath", []string{"/first", "/second"}, "/one" + sep + "/two", true, []string{"/first", "/second", "/one", "/two"}},
+		{"duplicates are cleaned and dropped", []string{"/one", "/one/.", "/first"}, "/one" + sep + "/first" + sep + "/two/" + sep, true, []string{"/one", "/first", "/two"}},
+		{"missing roots are preserved", []string{"/does/not/exist"}, "/also/missing", true, []string{"/does/not/exist", "/also/missing"}},
 	}
 	for _, tc := range cases {
 		tc := tc

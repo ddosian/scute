@@ -19,10 +19,29 @@
 # The runtime uses Linux syscalls directly (write = 1, exit = 60) through
 # syscall. No libc functions are called.
 
+.data
+.p2align 3
+.globl scute_rt_argc_value
+.hidden scute_rt_argc_value
+scute_rt_argc_value:
+    .quad 0
+.globl scute_rt_argv_value
+.hidden scute_rt_argv_value
+scute_rt_argv_value:
+    .quad 0
+
 .text
 
 .globl _start
 _start:
+    # Capture argc/argv before aligning the stack. The SysV entry convention
+    # places argc at (%rsp) and argv at 8(%rsp).
+    movq (%rsp), %rax
+    leaq 8(%rsp), %rcx
+    movq scute_rt_argc_value@GOTPCREL(%rip), %r8
+    movq %rax, (%r8)
+    movq scute_rt_argv_value@GOTPCREL(%rip), %r8
+    movq %rcx, (%r8)
     # Ensure rsp is 16-byte aligned before calling generated LLVM code.
     andq $-16, %rsp
     call main
@@ -104,6 +123,59 @@ scute_rt_time_us:
 .Ltime_failed:
     addq $24, %rsp
     xorl %eax, %eax
+    ret
+
+# ---------------------------------------------------------------------------
+# long scute_rt_time_ns(void)
+# Wall-clock nanoseconds since the Unix epoch through clock_gettime.
+# ---------------------------------------------------------------------------
+.globl scute_rt_time_ns
+scute_rt_time_ns:
+    xorl %edi, %edi
+    jmp .Lclock_ns
+.globl scute_rt_monotonic_ns
+scute_rt_monotonic_ns:
+    movl $1, %edi
+.Lclock_ns:
+    subq $24, %rsp
+    movq %rsp, %rsi
+    movl $228, %eax
+    syscall
+    testq %rax, %rax
+    js .Lclock_ns_failed
+    movq (%rsp), %rax
+    movq 8(%rsp), %rcx
+    movq $1000000000, %rdx
+    imulq %rdx, %rax
+    addq %rcx, %rax
+    addq $24, %rsp
+    ret
+.Lclock_ns_failed:
+    addq $24, %rsp
+    xorl %eax, %eax
+    ret
+
+# ---------------------------------------------------------------------------
+# void scute_rt_sleep_ns(long nanos)
+# Sleeps through nanosleep. A non-positive duration returns immediately.
+# ---------------------------------------------------------------------------
+.globl scute_rt_sleep_ns
+scute_rt_sleep_ns:
+    testq %rdi, %rdi
+    jle .Lsleep_ns_done
+    movq %rdi, %rax
+    xorl %edx, %edx
+    movq $1000000000, %rcx
+    divq %rcx
+    subq $24, %rsp
+    movq %rax, (%rsp)
+    movq %rdx, 8(%rsp)
+    movq %rsp, %rdi
+    xorl %esi, %esi
+    movl $35, %eax
+    syscall
+    addq $24, %rsp
+.Lsleep_ns_done:
     ret
 
 # ---------------------------------------------------------------------------

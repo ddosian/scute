@@ -205,16 +205,7 @@
     },
     {
       "name": "boundary_file_io",
-      "category": "boundary: file I/O",
-      "expected_failure": {
-        "kind": "boundary",
-        "reason": "file I/O is absent; open() now fails with an explicit unsupported-file-I/O diagnostic",
-        "scute_exit": 1,
-        "error_contains": [
-          "NotImplementedError: open() is not supported yet",
-          "file I/O is not part of the documented standard-library subset"
-        ]
-      }
+      "category": "file I/O"
     },
     {
       "name": "defect_triple_quote",

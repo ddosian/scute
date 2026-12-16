@@ -26,6 +26,9 @@ func (e *emitter) loadGlobal(block *ir.Block, fn *ir.Function, instr *ir.Instruc
 		if instr.Name == "super" && e.otherUse(instr) {
 			return fmt.Errorf("native: super as a value is not supported; call super() directly")
 		}
+		if instr.Name == "open" && e.otherUse(instr) {
+			return fmt.Errorf("native: open as a value is not supported; call open() directly")
+		}
 		if len(instr.Results) > 0 && instr.Results[0] != nil {
 			e.builtin[instr.Results[0].ID] = instr.Name
 		}

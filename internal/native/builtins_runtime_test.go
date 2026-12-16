@@ -1,8 +1,13 @@
 package native_test
 
 import (
+	"context"
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/ddosian/scute/internal/compiler"
+	"github.com/ddosian/scute/internal/native"
 )
 
 // TestNativeIterableBuiltins covers list(), tuple(), sorted(), sum(), min(),
@@ -214,12 +219,33 @@ func TestNativeIterableBuiltinErrors(t *testing.T) {
 	}
 }
 
-// TestNativeUnsupportedBuiltinNames checks that a curated builtin (open) fails
-// with an explicit feature-gap error instead of a misleading NameError, while
-// ordinary undefined names and shadowed builtins keep their behaviour.
-func TestNativeUnsupportedBuiltinNames(t *testing.T) {
+// TestNativeBuiltinNameErrors checks that using call-only open as a value is
+// rejected explicitly, while ordinary undefined names, shadowed builtins and
+// catchable open runtime errors keep their behaviour.
+func TestNativeBuiltinNameErrors(t *testing.T) {
 	requireNativeRuntime(t)
 	t.Parallel()
+
+	// open is call-only in the native backend; using it as a value is an
+	// explicit backend diagnostic rather than a leaked placeholder.
+	t.Run("open name reference compile rejection", func(t *testing.T) {
+		t.Parallel()
+		res, err := compiler.New().Compile(context.Background(), compiler.Options{
+			Filename: "open_value.py",
+			Source:   []byte("print(open)\n"),
+		})
+		if err != nil {
+			t.Fatalf("Compile: %v", err)
+		}
+		artifact, buildErr := native.Compile(context.Background(), res.IR, native.Options{})
+		if artifact.TempDir != "" {
+			t.Cleanup(func() { os.RemoveAll(artifact.TempDir) })
+		}
+		if buildErr == nil || !compiler.IsUnsupported(buildErr) ||
+			!strings.Contains(buildErr.Error(), "open as a value is not supported") {
+			t.Fatalf("build error = %v, want explicit open-value rejection", buildErr)
+		}
+	})
 
 	cases := []struct {
 		name    string
@@ -228,25 +254,19 @@ func TestNativeUnsupportedBuiltinNames(t *testing.T) {
 		message string
 	}{
 		{
-			name:    "open call",
-			source:  "open(\"data.txt\")\n",
-			message: "NotImplementedError: open() is not supported yet",
-		},
-		{
-			name:    "open name reference",
-			source:  "print(open)\n",
-			message: "NotImplementedError: open() is not supported yet",
-		},
-		{
-			name:    "open mentions file io",
-			source:  "open(\"data.txt\")\n",
-			message: "file I/O is not part of the documented standard-library subset",
-		},
-		{
-			name: "open error is catchable",
+			name: "open missing file is catchable",
 			source: `try:
-    open("data.txt")
-except NotImplementedError:
+    open("definitely_missing_scute_file.txt")
+except FileNotFoundError:
+    print("caught")
+`,
+			want: "caught\n",
+		},
+		{
+			name: "open non-str path is catchable",
+			source: `try:
+    open(123)
+except TypeError:
     print("caught")
 `,
 			want: "caught\n",

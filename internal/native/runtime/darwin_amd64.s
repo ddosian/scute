@@ -18,10 +18,22 @@
 # The runtime uses Darwin syscalls directly (write = 0x2000004, exit = 0x2000001) through
 # syscall. No libc functions are called.
 
+.data
+.p2align 3
+.globl _scute_rt_argc_value
+_scute_rt_argc_value:
+    .quad 0
+.globl _scute_rt_argv_value
+_scute_rt_argv_value:
+    .quad 0
+
 .text
 
 .globl _start
 _start:
+    # Darwin's dyld entry convention passes argc in rdi and argv in rsi.
+    movq %rdi, _scute_rt_argc_value(%rip)
+    movq %rsi, _scute_rt_argv_value(%rip)
     # Darwin enters _start with rsp % 16 == 8. Align before calling generated
     # LLVM code, which expects the SysV rule that rsp % 16 == 8 on function
     # entry (after the call pushes the return address).
@@ -97,6 +109,68 @@ _scute_rt_time_us:
 .Ltime_failed:
     addq $24, %rsp
     xorl %eax, %eax
+    ret
+
+# ---------------------------------------------------------------------------
+# long _scute_rt_time_ns(void)
+# Wall-clock nanoseconds since the Unix epoch through gettimeofday.
+# Darwin has microsecond resolution through this syscall; the low three
+# decimal digits are always zero. scute_rt_monotonic_ns shares the wall clock
+# on Darwin (documented divergence).
+# ---------------------------------------------------------------------------
+.globl _scute_rt_time_ns
+_scute_rt_time_ns:
+    subq $24, %rsp
+    movq %rsp, %rdi
+    xorl %esi, %esi
+    movl $0x2000074, %eax
+    syscall
+    jc .Ltime_ns_failed
+    movq (%rsp), %rax
+    movl 8(%rsp), %ecx
+    movq $1000000000, %rdx
+    imulq %rdx, %rax
+    imulq $1000, %rcx, %rcx
+    addq %rcx, %rax
+    addq $24, %rsp
+    ret
+.Ltime_ns_failed:
+    addq $24, %rsp
+    xorl %eax, %eax
+    ret
+
+.globl _scute_rt_monotonic_ns
+_scute_rt_monotonic_ns:
+    jmp _scute_rt_time_ns
+
+# ---------------------------------------------------------------------------
+# void _scute_rt_sleep_ns(long nanos)
+# Sleeps through select(0, NULL, NULL, NULL, &timeval).
+# ---------------------------------------------------------------------------
+.globl _scute_rt_sleep_ns
+_scute_rt_sleep_ns:
+    cmpq $0, %rdi
+    jle .Lsleep_ns_done
+    movq %rdi, %rax
+    xorl %edx, %edx
+    movq $1000000000, %rcx
+    divq %rcx
+    subq $24, %rsp
+    movq %rax, (%rsp)
+    movq %rdx, %rax
+    xorl %edx, %edx
+    movl $1000, %ecx
+    divq %rcx
+    movq %rax, 8(%rsp)
+    xorl %edi, %edi
+    xorl %esi, %esi
+    xorl %edx, %edx
+    xorl %r10d, %r10d
+    movq %rsp, %r8
+    movl $0x200005d, %eax
+    syscall
+    addq $24, %rsp
+.Lsleep_ns_done:
     ret
 
 # ---------------------------------------------------------------------------

@@ -47,6 +47,9 @@
 .extern ExitProcess
 .extern VirtualAlloc
 .extern GetSystemTimeAsFileTime
+.extern GetCommandLineA
+.extern GetTickCount64
+.extern Sleep
 
 // CHECK61 reg, scratch, err
 // Branch to `err` when `reg` is outside the signed 61-bit int payload range
@@ -192,6 +195,88 @@ scute_rt_time_us:
     mov rcx, 10
     xor edx, edx
     div rcx
+    add rsp, 40
+    ret
+
+// ---------------------------------------------------------------------------
+// long scute_rt_time_ns(void)
+// Wall-clock nanoseconds since the Unix epoch through GetSystemTimeAsFileTime.
+// ---------------------------------------------------------------------------
+.globl scute_rt_time_ns
+.def scute_rt_time_ns
+.scl 2
+.type 32
+.endef
+.p2align 4
+scute_rt_time_ns:
+    sub rsp, 40
+    lea rcx, [rsp+32]
+    call GetSystemTimeAsFileTime
+    mov rax, [rsp+32]
+    mov rcx, 116444736000000000
+    sub rax, rcx
+    mov rcx, 100
+    imul rax, rcx
+    add rsp, 40
+    ret
+
+// ---------------------------------------------------------------------------
+// long scute_rt_monotonic_ns(void)
+// Monotonic milliseconds from GetTickCount64 scaled to nanoseconds.
+// ---------------------------------------------------------------------------
+.globl scute_rt_monotonic_ns
+.def scute_rt_monotonic_ns
+.scl 2
+.type 32
+.endef
+.p2align 4
+scute_rt_monotonic_ns:
+    sub rsp, 40
+    call GetTickCount64
+    mov rcx, 1000000
+    imul rax, rcx
+    add rsp, 40
+    ret
+
+// ---------------------------------------------------------------------------
+// void scute_rt_sleep_ns(long nanos)
+// Sleeps by rounding nanoseconds up to milliseconds and calling Sleep.
+// ---------------------------------------------------------------------------
+.globl scute_rt_sleep_ns
+.def scute_rt_sleep_ns
+.scl 2
+.type 32
+.endef
+.p2align 4
+scute_rt_sleep_ns:
+    test rcx, rcx
+    jle .Ltime_sleep_done
+    mov rax, rcx
+    add rax, 999999
+    xor edx, edx
+    mov rcx, 1000000
+    div rcx
+    sub rsp, 40
+    mov ecx, eax
+    call Sleep
+    add rsp, 40
+.Ltime_sleep_done:
+    ret
+
+// ---------------------------------------------------------------------------
+// const char* scute_rt_command_line(void)
+// Forwards GetCommandLineA so the emitted argv parser can split the command
+// line. The returned pointer is owned by the process and must not be freed.
+// ---------------------------------------------------------------------------
+.globl scute_rt_command_line
+.def scute_rt_command_line
+.scl 2
+.type 32
+.endef
+.p2align 4
+scute_rt_command_line:
+    sub rsp, 40
+    call GetCommandLineA
     add rsp, 40
     ret
 

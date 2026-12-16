@@ -1,64 +1,113 @@
-# re -- pinned pure-Python subset for Scute (P7.32).
+# re -- pinned pure-Python subset for Scute (P7.32/P11).
 #
 # Supported: compile, match, search, fullmatch, findall, finditer, sub, subn,
-# split, escape, Pattern, Match and error.
+# split, escape, Pattern, Match, error, and the flag constants TEMPLATE/T,
+# IGNORECASE/I, LOCALE/L, MULTILINE/M, DOTALL/S, UNICODE/U, VERBOSE/X, DEBUG,
+# ASCII/A and NOFLAG.
 #
 # The engine is a small backtracking matcher over the subject string. It
 # supports literals, `.`, character classes (including ranges and negation),
 # `^`, `$`, `\A`, `\Z`, `\b`, the predefined classes `\d`, `\D`, `\w`, `\W`,
 # `\s`, `\S`, capturing and non-capturing groups, named groups `(?P<name>...)`,
-# alternation, and the greedy or lazy quantifiers `*`, `+`, `?`, `{m}`,
-# `{m,}`, `{m,n}`.
+# named backreferences `(?P=name)`, numbered backreferences `\1`..`\9`,
+# positive and negative lookahead `(?=...)` / `(?!...)`, alternation, greedy
+# or lazy quantifiers `*`, `+`, `?`, `{m}`, `{m,}`, `{m,n}` and the
+# IGNORECASE, MULTILINE, DOTALL, VERBOSE and ASCII/UNICODE flags.
 #
 # Unsupported syntax raises re.error instead of returning a wrong match. That
-# includes look-around, backreferences, conditional groups, inline flags,
-# possessive quantifiers, and the flag argument (only flags=0 is accepted).
+# includes lookbehind, conditional groups, inline flags, possessive
+# quantifiers, and unknown escapes.
 #
 # Divergences from CPython 3.12, all forced by the current language subset:
 #
 # * Matching is code-point based over Scute's UTF-8 strings. `\w`, `\d` and
-#   `\s` are ASCII-only, unlike CPython's Unicode-aware defaults, and case
-#   insensitive matching is absent.
+#   `\s` are ASCII-only, unlike CPython's Unicode-aware defaults, and
+#   IGNORECASE folds only ASCII letters (`str.lower`/`upper` are ASCII here).
+# * LOCALE is rejected for str patterns exactly like CPython; the implicit
+#   UNICODE bit is reported in Pattern.flags like CPython 3.12, but Unicode
+#   character properties are not available beyond the ASCII classes above.
 # * Patterns are re-parsed on every module-level call; there is no compile
-#   cache.
+#   cache. Pattern.groupindex is a plain dict copy rather than a mapping proxy.
 # * re.escape escapes only regex metacharacters, not the additional whitespace
 #   and punctuation characters CPython 3.12 escapes.
+# * Replacements treat an unmatched group as the empty string, matching
+#   CPython, but octal escapes and unknown escapes in replacement strings raise
+#   re.error.
 #
 # Unsupported names are absent from the module, so importing them is an
 # explicit "cannot import name" diagnostic and attribute access is an
 # AttributeError. There is no host-stdlib fallback.
 
 _DIGITS = "0123456789"
-_WORD = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
-_SPACE = " \t\n\r\f\v"
+_LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+_WORD = _LETTERS + _DIGITS + "_"
+_SPACE = " \t\n\r\x0c\x0b"
 _SPECIAL = ".^$*+?{}[]\\|()"
+
+NOFLAG = 0
+TEMPLATE = 1
+T = 1
+IGNORECASE = 2
+I = 2
+LOCALE = 4
+L = 4
+MULTILINE = 8
+M = 8
+DOTALL = 16
+S = 16
+UNICODE = 32
+U = 32
+VERBOSE = 64
+X = 64
+DEBUG = 128
+ASCII = 256
+A = 256
 
 
 class error(Exception):
     pass
 
 
-def _parse_alternation(pattern, position, groups, names):
+def _skip_verbose(pattern, position, flags):
+    if (flags & VERBOSE) == 0:
+        return position
+    while position < len(pattern):
+        character = pattern[position]
+        if character in _SPACE:
+            position += 1
+        elif character == "#":
+            position += 1
+            while position < len(pattern) and pattern[position] != "\n":
+                position += 1
+        else:
+            break
+    return position
+
+
+def _parse_alternation(pattern, position, groups, names, flags):
     branches = []
-    node, position = _parse_sequence(pattern, position, groups, names)
+    node, position = _parse_sequence(pattern, position, groups, names, flags)
     branches.append(node)
     while position < len(pattern) and pattern[position] == "|":
         position += 1
-        node, position = _parse_sequence(pattern, position, groups, names)
+        node, position = _parse_sequence(pattern, position, groups, names, flags)
         branches.append(node)
     if len(branches) == 1:
         return branches[0], position
     return ("alt", branches), position
 
 
-def _parse_sequence(pattern, position, groups, names):
+def _parse_sequence(pattern, position, groups, names, flags):
     items = []
+    position = _skip_verbose(pattern, position, flags)
     while position < len(pattern):
         character = pattern[position]
         if character == "|" or character == ")":
             break
-        node, position = _parse_atom(pattern, position, groups, names)
+        node, position = _parse_atom(pattern, position, groups, names, flags)
+        position = _skip_verbose(pattern, position, flags)
         node, position = _parse_quantifier(pattern, position, node)
+        position = _skip_verbose(pattern, position, flags)
         items.append(node)
     return ("seq", items), position
 
@@ -71,17 +120,19 @@ def _parse_escape_character(character):
     if character == "t":
         return "\t"
     if character == "f":
-        return "\f"
+        return "\x0c"
     if character == "v":
-        return "\v"
+        return "\x0b"
     if character == "a":
-        return "\a"
+        return "\x07"
     if character in _SPECIAL:
+        return character
+    if character not in _WORD:
         return character
     return None
 
 
-def _parse_atom(pattern, position, groups, names):
+def _parse_atom(pattern, position, groups, names, flags):
     character = pattern[position]
     if character == "(":
         position += 1
@@ -89,7 +140,7 @@ def _parse_atom(pattern, position, groups, names):
             position += 1
             if position < len(pattern) and pattern[position] == ":":
                 position += 1
-                child, position = _parse_alternation(pattern, position, groups, names)
+                child, position = _parse_alternation(pattern, position, groups, names, flags)
                 if position >= len(pattern) or pattern[position] != ")":
                     raise error("missing ), unterminated subpattern")
                 return ("group", -1, child), position + 1
@@ -109,16 +160,47 @@ def _parse_atom(pattern, position, groups, names):
                 groups[0] += 1
                 index = groups[0]
                 names[name] = index
-                child, position = _parse_alternation(pattern, end + 1, groups, names)
+                groups[1].append(index)
+                child, position = _parse_alternation(pattern, end + 1, groups, names, flags)
                 if position >= len(pattern) or pattern[position] != ")":
                     raise error("missing ), unterminated subpattern")
+                groups[1].pop()
                 return ("group", index, child), position + 1
+            if (position + 1 < len(pattern) and pattern[position] == "P"
+                    and pattern[position + 1] == "="):
+                end = position + 2
+                while end < len(pattern) and pattern[end] != ")":
+                    end += 1
+                if end >= len(pattern):
+                    raise error("missing ), unterminated name")
+                name = pattern[position + 2:end]
+                if name not in names:
+                    raise error("unknown group name " + repr(name))
+                for open_index in groups[1]:
+                    if open_index == names[name]:
+                        raise error("cannot refer to an open group")
+                return ("backref", names[name]), end + 1
+            if position < len(pattern) and pattern[position] == "=":
+                child, position = _parse_alternation(pattern, position + 1, groups, names, flags)
+                if position >= len(pattern) or pattern[position] != ")":
+                    raise error("missing ), unterminated subpattern")
+                return ("lookahead", True, child), position + 1
+            if position < len(pattern) and pattern[position] == "!":
+                child, position = _parse_alternation(pattern, position + 1, groups, names, flags)
+                if position >= len(pattern) or pattern[position] != ")":
+                    raise error("missing ), unterminated subpattern")
+                return ("lookahead", False, child), position + 1
+            if (position + 1 < len(pattern) and pattern[position] == "<"
+                    and (pattern[position + 1] == "=" or pattern[position + 1] == "!")):
+                raise error("lookbehind assertions are not supported")
             raise error("unsupported group extension")
         groups[0] += 1
         index = groups[0]
-        child, position = _parse_alternation(pattern, position, groups, names)
+        groups[1].append(index)
+        child, position = _parse_alternation(pattern, position, groups, names, flags)
         if position >= len(pattern) or pattern[position] != ")":
             raise error("missing ), unterminated subpattern")
+        groups[1].pop()
         return ("group", index, child), position + 1
     if character == ")":
         raise error("unbalanced parenthesis")
@@ -143,11 +225,19 @@ def _parse_atom(pattern, position, groups, names):
         if escape == "b":
             return ("boundary",), position + 2
         if escape == "A":
-            return ("bol",), position + 2
+            return ("start",), position + 2
         if escape == "Z":
-            return ("eol",), position + 2
+            return ("end",), position + 2
         if escape in _DIGITS:
-            raise error("backreferences are not supported")
+            if escape == "0":
+                raise error("octal escapes are not supported")
+            index = int(escape)
+            if index > groups[0]:
+                raise error("invalid group reference " + str(index))
+            for open_index in groups[1]:
+                if open_index == index:
+                    raise error("cannot refer to an open group")
+            return ("backref", index), position + 2
         mapped = _parse_escape_character(escape)
         if mapped is None:
             raise error("bad escape")
@@ -195,7 +285,7 @@ def _parse_class(pattern, position):
             elif escape == "S":
                 items.append(("notspace",))
             elif escape == "b":
-                items.append(("set", "\b"))
+                items.append(("set", "\x08"))
             else:
                 mapped = _parse_escape_character(escape)
                 if mapped is None:
@@ -276,26 +366,68 @@ def _parse_quantifier(pattern, position, node):
     return ("repeat", node, minimum, maximum, greedy), position
 
 
-def _parse_pattern(pattern):
+def _validate_node(node, count):
+    kind = node[0]
+    if kind == "backref":
+        index = node[1]
+        if index < 1 or index > count:
+            raise error("invalid group reference " + str(index))
+    elif kind == "seq":
+        for child in node[1]:
+            _validate_node(child, count)
+    elif kind == "alt":
+        for branch in node[1]:
+            _validate_node(branch, count)
+    elif kind == "group":
+        _validate_node(node[2], count)
+    elif kind == "repeat":
+        _validate_node(node[1], count)
+    elif kind == "lookahead":
+        _validate_node(node[2], count)
+
+
+def _parse_pattern(pattern, flags):
     if not isinstance(pattern, str):
         raise TypeError("first argument must be a string")
-    groups = [0]
+    groups = [0, []]
     names = {}
-    node, position = _parse_alternation(pattern, 0, groups, names)
+    node, position = _parse_alternation(pattern, 0, groups, names, flags)
     if position != len(pattern):
         raise error("unbalanced parenthesis")
+    _validate_node(node, groups[0])
     return node, groups[0], names
 
 
-def _class_matches(node, character):
+def _chars_equal(first, second, flags):
+    if first == second:
+        return True
+    if (flags & IGNORECASE) != 0:
+        return first.lower() == second.lower()
+    return False
+
+
+def _range_matches(low, high, character, flags):
+    if character >= low and character <= high:
+        return True
+    if (flags & IGNORECASE) != 0:
+        lowered = character.lower()
+        if lowered != character and lowered >= low and lowered <= high:
+            return True
+        raised = character.upper()
+        if raised != character and raised >= low and raised <= high:
+            return True
+    return False
+
+
+def _class_matches(node, character, flags):
     matched = False
     for item in node[2]:
         kind = item[0]
         if kind == "set":
-            if character in item[1]:
+            if _chars_equal(character, item[1], flags):
                 matched = True
         elif kind == "range":
-            if character >= item[1] and character <= item[2]:
+            if _range_matches(item[1], item[2], character, flags):
                 matched = True
         elif kind == "digit":
             if character in _DIGITS:
@@ -320,7 +452,7 @@ def _class_matches(node, character):
     return matched
 
 
-def _match_repeat(node, text, position, end, captures, count):
+def _match_repeat(node, text, position, end, captures, count, flags):
     child = node[1]
     minimum = node[2]
     maximum = node[3]
@@ -329,29 +461,29 @@ def _match_repeat(node, text, position, end, captures, count):
     if not greedy and count >= minimum:
         results.append((position, captures))
     if maximum < 0 or count < maximum:
-        for state in _match_node(child, text, position, end, captures):
+        for state in _match_node(child, text, position, end, captures, flags):
             if state[0] == position:
                 if count + 1 >= minimum:
                     results.append((state[0], state[1]))
                 continue
-            results.extend(_match_repeat(node, text, state[0], end, state[1], count + 1))
+            results.extend(_match_repeat(node, text, state[0], end, state[1], count + 1, flags))
     if greedy and count >= minimum:
         results.append((position, captures))
     return results
 
 
-def _match_node(node, text, position, end, captures):
+def _match_node(node, text, position, end, captures, flags):
     kind = node[0]
     if kind == "char":
-        if position < end and text[position] == node[1]:
+        if position < end and _chars_equal(node[1], text[position], flags):
             return [(position + 1, captures)]
         return []
     if kind == "any":
-        if position < end and text[position] != "\n":
+        if position < end and ((flags & DOTALL) != 0 or text[position] != "\n"):
             return [(position + 1, captures)]
         return []
     if kind == "class":
-        if position < end and _class_matches(node, text[position]):
+        if position < end and _class_matches(node, text[position], flags):
             return [(position + 1, captures)]
         return []
     if kind == "seq":
@@ -359,7 +491,7 @@ def _match_node(node, text, position, end, captures):
         for child in node[1]:
             next_states = []
             for state in states:
-                next_states.extend(_match_node(child, text, state[0], end, state[1]))
+                next_states.extend(_match_node(child, text, state[0], end, state[1], flags))
             states = next_states
             if len(states) == 0:
                 break
@@ -367,12 +499,12 @@ def _match_node(node, text, position, end, captures):
     if kind == "alt":
         results = []
         for branch in node[1]:
-            results.extend(_match_node(branch, text, position, end, captures))
+            results.extend(_match_node(branch, text, position, end, captures, flags))
         return results
     if kind == "group":
         results = []
         index = node[1]
-        for state in _match_node(node[2], text, position, end, captures):
+        for state in _match_node(node[2], text, position, end, captures, flags):
             if index >= 0:
                 copied = state[1].copy()
                 copied[index] = (position, state[0])
@@ -381,15 +513,27 @@ def _match_node(node, text, position, end, captures):
             results.append((state[0], copied))
         return results
     if kind == "repeat":
-        return _match_repeat(node, text, position, end, captures, 0)
+        return _match_repeat(node, text, position, end, captures, 0, flags)
     if kind == "bol":
         if position == 0:
+            return [(position, captures)]
+        if (flags & MULTILINE) != 0 and position > 0 and text[position - 1] == "\n":
             return [(position, captures)]
         return []
     if kind == "eol":
         if position == end:
             return [(position, captures)]
         if position == end - 1 and text[position] == "\n":
+            return [(position, captures)]
+        if (flags & MULTILINE) != 0 and position < end and text[position] == "\n":
+            return [(position, captures)]
+        return []
+    if kind == "start":
+        if position == 0:
+            return [(position, captures)]
+        return []
+    if kind == "end":
+        if position == end:
             return [(position, captures)]
         return []
     if kind == "boundary":
@@ -398,19 +542,43 @@ def _match_node(node, text, position, end, captures):
         if before != after:
             return [(position, captures)]
         return []
+    if kind == "backref":
+        index = node[1]
+        if index not in captures:
+            return []
+        span = captures[index]
+        length = span[1] - span[0]
+        if position + length > end:
+            return []
+        offset = 0
+        while offset < length:
+            if not _chars_equal(text[span[0] + offset], text[position + offset], flags):
+                return []
+            offset += 1
+        return [(position + length, captures)]
+    if kind == "lookahead":
+        states = _match_node(node[2], text, position, end, captures, flags)
+        if node[1]:
+            results = []
+            for state in states:
+                results.append((position, state[1]))
+            return results
+        if len(states) == 0:
+            return [(position, captures)]
+        return []
     return []
 
 
-def _match_at(node, text, start, end):
-    for state in _match_node(node, text, start, end, {}):
+def _match_at(node, text, start, end, flags):
+    for state in _match_node(node, text, start, end, {}, flags):
         return state
     return None
 
 
-def _search_node(node, text, start, end):
+def _search_node(node, text, start, end, flags):
     position = start
     while position <= end:
-        state = _match_at(node, text, position, end)
+        state = _match_at(node, text, position, end, flags)
         if state is not None:
             return position, state[0], state[1]
         position += 1
@@ -501,11 +669,22 @@ class Match:
 
 class Pattern:
     def __init__(self, pattern, flags=0):
-        if flags != 0:
-            raise error("flags are not supported by the pinned re subset")
+        if not isinstance(pattern, str):
+            raise TypeError("first argument must be a string")
+        if not isinstance(flags, int):
+            raise TypeError("flags must be an integer")
+        if (flags & LOCALE) != 0:
+            raise ValueError("cannot use LOCALE flag with a str pattern")
+        if (flags & ASCII) != 0 and (flags & UNICODE) != 0:
+            raise ValueError("ASCII and UNICODE flags are incompatible")
+        effective = flags
+        if (effective & ASCII) == 0:
+            effective = effective | UNICODE
         self.pattern = pattern
-        self.flags = 0
-        self._node, self._groups, self._names = _parse_pattern(pattern)
+        self.flags = effective
+        self._node, self._groups, self._names = _parse_pattern(pattern, effective)
+        self.groups = self._groups
+        self.groupindex = self._names.copy()
 
     def _clamp(self, string, pos, endpos):
         if not isinstance(pos, int):
@@ -529,7 +708,7 @@ class Pattern:
         position, end = self._clamp(string, pos, endpos)
         if position > end:
             return None
-        state = _match_at(self._node, string, position, end)
+        state = _match_at(self._node, string, position, end, self.flags)
         if state is None:
             return None
         return Match(self, string, position, state[0], state[1], self._names, self._groups)
@@ -538,7 +717,7 @@ class Pattern:
         position, end = self._clamp(string, pos, endpos)
         if position > end:
             return None
-        state = _match_at(self._node, string, position, end)
+        state = _match_at(self._node, string, position, end, self.flags)
         if state is None or state[0] != end:
             return None
         return Match(self, string, position, state[0], state[1], self._names, self._groups)
@@ -547,7 +726,7 @@ class Pattern:
         position, end = self._clamp(string, pos, endpos)
         if position > end:
             return None
-        found = _search_node(self._node, string, position, end)
+        found = _search_node(self._node, string, position, end, self.flags)
         if found is None:
             return None
         return Match(self, string, found[0], found[1], found[2], self._names, self._groups)
@@ -556,7 +735,7 @@ class Pattern:
         position, end = self._clamp(string, pos, endpos)
         result = []
         while position <= end:
-            found = _search_node(self._node, string, position, end)
+            found = _search_node(self._node, string, position, end, self.flags)
             if found is None:
                 break
             match = Match(self, string, found[0], found[1], found[2], self._names, self._groups)
@@ -586,7 +765,7 @@ class Pattern:
     def finditer(self, string, pos=0, endpos=None):
         position, end = self._clamp(string, pos, endpos)
         while position <= end:
-            found = _search_node(self._node, string, position, end)
+            found = _search_node(self._node, string, position, end, self.flags)
             if found is None:
                 return
             yield Match(self, string, found[0], found[1], found[2], self._names, self._groups)
@@ -603,7 +782,7 @@ class Pattern:
         while position <= len(string):
             if count > 0 and total >= count:
                 break
-            found = _search_node(self._node, string, position, len(string))
+            found = _search_node(self._node, string, position, len(string), self.flags)
             if found is None:
                 break
             match = Match(self, string, found[0], found[1], found[2], self._names, self._groups)
@@ -635,7 +814,7 @@ class Pattern:
         while position <= len(string):
             if maxsplit > 0 and total >= maxsplit:
                 break
-            found = _search_node(self._node, string, position, len(string))
+            found = _search_node(self._node, string, position, len(string), self.flags)
             if found is None:
                 break
             match = Match(self, string, found[0], found[1], found[2], self._names, self._groups)
@@ -666,7 +845,10 @@ def _expand_replacement(replacement, match):
             escape = replacement[position + 1]
             digit = _DIGITS.find(escape)
             if digit >= 0:
-                result += match.group(digit)
+                value = match.group(digit)
+                if value is None:
+                    value = ""
+                result += value
                 position += 2
                 continue
             if escape == "g" and position + 2 < len(replacement) and replacement[position + 2] == "<":
@@ -675,7 +857,10 @@ def _expand_replacement(replacement, match):
                     end += 1
                 if end >= len(replacement):
                     raise error("missing > in group name")
-                result += match.group(replacement[position + 3:end])
+                value = match.group(replacement[position + 3:end])
+                if value is None:
+                    value = ""
+                result += value
                 position = end + 1
                 continue
             mapped = _parse_escape_character(escape)
@@ -690,39 +875,43 @@ def _expand_replacement(replacement, match):
 
 
 def compile(pattern, flags=0):
+    if isinstance(pattern, Pattern):
+        if flags != 0:
+            raise ValueError("cannot process flags argument with a compiled pattern")
+        return pattern
     return Pattern(pattern, flags)
 
 
 def match(pattern, string, flags=0):
-    return Pattern(pattern, flags).match(string)
+    return compile(pattern, flags).match(string)
 
 
 def fullmatch(pattern, string, flags=0):
-    return Pattern(pattern, flags).fullmatch(string)
+    return compile(pattern, flags).fullmatch(string)
 
 
 def search(pattern, string, flags=0):
-    return Pattern(pattern, flags).search(string)
+    return compile(pattern, flags).search(string)
 
 
 def findall(pattern, string, flags=0):
-    return Pattern(pattern, flags).findall(string)
+    return compile(pattern, flags).findall(string)
 
 
 def finditer(pattern, string, flags=0):
-    return Pattern(pattern, flags).finditer(string)
+    return compile(pattern, flags).finditer(string)
 
 
 def sub(pattern, repl, string, count=0, flags=0):
-    return Pattern(pattern, flags).sub(repl, string, count)
+    return compile(pattern, flags).sub(repl, string, count)
 
 
 def subn(pattern, repl, string, count=0, flags=0):
-    return Pattern(pattern, flags).subn(repl, string, count)
+    return compile(pattern, flags).subn(repl, string, count)
 
 
 def split(pattern, string, maxsplit=0, flags=0):
-    return Pattern(pattern, flags).split(string, maxsplit)
+    return compile(pattern, flags).split(string, maxsplit)
 
 
 def escape(pattern):

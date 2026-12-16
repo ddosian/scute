@@ -11,16 +11,38 @@ All notable changes to Scute are recorded here. The format follows
 
 ### Added
 
-- Phase 11 imports progress (in progress): CLI `-I`/`--import-path` and
-  `PYTHONPATH` import search roots with compiler `Options.SearchPaths` wiring;
-  multi-portion PEP 420 namespace package resolution across search roots;
-  `IMP006` diagnostics for extension-only modules (`.so`/`.pyd`/`.dylib`/
-  ABI-tagged); accepted ADR-0015 defining a direct target-C-ABI shared-library
-  FFI boundary with Scute-native bindings (rejecting embedded CPython) plus
-  pygame compatibility research; and pure-Python stdlib batch 3 adding
-  `bisect`, `heapq`, `string`, `textwrap` and `statistics`. The remaining
-  standard library, `sys.path`/`sys.modules`, FFI loader implementation, dynamic
-  imports and pygame remain open in `ROADMAP.md`.
+- Phase 11 imports and ecosystem compatibility completed: configurable search
+  paths (`-I`/`--import-path`, `PYTHONPATH`, `Options.SearchPaths`), a mutable
+  runtime `sys.path` snapshot, installed pure-Python modules/packages,
+  multi-portion PEP 420 namespace packages with all portions in `__path__`,
+  static `__all__`/star imports, `IMP006` extension-only and `IMP007`
+  missing-`__all__` diagnostics, `sys.modules`, dynamic `__import__`/
+  `importlib.import_module` over compiled and built-in modules, and
+  `scute run FILE [ARG...]` argument forwarding. The pinned standard library
+  expanded with file I/O (`open`, file objects, `print` `sep`/`end`/`file`/
+  `flush`, `io.StringIO`/`BytesIO`), `os`/`os.path`/`os.stat_result`/
+  `os.environ`, `sys` `argv`/streams/`path`/`modules`, `bytes`/`bytearray`
+  with UTF-8/ASCII/Latin-1 codecs, expanded `math` (CPython 3.12 surface except
+  `sumprod`, host libm for extended helpers), `time` `sleep`/nanosecond clocks,
+  `json.dump`/`load`, filesystem `pathlib`, `abc`, `collections.abc`/
+  `OrderedDict`, `enum`, `types`, `typing`, `datetime`, `csv`, and expanded
+  `itertools`/`functools`/`re`. ADR-0015 is implemented as a compiler-declared
+  target-C-ABI FFI layer (`_sdl2` over SDL2, `--library-path`/
+  `SCUTE_LIBRARY_PATH` roots, typed wrappers/marshalling, eager symbol
+  resolution, `native_pointer` handles, catchable `ImportError`s and explicit
+  cross-target limits), and a Scute-native `pygame` compatibility subset covers
+  Rect, Color, Surface, display, event, time, draw, BMP images, key/mouse
+  constants and lifecycle APIs with explicit errors for `font`, `mixer`,
+  non-BMP images and unsupported APIs. The corpus `boundary_file_io` program
+  now matches CPython (50 programs: 47 exact matches, 3 documented boundaries);
+  documentation adds `docs/PHASE11_REPORT.md` and updates `docs/STDLIB.md`,
+  `docs/LANGUAGE_SUPPORT.md`, `docs/COMPATIBILITY.md`, `README.md`,
+  `ROADMAP.md` and `AGENTS.md`. Tests cover compiler imports, CLI paths,
+  native stdlib/file/OS/bytes/math/FFI/pygame runtimes, dynamic imports,
+  integration smoke tests, an optional CPython-pygame differential test that
+  skips when CPython pygame is absent, and the corpus/conformance suites; all
+  Go test packages pass in the verified tree. No tagged release has been
+  published.
 
 - Phase 9 production readiness completed: the curated real-world corpus grew
   from 20 to 50 deterministic programs (46 exact CPython matches, 4 documented
@@ -248,13 +270,20 @@ All notable changes to Scute are recorded here. The format follows
 
 ### Known limitations at this point
 
-- The native backend executes the measured Phase 7 subset; unsupported features
-  fail explicitly. Known gaps are listed in `docs/COMPATIBILITY.md` and
-  `docs/PHASE7_REPORT.md`.
-- No release has been built, published or verified end to end.
-- Windows PE linking and execution remain unvalidated.
-- There is no benchmark suite or historical performance baseline (Phase 8).
-- Release checksums are not signed.
+- The native backend executes the measured Phase 7–11 subset; unsupported
+  features fail explicitly. Known gaps and pinned subset limits are listed in
+  `docs/COMPATIBILITY.md`, `docs/LANGUAGE_SUPPORT.md`, `docs/STDLIB.md` and
+  `docs/PHASE11_REPORT.md`.
+- No tagged release has been published; release checksums are unsigned. CI and
+  the release workflow smoke-test all six targets on their matching runners.
+- The runtime does not reclaim memory and has no threads/scheduler. The full
+  CPython standard library, CPython extension binary modules and arbitrary user
+  FFI are not supported; `pygame` is a Scute-native subset over SDL2, and
+  math/libm, non-host POSIX file/OS and Linux-target FFI cross builds have
+  explicit platform limits.
+- Compatibility remains measured by the 77-fixture conformance suite and
+  50-program corpus (47 exact matches, 3 documented boundaries), not a
+  Python-wide claim.
 
 ## Pre-release history
 
